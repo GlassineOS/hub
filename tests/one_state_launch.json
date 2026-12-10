@@ -4274,6 +4274,7 @@
    "full": false,
    "hub_tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",
@@ -4316,6 +4317,7 @@
    "effort": "medium",
    "hub_tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",
@@ -4362,6 +4364,7 @@
    "effort": "medium",
    "hub_tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",
@@ -4400,7 +4403,7 @@
    "checkouts": [
     "<state>/sessions/pr-review-boot-5/checkout/boot"
    ],
-   "command": "claude --session-id '<session id>' --name pr-review-boot-5 --model opus --effort medium --mcp-config <state>/home/hub-mcp.json --plugin-dir <repo>/agents/plugin --settings <state>/sessions/pr-review-boot-5/settings.json --append-system-prompt-file <state>/sessions/pr-review-boot-5/persona.md --permission-mode dontAsk --setting-sources user --strict-mcp-config --tools Read,Grep,Glob,Skill,AskUserQuestion,Bash --allowedTools Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__get_pr_threads,mcp__glassine-hub__submit_result,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search,mcp__glassine-hub__list_runs,mcp__glassine-hub__list_workflows,mcp__glassine-hub__work_status,mcp__glassine-hub__docs_index_status --add-dir <state>/sessions/pr-review-boot-5/checkout/boot <state>/sessions/pr-review-boot-5/repos",
+   "command": "claude --session-id '<session id>' --name pr-review-boot-5 --model opus --effort medium --mcp-config <state>/home/hub-mcp.json --plugin-dir <repo>/agents/plugin --settings <state>/sessions/pr-review-boot-5/settings.json --append-system-prompt-file <state>/sessions/pr-review-boot-5/persona.md --permission-mode dontAsk --setting-sources user --strict-mcp-config --tools Read,Grep,Glob,Skill,AskUserQuestion,Bash --allowedTools Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__fetch_commit,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__get_pr_threads,mcp__glassine-hub__submit_result,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search,mcp__glassine-hub__list_runs,mcp__glassine-hub__list_workflows,mcp__glassine-hub__work_status,mcp__glassine-hub__docs_index_status --add-dir <state>/sessions/pr-review-boot-5/checkout/boot <state>/sessions/pr-review-boot-5/repos",
    "cwd": "<state>/home",
    "name": "pr-review-boot-5",
    "worktree": "detached at the pull request's head"
@@ -4431,7 +4434,7 @@
    "--tools",
    "Read,Grep,Glob,Skill,AskUserQuestion,Bash",
    "--allowedTools",
-   "Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__get_pr_threads,mcp__glassine-hub__submit_result,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search,mcp__glassine-hub__list_runs,mcp__glassine-hub__list_workflows,mcp__glassine-hub__work_status,mcp__glassine-hub__docs_index_status",
+   "Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__fetch_commit,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__get_pr_threads,mcp__glassine-hub__submit_result,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search,mcp__glassine-hub__list_runs,mcp__glassine-hub__list_workflows,mcp__glassine-hub__work_status,mcp__glassine-hub__docs_index_status",
    "--add-dir",
    "<state>/sessions/pr-review-boot-5/checkout/boot",
    "<state>/sessions/pr-review-boot-5/repos"
@@ -4446,6 +4449,7 @@
    "session": "pr-review-boot-5",
    "tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",
@@ -4561,6 +4565,7 @@
    "full": false,
    "hub_tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",
@@ -4598,6 +4603,7 @@
    "effort": "high",
    "hub_tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",
@@ -4639,6 +4645,7 @@
    "effort": "high",
    "hub_tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",
@@ -4672,7 +4679,7 @@
    "checkouts": [
     "<state>/sessions/pr-security-audit-boot-5/checkout/boot"
    ],
-   "command": "claude --session-id '<session id>' --name pr-security-audit-boot-5 --model fable --effort high --mcp-config <state>/home/hub-mcp.json --plugin-dir <repo>/agents/plugin --settings <state>/sessions/pr-security-audit-boot-5/settings.json --append-system-prompt-file <state>/sessions/pr-security-audit-boot-5/persona.md --permission-mode dontAsk --setting-sources user --strict-mcp-config --tools Read,Grep,Glob,Skill,AskUserQuestion,Bash --allowedTools Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__comment_pr,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search --add-dir <state>/sessions/pr-security-audit-boot-5/checkout/boot <state>/sessions/pr-security-audit-boot-5/repos",
+   "command": "claude --session-id '<session id>' --name pr-security-audit-boot-5 --model fable --effort high --mcp-config <state>/home/hub-mcp.json --plugin-dir <repo>/agents/plugin --settings <state>/sessions/pr-security-audit-boot-5/settings.json --append-system-prompt-file <state>/sessions/pr-security-audit-boot-5/persona.md --permission-mode dontAsk --setting-sources user --strict-mcp-config --tools Read,Grep,Glob,Skill,AskUserQuestion,Bash --allowedTools Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__fetch_commit,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__comment_pr,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search --add-dir <state>/sessions/pr-security-audit-boot-5/checkout/boot <state>/sessions/pr-security-audit-boot-5/repos",
    "cwd": "<state>/home",
    "name": "pr-security-audit-boot-5",
    "worktree": "detached at the pull request's head"
@@ -4703,7 +4710,7 @@
    "--tools",
    "Read,Grep,Glob,Skill,AskUserQuestion,Bash",
    "--allowedTools",
-   "Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__comment_pr,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search",
+   "Skill,AskUserQuestion,mcp__glassine-hub__request_repository,mcp__glassine-hub__fetch_commit,mcp__glassine-hub__map_overview,mcp__glassine-hub__map_definition,mcp__glassine-hub__map_usages,mcp__glassine-hub__map_string,mcp__glassine-hub__code_search,mcp__glassine-hub__plan_work,mcp__glassine-hub__get_pr,mcp__glassine-hub__get_pr_diff,mcp__glassine-hub__comment_pr,mcp__glassine-hub__docs_search,mcp__glassine-hub__work_search",
    "--add-dir",
    "<state>/sessions/pr-security-audit-boot-5/checkout/boot",
    "<state>/sessions/pr-security-audit-boot-5/repos"
@@ -4718,6 +4725,7 @@
    "session": "pr-security-audit-boot-5",
    "tools": [
     "request_repository",
+    "fetch_commit",
     "map_overview",
     "map_definition",
     "map_usages",

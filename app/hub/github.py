@@ -1117,6 +1117,11 @@ class GitHub:
         reply.pop("ok", None)
         return reply
 
+    async def fetch_commit(self, repo, pull=None) -> dict:
+        reply = await self.hubd.call(op="repos.fetch", agent_token=CALLER.get(), repo=repo, pull=pull)
+        reply.pop("ok", None)
+        return reply
+
     async def pr_threads(self, repo, number) -> list[dict]:
         """Asked of GitHub each time: gh has no view of these, and whether one is resolved has to be current."""
         _full(repo)

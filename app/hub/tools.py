@@ -537,6 +537,14 @@ def build(github: GitHub, docs: DocSearch) -> MCPServer:
         """A whole tree of a repository of the organization under your own folder, for your file tools, and the commit it's pinned to. It stays as it is until you ask again, for a newer one."""
         return await github.request_repository(repo)
 
+    @mcp.tool(annotations=WRITE)
+    @_says_why
+    async def fetch_commit(repo: str, pull: int | None = None) -> dict:
+        """For a sandboxed shell, which has no GitHub login: the hub fetches from GitHub into your git store and returns the commit.
+        pull is the number of a pull request you cover, to get its newest head; without it, the default branch of the repository.
+        Nothing you wrote and no checkout moves. Then use real git on the commit it names, for example git switch --detach <commit>."""
+        return await github.fetch_commit(repo, pull)
+
     @mcp.tool(annotations=READ)
     @_says_why
     async def session_summary(name: str) -> dict:

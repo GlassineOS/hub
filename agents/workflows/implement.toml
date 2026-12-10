@@ -46,7 +46,7 @@ initial = "implement"
 personas = ["engineer"]
 [state.work.grant]
 tools = ["Read", "Grep", "Glob", "Skill", "AskUserQuestion", "Bash"]
-hub_tools = ["get_issue", "get_pr", "get_pr_threads", "get_pr_diff", "list_runs", "get_run", "get_run_log", "docs_search",
+hub_tools = ["fetch_commit", "get_issue", "get_pr", "get_pr_threads", "get_pr_diff", "list_runs", "get_run", "get_run_log", "docs_search",
              "work_search", "request_repository", "code_search", "map_overview", "map_definition", "map_usages", "map_string",
              "list_workflows", "work_status", "docs_index_status", "plan_work", "submit_result", "mark_ready"]
 checkout = "new-branch"

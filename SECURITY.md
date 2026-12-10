@@ -180,6 +180,16 @@ A new restriction has to name the threat it stops, or be listed here as a guard.
   - The git store under an overlay is the clone the hub fetches into, which the kernel leaves undefined: odd git results
     inside, for the length of a command.
   - A kernel or bubblewrap bug would be a way out; the hub is not a stronger boundary than those.
+- **Fetching for a sandboxed session** (`fetch_commit`). The sandbox has no login, so `git fetch` can't work in it on a private
+  repository. The tool is the one part of git that needs a login, done on the host: hubd fetches with its own `gh` login into the
+  review clone, which is the git store under the session's checkout, into `refs/review/<number>` (or `refs/review/default`) so git's
+  own clean-up keeps the objects, and returns the commit. The session runs real git on it (`git switch --detach`), so its own
+  branches, stash and rebase are untouched, and nothing moves in its checkout or overlay. No credential, and no part of one, is
+  in the reply or the sandbox. It refuses a full session (which has real git and a login), a session without a pull request or
+  default checkout, a repository the session has no checkout of, and any pull request the session doesn't cover; without `pull` it
+  gets the default branch. Other branches and other pull requests aren't offered. Accepted: a pull request head it covers can be
+  an outsider's, as when its checkout was made, and the shell can already read every head in the clone. The clone gains the
+  objects of each fetch, from the repository's own refs.
 - **A shell's GitHub token.** An action whose workflow grants `github` capabilities, and a launch that carries them, give a locked
   session with a shell an installation token of its persona's App, limited to the session's repositories and the
   permissions those capabilities need (`hubd/apps.py`, `permissions_for`). hubd writes it to a 0600 file in the session's
