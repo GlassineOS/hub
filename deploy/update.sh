@@ -83,11 +83,14 @@ PY
 
 app_answers() {  # likewise for the app
     python3 - "$app_url" <<'PY'
-import json, ssl, sys, urllib.request
+import json, ssl, sys, urllib.error, urllib.request
 context = ssl.create_default_context()
 context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # a certificate of its own is no reason to say it's down
 try:
     reply = json.load(urllib.request.urlopen(sys.argv[1] + "/healthz", timeout=5, context=context))
+except urllib.error.HTTPError:
+    print("-")  # an app from before /healthz: it answered, and doesn't say which commit
+    sys.exit(0)
 except (OSError, ValueError):
     sys.exit(1)
 print(reply.get("commit") or "-" if reply.get("ok") else "")

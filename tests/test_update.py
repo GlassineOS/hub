@@ -308,3 +308,24 @@ def test_a_container_that_doesnt_build_is_a_failure(world):
 
 def test_an_unknown_option_is_refused(world):
     assert world.update("--nope").returncode == 2
+
+
+def test_an_app_from_before_healthz_counts_as_up_and_says_no_commit(world):
+    world.servers[1].shutdown()
+    world.servers[1].server_close()
+
+    class Old(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Old)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    world.servers.append(server)
+    world.app_url = f"http://127.0.0.1:{server.server_port}"
+    done = world.update()
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert not [c for c in world.calls() if c.startswith("docker")] and "app -" in done.stdout
