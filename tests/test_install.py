@@ -21,8 +21,9 @@ def run_install(tmp_path, **env):
     stubs = tmp_path / "stubs"
     stubs.mkdir(exist_ok=True)
     systemctl = stubs / "systemctl"
-    systemctl.write_text("#!/bin/sh\nexit 0\n")
-    systemctl.chmod(0o755)
+    if not systemctl.exists():  # a test may have put in its own
+        systemctl.write_text("#!/bin/sh\nexit 0\n")
+        systemctl.chmod(0o755)
     base = {k: v for k, v in os.environ.items() if k != "CLAUDE_CONFIG_DIR"}
     done = subprocess.run(
         ["sh", str(repo / "deploy" / "install.sh")], capture_output=True, text=True, check=True,
@@ -34,6 +35,26 @@ def run_install(tmp_path, **env):
 
 def knob(tmp_path):
     return (tmp_path / "config" / "glassine-hub" / "agents.env").read_text()
+
+
+def test_hubd_is_restarted_once_with_the_unit_and_both_environment_files_in_place(tmp_path):
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    config = f"{tmp_path}/config"
+    (stubs / "systemctl").write_text(f'#!/bin/sh\necho "$*" >> {tmp_path}/systemctl.log\n'
+                                     f'if [ "$2" = restart ]; then ls "{config}/glassine-hub/hubd.env" "{config}/glassine-hub/agents.env" '
+                                     f'"{config}/systemd/user/glassine-hubd.service" >/dev/null || exit 1; fi\n')
+    (stubs / "systemctl").chmod(0o755)
+    run_install(tmp_path)
+    calls = (tmp_path / "systemctl.log").read_text().splitlines()
+    assert [c for c in calls if " restart " in f" {c} "] == ["--user restart glassine-hubd.service"]
+    assert "--user enable glassine-hubd.service" in calls and not any("--now" in c for c in calls)
+
+
+def test_the_first_time_steps_are_left_out_when_update_runs_it(tmp_path):
+    assert "Now, once:" in run_install(tmp_path).stdout
+    done = run_install(tmp_path, GLASSINE_UPDATE="1")
+    assert "hubd is running." in done.stdout and "Now, once:" not in done.stdout
 
 
 def test_a_first_run_starts_the_knob_from_the_environment(tmp_path):

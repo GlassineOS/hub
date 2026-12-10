@@ -2,7 +2,10 @@
 # `deploy/install.sh` writes the .env this needs and starts hubd on the host.
 services:
   hub:
-    build: .
+    build:
+      context: .
+      args:
+        HUB_COMMIT: ${HUB_COMMIT:-unknown}
     restart: unless-stopped
     user: "${HUB_UID:?run deploy/install.sh first}:${HUB_GID:?run deploy/install.sh first}"
     read_only: true

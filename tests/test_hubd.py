@@ -1475,3 +1475,17 @@ def test_read_report_gives_a_kept_report_only_to_a_session_started_with_it_pinne
     assert read("pinned", second).get("refused")  # kept too, but not pinned for this session, which reads the whole project
     assert read("unpinned", first).get("refused") and read("no-tool", first).get("refused") and read("nope", first).get("refused")
     assert read("pinned", None).get("refused") and read("pinned", ["r-0123456789ab"]).get("refused")
+
+
+def test_ping_says_which_commit_hubd_started_from(tmp_path, fake_gh):
+    async def go():
+        async with Harness(tmp_path, fake_gh) as h:
+            assert (await h.call(op="ping"))["commit"] is None  # a stand-in knows none
+            h.hubd.commit = "a" * 40
+            assert (await h.call(op="ping"))["commit"] == "a" * 40
+    run(go())
+
+
+def test_hubd_knows_its_own_checkouts_commit():
+    from hubd.server import _commit
+    assert _commit() is None or len(_commit()) == 40

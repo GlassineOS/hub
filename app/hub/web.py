@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -678,7 +679,13 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
             return RedirectResponse("/#/apps?failed=1", 303, headers={"Cache-Control": "no-store"})
         return RedirectResponse(f"/#/apps?{urlencode({'code': code, 'state': state})}", 303, headers={"Cache-Control": "no-store"})
 
+    async def healthz(_request: Request) -> Response:
+        """For deploy/update.sh and a container check: that the app answers, and which commit it was built from. No login, and
+        nothing else in it."""
+        return JSONResponse({"ok": True, "commit": os.environ.get("HUB_COMMIT") or None}, headers={"Cache-Control": "no-store"})
+
     routes = [
+        Route("/healthz", healthz),
         Route("/api/login", login, methods=["POST"]),
         Route(APP_CALLBACK, apps_callback),
         Route("/api/apps", api(apps_list)),
