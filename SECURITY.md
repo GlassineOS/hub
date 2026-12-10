@@ -356,7 +356,9 @@ Claude Code's status-line JSON. hubd never asks Claude or the network for it.
 - **The command writes one file in its own folder.** Its path is fixed when the settings are written, it keeps at most 16 KiB and drops
   anything bigger whole, and it prints nothing into the session's terminal. A session runs as your user and could write the file
   itself: that can only change the meter's words, which say "usage not known" for anything they can't read as numbers.
-- **The `ping` reply names hubd's socket path**, for the header's "connected to". Anything that can ask is already on that socket.
+- **The `ping` reply names hubd's socket path and the commit hubd started from**, for the header's "connected to" and for `deploy/update.sh`. Anything that can ask is already on that socket.
+- **`GET /healthz` needs no login** (`deploy/update.sh` waits on it after a rebuild). It answers `{"ok": true, "commit": ...}` and nothing else: the commit the image was built from, which is public in the repository.
+- **`deploy/update.sh` is run by the person, never by a hub tool or an agent.** It runs `git merge --ff-only` and `ws sync` in main checkouts, `deploy/install.sh` and `docker compose`, all with the person's own rights; it forces nothing and skips what is dirty or on another branch.
 - **The host checks** (`hubd/health.py`, in the `ping` reply and `/api/host`) say which programs and files the hub needs are missing, and name paths such as an App's key file. They only look: a key file is tested with `access()` and never opened, `gh auth status`'s output is thrown away (the answer is yes or no), and nothing is logged or sent that holds a token or a key. A missing dependency is a warning; the hub starts anyway.
 
 ## The change feed and the Steward's events

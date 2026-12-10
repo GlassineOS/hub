@@ -41,6 +41,23 @@ loginctl enable-linger "$USER"                  # shells keep running when you l
 Open <http://127.0.0.1:9094> and sign in with your account on this computer: the same
 user and password as your desktop login. Only the user `hubd` runs as can sign in.
 
+## Updating
+
+```sh
+deploy/update.sh            # from anywhere on the host; --check only looks, --force restarts hubd even while a session works
+```
+
+It brings the workspace and the hub up to date and restarts only what changed. It first looks and changes nothing: the
+workspace root and the hub must be clean, on their default branch and able to fast-forward, or it stops and says which and why.
+Then it fast-forwards the workspace root and its submodules, runs `ws sync`, and fast-forwards every other main checkout that
+can move (a dirty one, or one on another branch, is skipped and listed). For the hub it compares the commit that was last
+deployed with the new one: a change in `deploy/`, `hubd/`, `codemap/`, `agents/` or `app/ui.ref` runs `deploy/install.sh` (one
+restart of hubd; tmux and its sessions outlive it), a change in `app/`, `config/`, `Dockerfile` or `compose.yaml` runs
+`docker compose up -d --build` (its state is the cache volume, which stays, and your login, which hubd holds; live connections of open pages drop, so reload them), and it says which it decided and
+why. Then it waits for hubd's socket and the app's `/healthz`, reports the commit each is running, and prints the one to go back
+to. It refuses to restart hubd while a session is working (it lists them) unless told `--force`, and it works with hubd down: that
+is when it brings it up. It's for you to run: no hub tool or agent does.
+
 Create the roadmap once. The title has to match `project` in `config/repos.toml`:
 
 ```sh

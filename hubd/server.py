@@ -17,6 +17,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import signal
 import sqlite3
 import sys
@@ -170,8 +171,9 @@ class Hubd:
                  change_feed: feedlib.Feed | None = None, steward_file: Path | None = None,
                  usage_allowance: float | None = None, result_store: results.Results | None = None, designs: Designs | None = None,
                  machine_run: machinerun.Runner | None = None, app_creation: Creation | None = None,
-                 health: Health | None = None):
+                 health: Health | None = None, commit: str | None = None):
         self.health = health  # what the host has to have, for ping and the page; None in a stand-in with nothing to check
+        self.commit = commit  # the commit of the checkout hubd started from, which deploy/update.sh asks after a restart
         self.app_creation = app_creation  # FR-032: a persona's App made through GitHub's manifest flow, by a login only
         self.machine_run = machine_run  # 012 FR-013: signals to the workflow instances; None tries no exit on its own
         self.designs = designs
@@ -241,7 +243,7 @@ class Hubd:
         if op == "ping":
             return {"ok": True, "gh": self.gh.available(), "tmux": self.shells.available(),
                     "user": self.sessions.own_user(), "socket": str(self.socket_path) if self.socket_path else None,
-                    "checks": self.health.report() if self.health else []}
+                    "commit": self.commit, "checks": self.health.report() if self.health else []}
         if op == "auth.login":
             return await self.login(req)
         if op == "auth.check":
@@ -2320,6 +2322,17 @@ async def serve(hubd: Hubd, path: Path) -> None:
         stewarding.cancel()
 
 
+def _commit() -> str | None:
+    """The commit of the checkout this runs from, as it was when hubd started. Best effort: a copy without git has none."""
+    try:
+        done = subprocess.run(["git", "-C", str(Path(__file__).resolve().parents[1]), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = done.stdout.strip()
+    return out if done.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", out) else None
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="hubd", description="The GlassineOS hub's host daemon.")
     p.add_argument("--socket", type=Path, default=runtime_dir() / "hubd.sock")
@@ -2371,7 +2384,7 @@ def main(argv=None) -> int:
                     designs=Designs(agents, DesignTools(cache_dir(), Path(__file__).resolve().parents[1] / "app" / "ui.ref")),
                     machine_run=machinerun.for_hub(agents, change_feed, lambda: judgelib.judges(
                         judgelib.load(config_dir() / judgelib.CONFIG_FILE), claude=claude, home=state_dir() / "judge", environment=keep)),
-                    app_creation=Creation(apps, agents.library), health=health)
+                    app_creation=Creation(apps, agents.library), health=health, commit=_commit())
         await serve(hubd, a.socket)
 
     try:

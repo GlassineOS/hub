@@ -33,9 +33,6 @@ if [ -f "$wanted" ] && { ! cmp -s "$wanted" "$venv/requirements.txt" || ! "$venv
 fi
 
 sed "s|@REPO@|$repo|" "$repo/deploy/glassine-hubd.service" > "$units/glassine-hubd.service"
-systemctl --user daemon-reload
-systemctl --user enable --now glassine-hubd.service
-systemctl --user restart glassine-hubd.service
 state=${XDG_STATE_HOME:-$HOME/.local/state}/glassine-hub
 mkdir -p "$state"
 
@@ -70,9 +67,12 @@ EOF
 fi
 login=$(sed -n 's/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}CLAUDE_CONFIG_DIR[[:space:]]*=[[:space:]]*//p' "$config/agents.env" | tail -n 1)
 echo "Claude login for agents: ${login:-the default; set CLAUDE_CONFIG_DIR in $config/agents.env to change it}"
+
+# One restart, with the unit and both environment files in place: hubd reads them when it starts, and `restart` starts it
+# if it isn't running. (tmux, and every session in it, outlives a restart: the unit has KillMode=process.)
+systemctl --user daemon-reload
+systemctl --user enable glassine-hubd.service
 systemctl --user restart glassine-hubd.service
-state=${XDG_STATE_HOME:-$HOME/.local/state}/glassine-hub
-mkdir -p "$state"
 
 if [ ! -f "$repo/.env" ]; then
     cat > "$repo/.env" <<EOF
@@ -83,8 +83,11 @@ HUB_CACHE_DIR=$cache
 EOF
 fi
 
+echo "hubd is running."
+# deploy/update.sh runs this on a host that has been set up: the steps below are for the first time only.
+if [ -n "${GLASSINE_UPDATE:-}" ]; then exit 0; fi
 cat <<EOF
-hubd is running. Now, once:
+Now, once:
   sudo install -m 644 $repo/deploy/glassine-hubd.pam /etc/pam.d/glassine-hubd
   docker compose up -d --build     # in $repo
   loginctl enable-linger $(id -un)      # shells keep running when you log out

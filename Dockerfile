@@ -32,6 +32,9 @@ COPY app/hub app/hub
 COPY --from=vendor /b/app/hub/static/vendor app/hub/static/vendor
 COPY --from=ui /b/app/hub/static/vendor/interleaf app/hub/static/vendor/interleaf
 COPY config config
+# The commit this image was built from (deploy/update.sh passes it); a late layer, so it doesn't spoil the cache.
+ARG HUB_COMMIT=unknown
+ENV HUB_COMMIT=$HUB_COMMIT
 ENV HUB_CONFIG=/srv/hub/config/repos.toml HUB_CACHE=/cache HOME=/tmp PYTHONPATH=/srv/hub/app
 EXPOSE 9094 9095
 CMD ["python", "-m", "hub.main"]

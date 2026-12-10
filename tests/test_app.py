@@ -1160,7 +1160,7 @@ def test_the_header_has_its_views_needs_you_new_work_and_the_meter():
     assert 'tab === "queue") return { screen: "Queue"' in _component(script, "seenFrom")
 
 
-def test_the_header_reads_the_hubd_address_and_the_usage():
+def test_the_header_reads_the_hubd_address_and_the_usage(monkeypatch):
     class Hubd(FakeHubd):
         async def call(self, **request):
             if request["op"] == "usage.status":
@@ -1171,6 +1171,10 @@ def test_the_header_reads_the_hubd_address_and_the_usage():
     client = TestClient(web.build(hubd, None, FakeDocs(), secure_cookie=False, allowed_hosts={"testserver"}))
     assert client.get("/api/usage").status_code == 401
     signed_in(client)
+    # the one answer that needs no login, for deploy/update.sh: that it's up, and which commit it was built from
+    assert client.get("/healthz").json() == {"ok": True, "commit": None}
+    monkeypatch.setenv("HUB_COMMIT", "abc123")
+    assert client.get("/healthz").json() == {"ok": True, "commit": "abc123"}
     host = client.get("/api/host").json()
     assert host["hubd"] == "/run/user/1000/glassine-hub/hubd.sock"
     # hubd's checks, then the app's own
