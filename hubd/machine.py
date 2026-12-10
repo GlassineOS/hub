@@ -67,7 +67,7 @@ PROMPT_FIELDS = ("repo", "number", "checkout")
 # session's read-only tools, agents.READS_ONLY, and these). Full access can write on it too.
 READ_GITHUB = ("read", "issues.read", "pr.read", "runs.read")
 READ_HUB_TOOLS = frozenset({
-    "code_search", "docs_index_status", "docs_search", "get_issue", "get_pr", "get_pr_diff", "get_pr_diff_summary", "get_pr_threads",
+    "code_search", "docs_index_status", "docs_search", "fetch_commit", "get_issue", "get_pr", "get_pr_diff", "get_pr_diff_summary", "get_pr_threads",
     "get_run", "get_run_log", "list_issues", "list_prs", "list_repo_files", "list_runs", "list_workflows", "map_definition",
     "map_overview", "map_string", "map_usages", "my_suggestions", "notes_find", "overview", "plan_work", "rate_limit", "read_repo_file", "read_report",
     "request_repository", "roadmap", "run_history", "submit_result", "work_search", "work_status"})

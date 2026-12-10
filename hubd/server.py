@@ -153,7 +153,7 @@ def _edit_problem(name: str, tool_input) -> str | None:
     return None
 
 
-REPO_OPS = {"repos.request": "request_repository", "repos.files": "list_repo_files", "repos.read": "read_repo_file", "repos.map_overview": "map_overview",
+REPO_OPS = {"repos.request": "request_repository", "repos.fetch": "fetch_commit", "repos.files": "list_repo_files", "repos.read": "read_repo_file", "repos.map_overview": "map_overview",
             "repos.map_definition": "map_definition", "repos.map_usages": "map_usages", "repos.map_string": "map_string", "repos.search": "code_search"}
 MAP_OPS = {"repos.map_overview": ("overview", None), "repos.map_definition": ("definition", "symbol"), "repos.map_usages": ("usages", "symbol"), "repos.map_string": ("string", "text")}
 DESIGN_TOOL_OPS = {"design.open": "design_open", "design.view": "design_view"}  # By a design session's own token, never a name
@@ -1065,6 +1065,8 @@ class Hubd:
             return {"ok": False, "refused": True, "error": f"this session can't use {REPO_OPS[op]}"}
         if op == "repos.request":
             return {"ok": True, **await self.agents.request_repository(scope["session"], req.get("repo"))}
+        if op == "repos.fetch":
+            return {"ok": True, **await self.agents.fetch_commit(scope["session"], req.get("repo"), req.get("pull"))}
         if op == "repos.files":
             return {"ok": True, **await self.agents.repo_files(req.get("repo"), req.get("path"), req.get("recursive"))}
         if op in MAP_OPS:

@@ -3769,6 +3769,41 @@ class Agents:
                 _open_folder(Path(root) / folder)
         shutil.rmtree(self.sessions / name, ignore_errors=True)
 
+    async def fetch_commit(self, name, repo, pull=None) -> dict:
+        """A sandboxed session's fetch (hub#4): hubd fetches on the host, with its own login, into the clone that is the git store
+        under the session's checkout, and says which commit it got. The session runs ordinary git on that commit. Nothing the
+        session has written is touched (its checkout, its overlay), and no credential goes anywhere near it. Only what the
+        session is on: a pull request it covers, or the default branch of a repository it has a checkout of."""
+        try:
+            if not (isinstance(name, str) and _NAME_RE.fullmatch(name)):
+                raise ValueError
+            record = json.loads((self.sessions / name / "session.json").read_text())
+        except (OSError, ValueError):
+            raise AgentError("only a session can fetch for its own checkout") from None
+        config = record["config"]
+        action = self.library.actions.get(config.get("action"))
+        kind = record.get("checkout", _grant(action).checkout) if action else None
+        if record.get("full") or kind not in _DETACHED:
+            raise AgentError("this session has no sandboxed checkout: a full session has real git and its own login")
+        if not (isinstance(repo, str) and repo in [r for r, _ in self._checkouts(name, config, action)]):
+            raise AgentError("fetch only for a repository this session has a checkout of")
+        if pull is None:
+            source, ref, what = "HEAD", "refs/review/default", f"the default branch of {repo}"
+        else:
+            if isinstance(pull, bool) or not isinstance(pull, int) or pull < 1:
+                raise AgentError("pull is a pull request number")
+            if kind != "pr" or not any(c["repo"] == repo and c["number"] == pull for c in covers_of(config)):
+                raise AgentError(f"{repo}#{pull} isn't a pull request this session covers: only its own, or the default branch")
+            source, ref, what = f"pull/{pull}/head", f"refs/review/{pull}", f"the head of {repo}#{pull}"
+        async with self._repo_locks.setdefault(repo, asyncio.Lock()):
+            clone = await self._review_clone(repo)
+            # Into a ref of the clone, so git's own clean-up keeps the objects. The session reads the commit, not the ref: a ref
+            # it moved in its overlay can't hide the new one.
+            await self._git(*_OVER_HTTPS, "fetch", "--quiet", "--no-tags", "origin", f"+{source}:{ref}", cwd=clone)
+            commit = (await self._git("rev-parse", "--verify", f"{ref}^{{commit}}", cwd=clone)).strip()
+        return {"repo": repo, "commit": commit, "of": what,
+                "note": f"It is in your git store now. Your checkout and your own work are untouched. Use real git on it, for example git switch --detach {commit}."}
+
     # --- the hub's copies of the organization's repositories -----------------------
     def _snapshots_of(self, name: str) -> list[Path]:
         folder = self.sessions / name / REPOS_FOLDER

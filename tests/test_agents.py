@@ -3748,3 +3748,117 @@ def test_any_covered_fork_makes_it_read_only(tmp_path):
 
 def stat_mode(path):
     return path.stat().st_mode & 0o777
+
+
+# --- hub#4: a sandboxed session fetches through the hub and keeps real git ------------------
+
+def _git_in(cwd, *args):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _moved_on(remote):
+    """The pull request gets a new push, as GitHub would serve it, and the default branch moves too."""
+    work = Path(remote.removeprefix("file://")) / "boot"
+    _git_in(work, "checkout", "-q", "-b", "pr-new", "refs/pull/5/head")
+    (work / "a").write_text("second push")
+    _git_in(work, "commit", "-qam", "second")
+    pushed = _git_in(work, "rev-parse", "HEAD")
+    _git_in(work, "update-ref", "refs/pull/5/head", pushed)
+    _git_in(work, "checkout", "-q", "main")
+    (work / "b").write_text("main moved")
+    _git_in(work, "add", "b")
+    _git_in(work, "commit", "-qm", "main moves")
+    return pushed, _git_in(work, "rev-parse", "HEAD")
+
+
+def _started(tmp_path, remote):
+    a = agents(tmp_path, clone_base=remote)
+    a.shells = FakeShells()
+    name = asyncio.run(a.start(good(hub_tools=["get_pr", "submit_result", "fetch_commit"])))["name"]
+    return a, name, tmp_path / "state" / "sessions" / name / "checkout" / "boot"
+
+
+def test_a_sandboxed_session_gets_the_new_head_and_keeps_its_own_work(tmp_path, remote):
+    a, name, checkout = _started(tmp_path, remote)
+    old = _git_in(checkout, "rev-parse", "HEAD")
+    # What the session did in its own git: a branch with a commit, a stash.
+    _git_in(checkout, "switch", "-q", "-c", "mine")
+    (checkout / "mine.txt").write_text("my work")
+    _git_in(checkout, "add", "mine.txt")
+    _git_in(checkout, "commit", "-qm", "mine")
+    mine = _git_in(checkout, "rev-parse", "HEAD")
+    pushed, tip = _moved_on(remote)
+    got = asyncio.run(a.fetch_commit(name, "boot", 5))
+    assert got["commit"] == pushed and got["repo"] == "boot" and "SECRET" not in json.dumps(got)
+    # The commit is in the store the session's git reads, so ordinary git on it works.
+    _git_in(checkout, "cat-file", "-e", pushed + "^{commit}")
+    assert _git_in(checkout, "show", f"{pushed}:a") == "second push"
+    # Nothing of the session's moved: its branch, its checkout and its commit.
+    assert _git_in(checkout, "rev-parse", "HEAD") == mine == _git_in(checkout, "rev-parse", "refs/heads/mine")
+    assert (checkout / "mine.txt").read_text() == "my work" and (checkout / "a").read_text() == "changed by the pr"
+    assert old != pushed
+    _git_in(checkout, "switch", "-q", "--detach", pushed)
+    assert (checkout / "a").read_text() == "second push" and _git_in(checkout, "rev-parse", "refs/heads/mine") == mine
+    # The default branch, and it is stable for asking again.
+    assert asyncio.run(a.fetch_commit(name, "boot"))["commit"] == tip
+    assert asyncio.run(a.fetch_commit(name, "boot", 5))["commit"] == pushed
+
+
+def test_a_fetch_is_only_for_what_the_session_is_on(tmp_path, remote):
+    a, name, _checkout = _started(tmp_path, remote)
+    for repo, pull, words in [("boot", 6, "isn't a pull request this session covers"), ("other", None, "checkout of"), ("other", 5, "checkout of"),
+                              ("boot", 0, "pull request number"), ("boot", True, "pull request number"), ("boot", "5", "pull request number"),
+                              ("../boot", None, "checkout of"), (None, None, "checkout of")]:
+        with pytest.raises(AgentError, match=words):
+            asyncio.run(a.fetch_commit(name, repo, pull))
+    for who in (None, "gone", "../x"):
+        with pytest.raises(AgentError, match="only a session"):
+            asyncio.run(a.fetch_commit(who, "boot", 5))
+    # A full session has real git and a login, and its own number is no way round it.
+    path = a.sessions / name / "session.json"
+    record = json.loads(path.read_text())
+    path.write_text(json.dumps({**record, "full": True}))
+    with pytest.raises(AgentError, match="no sandboxed checkout"):
+        asyncio.run(a.fetch_commit(name, "boot", 5))
+    # nor a session on a branch, which pushes with its own token
+    path.write_text(json.dumps({**record, "checkout": "pr-branch"}))
+    with pytest.raises(AgentError, match="no sandboxed checkout"):
+        asyncio.run(a.fetch_commit(name, "boot", 5))
+
+
+def test_a_fetch_on_a_default_checkout_gets_the_default_branch_and_no_pull_request(tmp_path, remote):
+    a, name, _checkout = _started(tmp_path, remote)
+    path = a.sessions / name / "session.json"
+    record = json.loads(path.read_text())
+    path.write_text(json.dumps({**record, "checkout": "default"}))
+    _pushed, tip = _moved_on(remote)
+    assert asyncio.run(a.fetch_commit(name, "boot"))["commit"] == tip
+    with pytest.raises(AgentError, match="covers"):
+        asyncio.run(a.fetch_commit(name, "boot", 5))
+
+
+def test_hubd_gives_the_fetch_by_the_sessions_own_token_and_name(tmp_path):
+    class FakeAgents:
+        def __init__(self):
+            self.calls = []
+
+        def scope(self, token):
+            return {"yes": {"session": "s", "tools": ["fetch_commit"]}, "no": {"session": "s", "tools": ["request_repository"]}}.get(token)
+
+        async def fetch_commit(self, session, repo, pull):
+            self.calls.append((session, repo, pull))
+            return {"commit": "c"}
+    h = Hubd.__new__(Hubd)
+    h.agents = FakeAgents()
+    ask = lambda **req: asyncio.run(h.repo_request("repos.fetch", req))
+    assert ask(agent_token="no", repo="boot", pull=5)["refused"] and ask(agent_token="general", repo="boot")["refused"]
+    assert ask(agent_token="yes", repo="boot", pull=5, session="someone-else")["commit"] == "c" and h.agents.calls == [("s", "boot", 5)]
+
+
+def test_the_review_workflows_with_a_sandbox_name_the_fetch():
+    for action in LIBRARY.actions.values():
+        grant = action["grant"]
+        if "Bash" in grant.tools and grant.checkout in ("pr", "default"):
+            assert "fetch_commit" in grant.hub_tools, action["id"]
+        # (An owner holds what its review sessions need, FR-043; the hub refuses the tool where there's no such checkout.)
+    assert "fetch_commit" in (Path(__file__).parents[1] / "agents" / "sandbox.md").read_text()

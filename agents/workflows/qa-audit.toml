@@ -38,7 +38,7 @@ initial = "run"
 personas = ["qa-engineer"]
 [state.audit.grant]
 tools = ["Read", "Grep", "Glob", "AskUserQuestion"]
-hub_tools = ["get_pr", "get_pr_diff", "docs_search"]
+hub_tools = ["get_pr", "get_pr_diff", "docs_search", "fetch_commit"]
 checkout = "pr"
 
 [state.run]
