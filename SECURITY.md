@@ -357,6 +357,7 @@ Claude Code's status-line JSON. hubd never asks Claude or the network for it.
   anything bigger whole, and it prints nothing into the session's terminal. A session runs as your user and could write the file
   itself: that can only change the meter's words, which say "usage not known" for anything they can't read as numbers.
 - **The `ping` reply names hubd's socket path**, for the header's "connected to". Anything that can ask is already on that socket.
+- **The host checks** (`hubd/health.py`, in the `ping` reply and `/api/host`) say which programs and files the hub needs are missing, and name paths such as an App's key file. They only look: a key file is tested with `access()` and never opened, `gh auth status`'s output is thrown away (the answer is yes or no), and nothing is logged or sent that holds a token or a key. A missing dependency is a warning; the hub starts anyway.
 
 ## The change feed and the Steward's events
 

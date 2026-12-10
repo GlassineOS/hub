@@ -20,6 +20,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from . import tools as tools_module
 from . import knowledge
+from .hostchecks import app_checks
 from .docsearch import DocSearch
 from .github import BadRequest, GitHub
 from .hubd_client import FRAME_DATA, FRAME_EXIT, FRAME_JSON, FRAME_PNG, FRAME_RESIZE, HEADER, Hubd, HubdError
@@ -164,7 +165,9 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
 
     async def host_status(_request, _body, _token):
         reply = await hubd.call(op="ping")
-        return {"user": reply["user"], "gh": reply["gh"], "tmux": reply["tmux"], "hubd": reply.get("socket")}
+        # hubd's checks of the host, then the app's own; gh and tmux stay for a page that predates the list
+        checks = [*reply.get("checks", []), *app_checks(getattr(docs, "cache", None), reply.get("socket"))]
+        return {"user": reply["user"], "gh": reply["gh"], "tmux": reply["tmux"], "hubd": reply.get("socket"), "checks": checks}
 
     # --- overview and board --------------------------------------------------
     async def overview(request, _b, _t):
