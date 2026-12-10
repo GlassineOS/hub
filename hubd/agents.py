@@ -46,7 +46,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from . import auth, handoff, machine, machinerun, machinestore, shell_hook, usage
+from . import auth, handoff, machine, machinerun, machinestore, shell_hook, testenv, usage
 from .apps import CAPABILITIES, READ_CAPABILITIES, AppError, permissions_for
 from .asks import FOREVER, HOOK_MARGIN, QUESTION_TOOL, WAIT
 from .codemap import UNREADABLE, CodeMaps, MapError
@@ -2622,6 +2622,7 @@ class Agents:
                                               start=from_run if index == 0 else None)
                 if index == 0:
                     beside = placed
+            context = await self._test_envs(action, config, checkouts, context)
             checkout = checkouts[0][1] if checkouts else None
             session_id = str(uuid.uuid4())
             # An agent without a shell can't ask git which commit it's looking at.
@@ -2669,6 +2670,21 @@ class Agents:
             except Exception:  # noqa: BLE001: the session runs; what its first state manages starts on its next signal or not at all
                 log.exception("%s: what its first state manages couldn't be started", name)
         return {"name": name, "title": action["title"], "config": config}
+
+    async def _test_envs(self, action: dict, config: dict, checkouts: list, context: str | None) -> str | None:
+        """`make test-env` in the checkouts of ours, and what a session is told if one didn't work. A checkout that holds an
+        outsider's tree never gets it: the target is that tree's own Makefile, which would run here, outside the sandbox."""
+        notes = []
+        for index, (repo, into) in enumerate(checkouts):
+            kind = _grant(action).checkout if index == 0 else "new-branch"
+            if kind == "pr" and await self.pr_fork_state(repo, config["number"]) is not False:  # a fork's, or not known not to be
+                if testenv.has_target(into):
+                    notes.append(f"{into.name} is a pull request from a fork, which the hub doesn't set a test environment up for: "
+                                 "there is none, and its tests have to run without one.")
+                continue
+            if (note := await testenv.prepare(into)):
+                notes.append(note)
+        return "\n\n".join(filter(None, [context, *notes])) or None
 
     async def _existing(self, action: dict) -> dict | None:
         """There's one of this session: starting it again opens it. Its name can't be taken over."""
@@ -3931,6 +3947,8 @@ class Agents:
             for line in lines:
                 if line.startswith("!! "):
                     found = checkout / line[3:].strip('"').rstrip("/")
+                    if found == checkout / testenv.VENV:  # make test-env builds it again; it must not keep a session
+                        continue
                     paths.append(str(found))
                     size += await asyncio.to_thread(_size_of, found)
         return {"paths": paths, "size": size}

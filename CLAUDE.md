@@ -2,6 +2,8 @@
 
 The project dashboard, tool server and host shells (see `README.md`, threat model in
 `SECURITY.md`). Every change: run `make check` and extend the tests for new behaviour.
+  If tests can't find their tools (no pytest), run `make test-env` first: it makes `.venv`, which `make check` then uses.
+  The hub runs it itself when a session starts on a checkout of ours (`hubd/testenv.py`), never on a fork's pull request.
 
 - `hubd/` is the security boundary and runs on the host: standard library only. Anything
   that needs a credential or host rights goes there, never into the app.

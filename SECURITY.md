@@ -771,6 +771,11 @@ A tab under Work, over the work store and your decisions. It merges, reviews and
 - A resume reads the session's rights from its action's workflow as they are now (its current state's, for one that can move). A restored checkout comes from GitHub:
   uncommitted files from a removed worktree don't come back, so the hub doesn't remove one that has them. Ignored files
   count too: a full session holding more than 1 MiB of them stays when it ends, and discarding it has to name them on a second card.
+  A checkout's `.venv` (what `make test-env` builds, and can build again) isn't counted.
+- At a session's start the hub runs `make test-env` in a checkout that has the target, on the host, outside the sandbox: that runs the
+  tree's own Makefile and dependencies. So it only runs in trees the organization wrote (a new branch, one of our pull request's
+  branches, the default branch, a review of a pull request GitHub says isn't from a fork), with a bare environment (no tokens) and a
+  time limit. A fork's pull request, or one GitHub can't answer for, gets none, and the session is told. A failure never stops a start.
 - `agent.worktrees` (a login op) lists the folders a plain shell can start in for a repository: its workspace checkout and
   the session worktrees of it. Paths only; a login could already start a shell in any folder the user can.
 - Cleanup looks at each row again when you confirm, whatever the page sent. It removes only what the hub started,
