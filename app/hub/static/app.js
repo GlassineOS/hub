@@ -902,7 +902,30 @@ function BudgetStat() {
     <span class="small soft">${data ? `${data.remaining.toLocaleString()} of ${data.limit.toLocaleString()} left · resets ${reset}` : error || " "}</span></div>`;
 }
 
-function Overview({ asks }) {
+// What the host and the app need, one row each: hubd's checks and the app's own (hubd/health.py, app/hub/hostchecks.py).
+// ok is true, false (missing or failing) or null (not asked yet). A hubd that predates the list sends only gh and tmux.
+function hostChecks(host) {
+  if (Array.isArray(host.checks) && host.checks.length) return host.checks;
+  return [["gh", "No GitHub access"], ["tmux", "No shells or sessions"]].map(([id, without]) =>
+    ({ id, label: id, ok: Boolean(host[id]), without, detail: host[id] ? "" : `${id} isn't on the host's PATH` }));
+}
+
+function hostProblems(host) {
+  return hostChecks(host).filter((c) => c.ok === false);
+}
+
+function HostChecks({ host }) {
+  const checks = hostChecks(host);
+  const bad = checks.filter((c) => c.ok === false);
+  const waiting = checks.filter((c) => c.ok === null).length;
+  if (!bad.length) return html`<p class="small soft" role="status">Host checks: ${checks.length - waiting} of ${checks.length} in order${waiting ? `, ${waiting} still being checked` : ""}.</p>`;
+  return html`<section class="notice" role="status" aria-label="Host checks"><div class="stack tight">
+    <span>${bad.length === 1 ? "Something the hub needs is missing or failing" : `${bad.length} things the hub needs are missing or failing`}:</span>
+    <ul class="stack tight">${bad.map((c) => html`<li><b>${c.label}</b> — missing or failing. <span>${c.without}.</span>${c.detail && html` <span class="small soft mono">${c.detail}</span>`}</li>`)}</ul>
+    ${waiting > 0 && html`<span class="small soft">${waiting} more still being checked.</span>`}</div></section>`;
+}
+
+function Overview({ asks, host }) {
   const { data, error } = useLoad(() => api("overview"), [], 60000);
   const strips = useLoad(() => api("overview/runs"), [], 300000);
   const sessions = useSessions();
@@ -932,6 +955,7 @@ function Overview({ asks }) {
       <div class="stack tight"><${Eyebrow} soft>GlassineOS org · ${data.totals.repos} repositories · ${placed.length} layers<//><h1>Overview</h1></div>
 </div>
     <${Err} text=${error} />
+    ${host && html`<${HostChecks} host=${host} />`}
     <section class="stats" aria-label="Org totals">
       <${NeedsYouCard} asks=${asks} />
       <a class="stat" href=${hash("shells")}><${Eyebrow} soft>Running sessions<//><b>${running}</b><span class="small soft">${waiting ? `${waiting} waiting for you` : "none waiting"}</span></a>
@@ -4974,8 +4998,7 @@ function MenuSheet({ here, asks, host, onOut, onClose }) {
         aria-current=${here === key ? "page" : null} onClick=${close}>${label}</a></li>`)}</ul></nav>
       <${NeedsButton} asks=${asks} before=${close} />
       <div class="menu-user stack tight">
-        ${!host.gh && html`<span class="badge bad">no gh on the host</span>`}
-        ${!host.tmux && html`<span class="badge bad">no tmux on the host</span>`}
+        ${hostProblems(host).length > 0 && html`<a class="badge bad" href="#/overview">${hostProblems(host).length === 1 ? "1 host problem" : `${hostProblems(host).length} host problems`}</a>`}
         <${UsageMeter} />
         <span class="small whoami"><span class="mono">${host.user}</span>${host.hubd && html` · <span class="soft">hubd</span> <span class="mono soft">${host.hubd}</span>`}</span>
         <button class="plain" style="align-self: flex-start" onClick=${async () => { await post("logout"); onOut(); }}>Sign out</button></div></div></dialog>`;
@@ -6338,8 +6361,7 @@ function Hub({ host: first, route, onOut }) {
       <div class="end">
         <${NeedsButton} asks=${asks} />
         <button class="primary new-work" onClick=${newWork}>＋ New work</button>
-        ${!host.gh && html`<span class="badge bad">no gh on the host</span>`}
-        ${!host.tmux && html`<span class="badge bad">no tmux on the host</span>`}
+        ${hostProblems(host).length > 0 && html`<a class="badge bad" href="#/overview">${hostProblems(host).length === 1 ? "1 host problem" : `${hostProblems(host).length} host problems`}</a>`}
         <${UsageMeter} />
         <span class="small whoami"><span class="mono">${host.user}</span>${host.hubd && html` · <span class="soft">hubd</span> <span class="mono soft">${host.hubd}</span>`}</span>
         <button class="plain" onClick=${async () => { await post("logout"); onOut(); }}>Sign out</button>
@@ -6348,7 +6370,7 @@ function Hub({ host: first, route, onOut }) {
     ${header}
     ${menu && phone && html`<${MenuSheet} here=${here} asks=${asks} host=${host} onOut=${onOut} onClose=${() => setMenu(false)} />`}
     ${unreachable && html`<div class="unreachable" role="status">hubd can't be reached — showing what was last read.</div>`}
-    <${View} key=${path + JSON.stringify(path === "shells" || path === "work" || path === "knowledge" ? {} : query)} query=${pageQuery} asks=${asks} /></div>
+    <${View} key=${path + JSON.stringify(path === "shells" || path === "work" || path === "knowledge" ? {} : query)} query=${pageQuery} asks=${asks} host=${host} /></div>
     <${Steward} route=${route} asks=${asks} />
     ${launching && html`<${LaunchModal} key=${launching.key} open=${launching} work=${asks.work} asks=${asks} reload=${reloadAll}
       onClose=${() => setLaunching(null)} onBehind=${(b) => { setLaunching(null); setBehind(b); }} />`}

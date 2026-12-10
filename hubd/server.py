@@ -41,6 +41,7 @@ from .apps import AppError, Apps, Creation, is_write
 from .asks import GRANT_LIFE, MAX_INPUT, QUESTION_TOOL, TOOL_PREFIX, AskError, Asks
 from .ghpolicy import ORG, Refused, check, is_merge, merge_request
 from .ghrun import Gh
+from .health import Health
 from .shells import ShellError, Shells
 
 log = logging.getLogger("hubd")
@@ -168,7 +169,9 @@ class Hubd:
                  decision_store: decisions.Decisions | None = None, notes_search: notes.Notes | None = None,
                  change_feed: feedlib.Feed | None = None, steward_file: Path | None = None,
                  usage_allowance: float | None = None, result_store: results.Results | None = None, designs: Designs | None = None,
-                 machine_run: machinerun.Runner | None = None, app_creation: Creation | None = None):
+                 machine_run: machinerun.Runner | None = None, app_creation: Creation | None = None,
+                 health: Health | None = None):
+        self.health = health  # what the host has to have, for ping and the page; None in a stand-in with nothing to check
         self.app_creation = app_creation  # FR-032: a persona's App made through GitHub's manifest flow, by a login only
         self.machine_run = machine_run  # 012 FR-013: signals to the workflow instances; None tries no exit on its own
         self.designs = designs
@@ -237,7 +240,8 @@ class Hubd:
         op = req.get("op")
         if op == "ping":
             return {"ok": True, "gh": self.gh.available(), "tmux": self.shells.available(),
-                    "user": self.sessions.own_user(), "socket": str(self.socket_path) if self.socket_path else None}
+                    "user": self.sessions.own_user(), "socket": str(self.socket_path) if self.socket_path else None,
+                    "checks": self.health.report() if self.health else []}
         if op == "auth.login":
             return await self.login(req)
         if op == "auth.check":
@@ -2255,6 +2259,22 @@ async def _watch_designs(hubd: Hubd) -> None:
             log.exception("design views weren't checked")
 
 
+HEALTH_TICK = 60  # seconds between looks at whether gh's login is due to be asked about again
+
+
+async def _watch_health(hubd: Hubd) -> None:
+    """gh's login is a network call, so it's asked in the background: at startup, and again as it comes due."""
+    if not hubd.health:
+        return
+    while True:
+        try:
+            if hubd.health.login_due():
+                await hubd.health.check_login()
+        except Exception:  # the next tick may go better
+            log.exception("the host's checks weren't run")
+        await asyncio.sleep(HEALTH_TICK)
+
+
 async def serve(hubd: Hubd, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     path.parent.chmod(0o700)
@@ -2273,6 +2293,7 @@ async def serve(hubd: Hubd, path: Path) -> None:
     designing = asyncio.ensure_future(_watch_designs(hubd))
     renewing = asyncio.ensure_future(_renew_tokens(hubd))
     sweeping = asyncio.ensure_future(_sweep(hubd))
+    checking = asyncio.ensure_future(_watch_health(hubd))
     # systemctl stop sends SIGTERM: close the server so the cleanup below runs and no renderer outlives hubd.
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, server.close)
     try:
@@ -2292,6 +2313,7 @@ async def serve(hubd: Hubd, path: Path) -> None:
         tidying.cancel()
         renewing.cancel()
         sweeping.cancel()
+        checking.cancel()
         copying.cancel()
         stewarding.cancel()
 
@@ -2311,8 +2333,6 @@ def main(argv=None) -> int:
     if os.getuid() == 0:
         print("hubd: run this as your own user, not root", file=sys.stderr)
         return 1
-    if not Path("/etc/pam.d", a.pam_service).exists():
-        log.warning("no /etc/pam.d/%s: logins will fail until deploy/glassine-hubd.pam is installed", a.pam_service)
     agent_token = auth.load_agent_token(config_dir() / "agent-token")
 
     async def run():
@@ -2329,6 +2349,10 @@ def main(argv=None) -> int:
                         default_cwd=a.cwd)
         gh = Gh()
         apps = Apps(config_dir() / "apps.toml")
+        # Warnings, never a refusal: the hub starts with what it has and the page says what's missing.
+        health = Health(tmux=shells.program, gh=gh.program, claude=claude, pam_service=a.pam_service, apps_path=apps.path,
+                        env_file=config_dir() / "agents.env", environment=keep)
+        health.warn()
         agents = Agents(Library(Path(__file__).resolve().parents[1] / "agents"), shells, state_dir(), gh=gh, apps=apps,
                         claude=claude, mcp_url=a.agent_url, socket=a.socket,
                         agent_token=agent_token, environment=keep,
@@ -2345,7 +2369,7 @@ def main(argv=None) -> int:
                     designs=Designs(agents, DesignTools(cache_dir(), Path(__file__).resolve().parents[1] / "app" / "ui.ref")),
                     machine_run=machinerun.for_hub(agents, change_feed, lambda: judgelib.judges(
                         judgelib.load(config_dir() / judgelib.CONFIG_FILE), claude=claude, home=state_dir() / "judge", environment=keep)),
-                    app_creation=Creation(apps, agents.library))
+                    app_creation=Creation(apps, agents.library), health=health)
         await serve(hubd, a.socket)
 
     try:

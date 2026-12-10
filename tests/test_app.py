@@ -68,7 +68,8 @@ class FakeHubd(Hubd):
                 return {"ok": True, "scope": {"session": "s", "tools": ["overview"], "persona": "reviewer"}}
             return {"ok": request.get("token") == "agent", "scope": {"session": None, "tools": None, "persona": None}}
         if op == "ping":
-            return {"ok": True, "user": "u", "gh": True, "tmux": False, "socket": "/run/user/1000/glassine-hub/hubd.sock"}
+            return {"ok": True, "user": "u", "gh": True, "tmux": False, "socket": "/run/user/1000/glassine-hub/hubd.sock",
+                    "checks": [{"id": "tmux", "label": "tmux", "ok": False, "without": "No shells or sessions", "detail": "tmux isn't on the host's PATH"}]}
         if op == "shell.list":
             return {"ok": True, "sessions": [{"name": "a"}]}
         if op == "shell.tree":
@@ -1170,7 +1171,10 @@ def test_the_header_reads_the_hubd_address_and_the_usage():
     client = TestClient(web.build(hubd, None, FakeDocs(), secure_cookie=False, allowed_hosts={"testserver"}))
     assert client.get("/api/usage").status_code == 401
     signed_in(client)
-    assert client.get("/api/host").json()["hubd"] == "/run/user/1000/glassine-hub/hubd.sock"
+    host = client.get("/api/host").json()
+    assert host["hubd"] == "/run/user/1000/glassine-hub/hubd.sock"
+    # hubd's checks, then the app's own
+    assert [c["id"] for c in host["checks"]][:1] == ["tmux"] and {"hubd_link", "onnxruntime"} <= {c["id"] for c in host["checks"]}
     usage = client.get("/api/usage").json()
     assert usage["low"] is True and "extra" not in usage and hubd.commands[-1][1]["token"] == "good"
 

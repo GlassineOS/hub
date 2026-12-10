@@ -495,3 +495,12 @@ def test_a_kept_layout_loses_the_sessions_the_tree_no_longer_has():
         const out = pruneTiles(st, new Set(["a", "b"]));
         return [out.tabs, out.tiles, out.focus, out.sizes, pruneTiles(same, new Set(["a"])) === same];""")
     assert got == [["a", "b"], ["a", "b"], "a", [2, 3], True]
+
+
+def test_the_host_checks_come_from_hubd_and_fall_back_to_gh_and_tmux_for_an_older_one():
+    got = run(["hostChecks", "hostProblems"], """
+        const checks = [{ id: "git", label: "git", ok: true }, { id: "tmux", label: "tmux", ok: false }, { id: "gh_login", label: "gh login", ok: null }];
+        return [hostProblems({ checks, gh: true, tmux: true }).map((c) => c.id),
+                hostProblems({ gh: false, tmux: true }).map((c) => [c.id, c.without]),
+                hostProblems({ gh: true, tmux: true }), hostProblems({ checks: [], gh: true, tmux: false }).map((c) => c.id)];""")
+    assert got == [["tmux"], [["gh", "No GitHub access"]], [], ["tmux"]]
