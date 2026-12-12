@@ -12,7 +12,7 @@ design needs, change Interleaf in the same pull request, and its checks must pas
 You look at every board you change before you go on. `tools/in-alpine tools/boards shot BOARD
 --voice V --scheme S --pen P [--size WxH] [--click SELECTOR]...` renders one board and prints one
 JSON object: read the PNG it names, and treat a non-empty `errors` list as a broken board. Try each
-voice (white, editorial, stationery), scheme (paper, night, eink) and pen the change can affect, and
+voice (white, editorial, stationery, scrapbook), scheme (paper, night, eink) and pen the change can affect, and
 the e-ink scheme always: it is what the device shows, and judged by eye. Click through an
 interactive board with `--click`. `tools/in-alpine make designs-check` checks every board; it passes
 before you push.
