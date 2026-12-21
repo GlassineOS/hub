@@ -1163,7 +1163,10 @@ class Hubd:
         if len(self._work_notes(fields)) > MAX_NOTES:
             raise AgentError(f"what to plan, the scope and the notes must fit in {MAX_NOTES} characters together")
         fields["pins"] = req.get("pins") or []
-        fields["model"] = req.get("model") or action["models"][0]
+        # A profile picked in the brief, or a model; with neither, the persona's default, or the action's own.
+        picked = self.agents.defaults(action["id"], fields["repo"], fields.get("number") if fields.get("covers") else None)
+        picked = self.agents.chosen(picked, req.get("profile") or None, req.get("model") or None)
+        fields["model"], fields["profile"] = picked["model"], picked.get("profile")
         fields["driver"] = "steward" if req.get("driver") == "steward" else "you"
         fields["planner_model"] = req.get("planner_model") or None
         if fields["planner_model"] not in (None, *PLANNER_MODELS):
@@ -1196,7 +1199,7 @@ class Hubd:
         covers = [{"kind": action["object"], "repo": c["repo"], "number": c["number"]} for c in config["covers"]]
         return {"action": action["id"], "title": action["title"], "repo": config["repo"], "number": config["number"], "also_numbers": config["also_numbers"],
                 "covers": covers, "why": req["why"].strip()[:300], "notes": config["notes"], "describe": "", "paths": "", "context": "", "pins": [],
-                "model": config["model"], "roadmap": False, "driver": "steward"}
+                "model": config["model"], "profile": config.get("profile"), "roadmap": False, "driver": "steward"}
 
     @staticmethod
     def _suggested_covers(given, config: dict) -> list[dict]:
@@ -1229,7 +1232,8 @@ class Hubd:
     def _work_config(self, fields: dict) -> dict:
         covers = fields.get("covers") or []
         config = self.agents.defaults(fields["action"], fields["repo"], fields.get("number") if covers else None)
-        config = {**config, "model": fields["model"], "notes": self._work_notes(fields), "pins": fields["pins"]}
+        config = self.agents.chosen(config, fields.get("profile"), fields["model"])
+        config = {**config, "notes": self._work_notes(fields), "pins": fields["pins"]}
         if covers:
             config.pop("also_numbers", None)
             config["covers"] = [{"repo": c["repo"], "number": c["number"]} for c in covers]
@@ -1430,9 +1434,10 @@ class Hubd:
                 planner_model = req.get("planner_model") or None
                 if planner_model not in (None, *PLANNER_MODELS):
                     raise AgentError(f"the planner runs on one of {', '.join(PLANNER_MODELS)}")
+                config = self.agents.defaults(record["action"], record["repo"], req.get("number") or record["number"])
+                config = self.agents.chosen(config, record.get("profile"), record["model"])
                 config = validate(self.agents.library, with_also(
-                    {**self.agents.defaults(record["action"], record["repo"], req.get("number") or record["number"]),
-                     "model": record["model"], "notes": req.get("notes") or "", "pins": record["pins"]}, req.get("also_numbers") or []))
+                    {**config, "notes": req.get("notes") or "", "pins": record["pins"]}, req.get("also_numbers") or []))
                 self.work.move(record, "planning", number=config["number"], also_numbers=config["also_numbers"], notes=config["notes"],
                                planner_model=planner_model, error=None)
                 self._keep(self._plan_work(record, config, planner_model))
@@ -1440,10 +1445,11 @@ class Hubd:
             if op == "work.approve":
                 if record["state"] != "planned":
                     raise newwork.WorkError("there's no plan waiting to start")
-                model = req.get("model") or record["model"]
+                profile = req.get("profile") or (None if req.get("model") else record.get("profile"))
                 brief = record["spec"].get("brief", "") if req.get("brief") is None else req["brief"]
-                config = validate(self.agents.library, {**record["spec"], "model": model, "brief": brief})
-                self.work.move(record, "starting", model=model, spec=config, error=None)
+                config = self.agents.chosen(record["spec"], profile, None if profile else req.get("model"))
+                config = validate(self.agents.library, {**config, "brief": brief})
+                self.work.move(record, "starting", model=config["model"], profile=config.get("profile"), spec=config, error=None)
                 self._keep(self._start_planned(record, config))
                 return {"ok": True, "work": record}
             if op == "work.background":  # 005 FR-008: the Launch leaves the page; its asks and result arrive in Needs you
@@ -2067,6 +2073,8 @@ class Hubd:
             return {"ok": True, **await self.agents.resume_past(req.get("id"))}
         if op == "agent.cleanup":
             return {"ok": True, "rows": await self.agents.cleanup_scan(), "settings": self.agents.cleanup_settings(req.get("after_merge"))}
+        if op == "agent.profiles":
+            return {"ok": True, **await asyncio.to_thread(self.agents.profiles_view, req.get("settings"))}
         if op == "agent.steward":
             return {"ok": True, **self.agents.steward_settings(req.get("model"))}
         if op == "agent.cleanup_remove":
@@ -2354,6 +2362,7 @@ def main(argv=None) -> int:
         # agents.env says which Claude Code and which login: a service doesn't get your shell's setup.
         keep = load_environment(config_dir() / "agents.env")
         claude = keep.pop("HUBD_CLAUDE", os.environ.get("HUBD_CLAUDE", "claude"))
+        pi = keep.pop("HUBD_PI", os.environ.get("HUBD_PI", "pi"))
         workspace = keep.pop("HUBD_WORKSPACE", os.environ.get("HUBD_WORKSPACE"))
         keep.pop("HUBD_PING_SECONDS", None)  # an older setting: the Steward isn't pinged any more, and sessions don't need it
         allowance = usage.allowance_of(keep.pop("HUBD_DAILY_USAGE_USD", os.environ.get("HUBD_DAILY_USAGE_USD")))
@@ -2369,7 +2378,7 @@ def main(argv=None) -> int:
                         env_file=config_dir() / "agents.env", environment=keep)
         health.warn()
         agents = Agents(Library(Path(__file__).resolve().parents[1] / "agents"), shells, state_dir(), gh=gh, apps=apps,
-                        claude=claude, mcp_url=a.agent_url, socket=a.socket,
+                        claude=claude, pi=pi, mcp_url=a.agent_url, socket=a.socket,
                         agent_token=agent_token, environment=keep,
                         workspace=Path(workspace or Path.home() / "GlassineOS").expanduser().resolve())
         try:

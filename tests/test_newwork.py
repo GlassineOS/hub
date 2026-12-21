@@ -43,6 +43,9 @@ class FakeAgents:
     def scope(self, token):
         return self.scopes.get(token)
 
+    profiles = None
+    chosen = Agents.chosen  # the real one: what was picked at launch
+
     def defaults(self, action, repo, number):
         return validate(LIBRARY, {"action": action, "repo": repo, "number": number, "persona": LIBRARY.action(action)["personas"][0],
                                   "model": LIBRARY.action(action)["models"][0], "effort": "high", "tools": list(LIBRARY.action(action)["grant"].tools),

@@ -757,8 +757,7 @@ class Managed:
                 self._spawn(self._nudge(child, NEW_ROUND_WORDS))
                 resumed = child
         if resumed is None:
-            config = self.agents.defaults(action["id"], item[0], item[1])
-            config["persona"] = m.persona
+            config = self.agents.defaults(action["id"], item[0], item[1], persona=m.persona)
             for key in ("tools", "hub_tools"):
                 config[key] = [t for t in config[key] if t in getattr(capped, key)]
             if "github" in config:

@@ -7,7 +7,7 @@
 
 ## Context
 
-A session is a Claude Code session (or a plain shell) with a persona, covered items and a
+A session is an agent session (or a plain shell) with a persona, covered items and a
 terminal. Each runs on the host in its own git worktree. This spec defines the
 **session view** (the full chat with a session, in three sizes), what a session knows about
 itself (the items and pull requests it covers, where it is shown, where it came from),
@@ -129,7 +129,7 @@ that spec's name and number, as in "App frame (001) FR-011".
 - **FR-006**: Pending interactions for that session are shown inline above the terminal
   and can be answered there, with the same effect as answering them in Needs you.
 - **FR-007**: A SEND row offers the session's preset reply buttons and Esc.
-- **FR-008**: Every Claude Code session, the Steward included, is a full chat: the
+- **FR-008**: Every agent session, the Steward included, is a full chat: the
   session view has a message field, and what the maintainer types is sent to the session
   as their message. Only the signed-in maintainer can send a message into a session, a
   typed message is never visible to other processes on the machine, and the transcript
@@ -201,7 +201,7 @@ that spec's name and number, as in "App frame (001) FR-011".
 
 ### Key Entities
 
-- **Session**: a Claude Code session or plain shell; has a persona, model, state, branch,
+- **Session**: an agent session or plain shell; has a persona, model, state, branch,
   worktree, covered items, pull requests, a view (embedded or background) and an origin.
 - **Workflow tree node**: a session placed under its owner by the managing entry that started
   it, with the rounds it served, its liveness, state and items.
@@ -221,6 +221,7 @@ that spec's name and number, as in "App frame (001) FR-011".
 ## Assumptions
 
 - Sessions run on the hub's own host; running them on another machine is out of scope.
-- Claude Code is installed on the host; the hub works with the version installed there.
-- Resuming a session relies on Claude Code keeping the session's earlier conversation.
+- Claude Code is installed on the host, and any other harness in use (Agent harnesses (013));
+  the hub works with the versions installed there.
+- Resuming a session relies on its harness keeping the session's earlier conversation.
 - A worktree's pull request state is as GitHub reports it.

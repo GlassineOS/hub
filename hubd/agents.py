@@ -46,12 +46,13 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from . import auth, handoff, machine, machinerun, machinestore, shell_hook, testenv, usage
+from . import auth, handoff, harness, machine, machinerun, machinestore, shell_hook, testenv, usage
 from .apps import CAPABILITIES, READ_CAPABILITIES, AppError, permissions_for
 from .asks import FOREVER, HOOK_MARGIN, QUESTION_TOOL, WAIT
 from .codemap import UNREADABLE, CodeMaps, MapError
 from .codesearch import CodeSearch, SearchError
 from .ghpolicy import ORG, Refused
+from . import history
 from .history import History
 from .instances import FILE as MACHINE_FILE, UNREADABLE, USAGE_KEY as MACHINE_USAGE, MachineError, Machines
 from .instances import _parse as instances_parse
@@ -109,6 +110,9 @@ GITHUB_FOLDER = "github"  # the session's GitHub token, renewed by hubd, for a l
 GITHUB_AS_FILE = "github_as"  # whose that token is: "app:<persona>", or "you" for the host's gh login when the persona has no App
 REPOS_FOLDER = "repos"  # a session's own snapshots of the hub's copies
 GUARD_FILE = "shell-guard"
+PI_FILE = "pi.json"  # what pi's bridge reads (harness.py); only a pi session has one
+DRAFT_FILE = "draft"  # pi: something is typed at its prompt
+TRANSCRIPTS = "transcripts"  # pi: what was said, in Claude Code's form, which history.py reads
 ENDED_FILE = "ended"  # Claude has ended in this session
 OUTCOMES_FILE = "outcomes"  # what the hub has to tell it, until its next turn reads it
 ASK_FIRST_HOOK = 60  # seconds: hubd answers a call of a tool asked about first at once, from its lasting card
@@ -122,7 +126,8 @@ MAX_NAME = 34
 _NAME_RE = re.compile(rf"[A-Za-z0-9_-]{{1,{MAX_NAME}}}")
 TOOL_SERVER_WAIT = 3  # seconds; connecting takes milliseconds when the tool server is up
 _FIELDS = {"action", "repo", "number", "covers", "also_numbers", "persona", "model", "effort", "tools", "hub_tools", "brief", "also_repos",
-           "docs_query", "docs", "name", "notes", "pins", "steps", "github"}
+           "docs_query", "docs", "name", "notes", "pins", "steps", "github",
+           "harness", "profile"}  # set from a profile, which only a login chooses
 # Not the tools: an action's list is already its limit, and a session missing one only wastes turns on refusals.
 _CHOSEN = ("persona", "model", "effort", "brief", "docs_query", "docs", "steps")
 MAX_DOCS = 8
@@ -415,6 +420,8 @@ class Library:
 
     A saved version or override that names no starts (one saved before workflows had them) takes the file's, and its
     `[launch]` is always the file's: what a session hands in and how a person applies it isn't changed by a save."""
+
+    profiles = None  # harness.Profiles, set by Agents: validate() checks a config's profile against it
 
     def __init__(self, root: Path):
         self.root = root
@@ -789,6 +796,29 @@ class Library:
         return {"type": "object", "additionalProperties": False, "required": sorted(properties), "properties": properties}
 
 
+def _check_model(library: Library, config: dict, action: dict, gone: bool) -> None:
+    """Without a profile, the action's own model and effort lists. With one (specs/013 FR-013), the profile's harness, model
+    and effort, at a level the action allows. `gone`: a session that started already runs on what it started with, even if
+    its profile has since changed."""
+    name, run_by = config.get("profile"), config.get("harness")
+    if run_by not in (None, harness.PI):
+        raise AgentError(f"not a harness: {run_by!r}")
+    if name is None and run_by is None:
+        for field, allowed in (("model", "models"), ("effort", "efforts")):
+            if config.get(field) not in action[allowed]:
+                raise AgentError(f"{action['title']} allows {field} {action[allowed]}, not {config.get(field)!r}")
+        return
+    if not isinstance(name, str) or not isinstance(config.get("model"), str) or config.get("effort") not in harness.EFFORTS[harness.of(config)]:
+        raise AgentError("not a profile's model and effort")
+    if gone:
+        return
+    profile = library.profiles.get(name) if library.profiles else None
+    if profile is None or any(profile[k] != v for k, v in (("harness", harness.of(config)), ("model", config["model"]), ("effort", config["effort"]))):
+        raise AgentError(f"the profile {name!r} isn't there as this has it: choose it again")
+    if profile["level"] not in harness.levels_of(action):
+        raise AgentError(f"{action['title']} takes {' or '.join(harness.levels_of(action))}, and {name} is {profile['level']}")
+
+
 def validate(library: Library, config, action: dict | None = None, gone: bool = False) -> dict:
     """The check everything passes before it can start, whoever wrote the config. `action` is the action as a session in a
     later state of its workflow has it (Agents._state_action), checked against that state's grant. `gone`: for a session that
@@ -814,9 +844,9 @@ def validate(library: Library, config, action: dict | None = None, gone: bool = 
             raise AgentError(f"not a repository name: {repo}")
         if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
             raise AgentError(f"not a number: {number}")
-    for field, allowed in (("persona", "personas"), ("model", "models"), ("effort", "efforts")):
-        if config.get(field) not in action[allowed]:
-            raise AgentError(f"{action['title']} allows {field} {action[allowed]}, not {config.get(field)!r}")
+    if config.get("persona") not in action["personas"]:
+        raise AgentError(f"{action['title']} allows persona {action['personas']}, not {config.get('persona')!r}")
+    _check_model(library, config, action, gone)
     for field in ("tools", "hub_tools"):
         chosen = config.get(field)
         if not isinstance(chosen, list) or not all(isinstance(t, str) for t in chosen):
@@ -1218,7 +1248,10 @@ def load_environment(path: Path) -> dict:
 class Agents:
     def __init__(self, library: Library, shells: Shells, state_dir: Path, gh=None, claude: str = "claude",
                  mcp_url: str = "", agent_token: str = "", clone_base: str = f"https://github.com/{ORG}/",
-                 environment: dict | None = None, workspace: Path | None = None, apps=None, socket: Path | None = None):
+                 environment: dict | None = None, workspace: Path | None = None, apps=None, socket: Path | None = None,
+                 pi: str = "pi"):
+        self.pi = pi
+        self.profiles = library.profiles = harness.Profiles(state_dir / "profiles.json", pi, environment)
         self.apps = apps
         self.socket = socket  # hubd's own, for a session's hook to ask a person through
         self.library = library
@@ -1322,12 +1355,57 @@ class Agents:
             self.steward_file.write_text(json.dumps({"model": model}))
         return {"model": self._usual_model(action), "models": action["models"]}
 
-    def defaults(self, action_id, repo, number) -> dict:
+    def _usual(self, config: dict, action: dict) -> dict:
+        """A singleton's config on its model as it is set now. It keeps its conversation, so it keeps its harness."""
+        profile, _passed = self.profiles.choose(action, config.get("persona"))
+        if profile and profile["harness"] == harness.of(config):
+            return harness.with_profile(config, profile)
+        return config if harness.of(config) != harness.CLAUDE else {**harness.with_profile(config, None), "model": self._usual_model(action)}
+
+    def defaults(self, action_id, repo, number, persona: str | None = None) -> dict:
+        """What a session starts with when nothing was chosen: its persona's default profile, or its level's, or what
+        the action says (specs/013 FR-016)."""
         action = self.library.action(action_id, repo)
-        return validate(self.library, {
-            "action": action["id"], "repo": repo, "number": number, "persona": action["personas"][0],
+        persona = persona or action["personas"][0]
+        config = {
+            "action": action["id"], "repo": repo, "number": number, "persona": persona,
             "model": self._usual_model(action), "effort": action["efforts"][0], "tools": list(_grant(action).tools),
-            "hub_tools": list(_grant(action).hub_tools), "brief": "", **({"github": list(_grant(action).github)} if _grant(action).github else {})})
+            "hub_tools": list(_grant(action).hub_tools), "brief": "", **({"github": list(_grant(action).github)} if _grant(action).github else {})}
+        profile, _passed = self.profiles.choose(action, persona)
+        return validate(self.library, harness.with_profile(config, profile))
+
+    def chosen(self, config: dict, profile: str | None = None, model: str | None = None) -> dict:
+        """A config with what the person picked at launch: a profile, or else one of the action's Claude models."""
+        if profile:
+            found = self.profiles.get(profile)
+            if found is None:
+                raise AgentError(f"no profile named {profile!r}")
+            return harness.with_profile(config, found)
+        if model:
+            action = self.library.action(config["action"], config.get("repo"))
+            effort = config["effort"] if config.get("effort") in action["efforts"] else action["efforts"][0]
+            return {**harness.with_profile(config, None), "model": model, "effort": effort}
+        return config
+
+    def profiles_view(self, settings=None) -> dict:
+        """The profiles and defaults, saved first if given. A login's alone."""
+        if settings is not None:
+            try:
+                self.profiles.save(settings)
+            except harness.ProfileError as e:
+                raise AgentError(str(e)) from e
+        view = self.profiles.view()
+        view["personas_known"] = [{"id": p, "name": entry["name"]} for p, entry in self.library.families.items()]
+        view["personas_known"] += [{"id": p, "name": p.capitalize()} for p in harness.HEADLESS]
+        view["actions"] = {a["id"]: harness.levels_of(a) for a in self.library.actions.values()}
+        return view
+
+    async def _check_harness(self, config: dict) -> None:
+        if harness.of(config) != harness.PI:
+            return
+        models, why = await asyncio.to_thread(self.profiles.pi_models)
+        if why or config["model"] not in models:
+            raise AgentError(f"this needs pi: {why or 'it has no model ' + config['model']}")
 
     def _prepare_home(self) -> Path:
         self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -1753,9 +1831,9 @@ class Agents:
         request = json.dumps(fields)
         if len(request) > MAX_REQUEST:  # json.dumps writes ASCII, so characters are bytes here
             raise AgentError("your notes and pins are too long for the planner: shorten them")
-        answer, cost = await self._ask("planner", "gave no plan", self.library.schema(action), planner_model or PLANNER_MODEL, tools, request)
-        # Only the fields it may choose. Which action and object stay as they were asked for.
-        chosen = {k: answer[k] for k in _CHOSEN if k in answer}
+        answer, cost = await self._ask("planner", "gave no plan", self.library.schema(action), planner_model, tools, request)
+        # Only the fields it may choose. Which action and object stay as they were asked for, and so does a profile.
+        chosen = {k: answer[k] for k in _CHOSEN if k in answer and not (base.get("profile") and k in ("model", "effort"))}
         config = validate(self.library, {**base, **chosen})
         return {"config": config, "planner_cost_usd": cost}
 
@@ -1782,19 +1860,30 @@ class Agents:
             raise AgentError("a reply needs its thread")
         request = json.dumps({"kind": kind, "repository": f"{ORG}/{repo}", "object": obj, "number": number,
                               "thread_id": thread if kind == "reply" else None})
-        answer, cost = await self._ask("drafter", "gave no draft", _DRAFT_SCHEMA, DRAFT_MODEL, DRAFT_TOOLS[obj], request)
+        answer, cost = await self._ask("drafter", "gave no draft", _DRAFT_SCHEMA, None, DRAFT_TOOLS[obj], request)
         text = answer.get("text")
         if not isinstance(text, str) or not text.strip():
             raise AgentError("the drafter gave no draft")
         return {"text": text[:MAX_DRAFT], "cost_usd": cost}
 
-    async def _ask(self, who: str, nothing: str, schema: dict, model: str, tools: list[str], request: str) -> tuple[dict, float | None]:
-        """One throwaway claude -p with read tools, under a token that ends with it."""
+    async def _ask(self, who: str, nothing: str, schema: dict, model: str | None, tools: list[str], request: str) -> tuple[dict, float | None]:
+        """One throwaway run with read tools, under a token that ends with it: claude -p, or pi where `who`'s default
+        profile says so. `model`: one picked for this run, which is a Claude model."""
+        data = self.profiles.load()
+        profile = None if model else self.profiles.get(data["personas"].get(who))
+        if profile:
+            model = profile["model"]
+        model = model or (PLANNER_MODEL if who == "planner" else DRAFT_MODEL)
         mcp = self._prepare_home()
         allowed = [_qualified(t) for t in tools]
         token = secrets.token_urlsafe(32)
         self._load_scopes()
         self._scopes[token] = {"session": None, "tools": tools, "persona": None}
+        if profile and profile["harness"] == harness.PI:
+            try:
+                return await self._ask_pi(who, nothing, schema, profile, allowed, request, token)
+            finally:
+                self._scopes.pop(token, None)
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.claude, "-p", "--output-format", "json", "--json-schema", json.dumps(schema),
@@ -1823,6 +1912,76 @@ class Agents:
         if not isinstance(answer, dict):
             raise AgentError(f"the {who} {nothing}")
         return answer, reply.get("total_cost_usd")
+
+    async def _ask_pi(self, who: str, nothing: str, schema: dict, profile: dict, allowed: list, request: str, token: str):
+        """The same run in pi, which has no structured output or budget of its own: the bridge gives it a tool that
+        takes the answer, and ends the run over the budget."""
+        config = {"harness": harness.PI, "model": profile["model"], "effort": profile["effort"]}
+        await self._check_harness(config)
+        run = self.home / f"pi-{secrets.token_hex(8)}"
+        run.mkdir(mode=0o700)
+        answer = run / "answer.json"
+        _write_private(run / "pi.json", {"server": HUB_SERVER, "url": self.mcp_url, "sessionId": run.name, "locked": True, "allowed": allowed,
+                                         "readers": [], "roots": [], "context": [], "schema": schema, "answer": str(answer),
+                                         "budget": float(PLANNER_BUDGET_USD)})
+        (run / "system.md").write_text(self._headless_prompt(who) + "\nGive your answer with the StructuredOutput tool.\n")
+        argv = [self.pi, "-p", "--no-session", "--model", profile["model"], "--thinking", profile["effort"],
+                *self._pi_limited(harness.pi_tools((), HUB_SERVER) + ",StructuredOutput"),
+                "--append-system-prompt", str(run / "system.md"), "--", request]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *argv, cwd=self.home, env={**self._environment(token), "GLASSINE_PI_CONFIG": str(run / "pi.json")},
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            try:
+                out, err = await asyncio.wait_for(proc.communicate(), PLANNER_TIMEOUT)
+            except TimeoutError:
+                proc.kill()
+                await proc.wait()
+                raise AgentError(f"the {who} took longer than {PLANNER_TIMEOUT} s") from None
+            try:
+                reply = json.loads(answer.read_text())
+                got = reply["structured_output"]
+            except (OSError, ValueError, KeyError, TypeError):
+                raise AgentError(f"the {who} {nothing}: {(err or out)[-400:].decode(errors='replace')}") from None
+        except OSError as e:
+            raise AgentError(f"couldn't start the {who}: {e}") from None
+        finally:
+            shutil.rmtree(run, ignore_errors=True)
+        if not isinstance(got, dict):
+            raise AgentError(f"the {who} {nothing}")
+        return got, reply.get("total_cost_usd")
+
+    def _pi_limited(self, tools: str) -> list[str]:
+        """What keeps a limited pi run to the hub's own setup (specs/013 FR-010, FR-011)."""
+        yours = self.environment.get("PI_CODING_AGENT_DIR")  # agents.env can name it
+        return ["--agent-dir", str(harness.agent_dir(self.state / "pi-agent", Path(yours).expanduser() if yours else None)), "--no-approve", "--no-context-files", "--no-extensions",
+                "--extension", "builtin:mcp", "--extension", str(harness.BRIDGE), "--no-skills", "--no-prompt-templates", "--no-themes",
+                "--tools", tools]
+
+    def _pi_argv(self, config: dict, action: dict, directory: Path, checkout: Path | None, session_id: str, chain=()) -> list[str]:
+        """_argv for pi. The bridge reads the same settings.json and markers that Claude Code is given."""
+        full, skills = _full(action), self.library.root / "plugin" / "skills"
+        if directory.is_dir():
+            checkouts = [c for _r, c in self._checkouts(directory.name, config, action)]
+            guidance = [self.workspace / ".glassine" / "org" / "AGENTS.md",
+                        *(next((c / n for n in ("CLAUDE.md", "AGENTS.md") if (c / n).is_file()), c / "CLAUDE.md") for c in checkouts)]
+            roots = [self.home, *checkouts, directory / REPOS_FOLDER, skills]
+            marker = directory / "shell" / shell_hook.MARKER
+            _write_private(directory / PI_FILE, {
+                "settings": str(directory / "settings.json"), "server": HUB_SERVER, "url": self.mcp_url, "sessionId": session_id,
+                "locked": not full,
+                "allowed": [] if full else [*(t for t in config["tools"] if t not in FILE_READERS and t != "Bash"),
+                                            *(_qualified(t) for t in dict.fromkeys([*_granted(config), *chain]))],
+                "readers": [t for t in config["tools"] if t in FILE_READERS], "roots": [str(r) for r in roots],
+                "marker": marker.read_text().strip() if marker.is_file() else None,
+                "transcript": str(self.state / TRANSCRIPTS / f"{session_id}.jsonl"), "status": str(directory / usage.STATUS_FILE),
+                "draft": str(directory / DRAFT_FILE), "context": [str(f) for f in guidance] if full else [], "skills": str(skills),
+                "question": full or "AskUserQuestion" in config["tools"]})
+        argv = [self.pi, "--session-id", session_id, "--session-dir", str(self.state / "pi-sessions"), "--name", directory.name,
+                "--model", config["model"], "--thinking", config["effort"], "--append-system-prompt", str(directory / "persona.md")]
+        if full:  # your pi, from the workspace, like the Claude Code you'd start yourself. A project's .pi folder stays out
+            return argv + ["--no-approve", "--extension", str(harness.BRIDGE), "--skill", str(skills)]
+        return argv + self._pi_limited(harness.pi_tools(config["tools"], HUB_SERVER)) + ["--skill", str(skills)]
 
     # --- starting ------------------------------------------------------------------
     async def _git(self, *args: str, cwd=None) -> str:
@@ -2415,6 +2574,8 @@ class Agents:
 
     def _argv(self, config: dict, action: dict, directory: Path, checkout: Path | None, session_id: str, mcp: Path,
               resume: bool = False, chain=()) -> list[str]:
+        if harness.of(config) == harness.PI:
+            return self._pi_argv(config, action, directory, checkout, session_id, chain)
         argv = [self.claude, "--resume" if resume else "--session-id", session_id, "--name", directory.name, "--model", config["model"],
                 "--effort", config["effort"], "--mcp-config", str(mcp), "--plugin-dir", str(self.library.root / "plugin"),
                 "--settings", str(directory / "settings.json"),
@@ -2468,6 +2629,8 @@ class Agents:
             exports += f"export CLAUDE_CODE_SHELL_PREFIX={shlex.quote(str(directory / GUARD_FILE))}\n"
         # From a file: this script is kept, and the token stays out of it and of any command line.
         exports += f'GLASSINE_HUB_MCP_TOKEN="$(cat {shlex.quote(str(directory / TOKEN_FILE))})"\nexport GLASSINE_HUB_MCP_TOKEN\n'
+        if (directory / PI_FILE).exists():
+            exports += f"export GLASSINE_PI_CONFIG={shlex.quote(str(directory / PI_FILE))}\n"
         script.write_text(f'#!/bin/sh\n{exports}exec {command}\n')
         return script
 
@@ -2494,6 +2657,7 @@ class Agents:
         config = validate(self.library, config)
         action = self.library.action(config["action"], config.get("repo"))  # on the repository's override of its workflow, if any
         self._check_sandbox(config, action)
+        await self._check_harness(config)
         self.seeds.refresh_soon()
         if action.get("managed_only") and owner is None:
             raise AgentError(f"{action['title']} runs only under another session, whose workflow starts it")
@@ -2758,9 +2922,9 @@ class Agents:
         state = self._state_action(name, action) if name is not None else action
         if state is not action:
             config = self._state_config(config, action, state, launched or config)
-            return {**config, "model": self._usual_model(action)} if action.get("singleton") else config
+            return self._usual(config, action) if action.get("singleton") else config
         if action.get("singleton"):
-            return {**config, "model": self._usual_model(action), "tools": list(_grant(action).tools), "hub_tools": list(_grant(action).hub_tools)}
+            return {**self._usual(config, action), "tools": list(_grant(action).tools), "hub_tools": list(_grant(action).hub_tools)}
         grant = _grant(action)
         narrowed = {**config, **{field: [t for t in config[field] if t in getattr(grant, field)] if isinstance(config.get(field), list) else config.get(field)
                                  for field in ("tools", "hub_tools")}}
@@ -2900,7 +3064,7 @@ class Agents:
             await self.shells.kill(name)
         (directory / "settings.json").write_text(json.dumps(self._hooks(directory, config, action, self.owner_record(name) is not None)))  # as they are now
         self.machines.resumed(name)  # after the ended marker says when its clock stopped
-        for marker in (ENDED_FILE, "waiting", IDLE_FILE, ASKING_FILE):
+        for marker in (ENDED_FILE, "waiting", IDLE_FILE, ASKING_FILE, DRAFT_FILE):
             (directory / marker).unlink(missing_ok=True)
         await self.shells.new(name, str(cwd), self._command(directory, script))
         log.info("agent session %s resumed", name)
@@ -2997,7 +3161,7 @@ class Agents:
         second send that passed the same check meanwhile would paste into the same buffer, and into the turn the first began."""
         async with self._send_locks.setdefault(name, asyncio.Lock()):
             directory = self.sessions / name
-            if not self._sends.get(name) or self._state_word(directory, False) != "Idle" or not await self.shells.prompt_empty(name):
+            if not self._sends.get(name) or self._state_word(directory, False) != "Idle" or not await self._nothing_typed(name, directory):
                 return  # with a draft in the prompt, Enter would send it along
             # Read again: Esc or the session's end can have taken the queue while tmux was asked, and a turn can have begun.
             queue, senders = self._sends.get(name), self._from.get(name)
@@ -3284,7 +3448,17 @@ class Agents:
 
     def _transcript(self, session_id: str) -> Path | None:
         home = Path(self._environment().get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-        return next((home / "projects").glob(f"*/{session_id}.jsonl"), None)
+        found = next((home / "projects").glob(f"*/{session_id}.jsonl"), None)
+        if found is None and history.valid_id(session_id):  # pi's, which its bridge writes in the same form
+            mine = self.state / TRANSCRIPTS / f"{session_id}.jsonl"
+            found = mine if mine.is_file() else None
+        return found
+
+    async def _nothing_typed(self, name, directory: Path) -> bool:
+        """Claude Code's prompt is read off the screen; pi's bridge says whether something is typed there."""
+        if (directory / PI_FILE).exists():
+            return not (directory / DRAFT_FILE).exists()
+        return await self.shells.prompt_empty(name)
 
     async def started_summary(self, name) -> dict:
         """The end of what a started session said."""
@@ -3689,7 +3863,8 @@ class Agents:
                 "covers": covers_of(config), "prs": self._prs_seen(name, record), "view": self._view(name), "origin": record.get("origin"),
                 "created": record.get("created"),
                 "permission_mode": record.get("permission_mode"),  # as it ran; None for a record from before it was kept
-                "model": config["model"], "effort": config["effort"], "persona": config["persona"], "action": config["action"],
+                "model": config["model"], "effort": config["effort"], "harness": harness.of(config), "profile": config.get("profile"),
+                "persona": config["persona"], "action": config["action"],
                 "persona_name": badge["name"], "initials": badge["initials"], "family": badge["family"],
                 "posts_as": self.apps.posts_as(config["persona"]) if self.apps else None,
                 "github_as": self._github_as(name),  # whose token its shell has: an App's, "you", or None without one
