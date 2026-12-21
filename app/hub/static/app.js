@@ -5053,10 +5053,19 @@ function SessionTabs({ tab }) {
 // specs/013: profiles, and which one each persona and level starts with.
 const NEW_PROFILE = { name: "", harness: "pi", model: "", effort: "medium", level: "standard" };
 const LEVELS = ["deep", "standard", "light"];
+// The settings with the profile `was` replaced by `next`, in place. Defaults follow a new name; a level's default is
+// dropped when the profile moved to another level.
+function profileEdited(profiles, personas, levels, was, next) {
+  const renamed = (table) => Object.fromEntries(Object.entries(table).map(([k, v]) => [k, v === was ? next.name : v]));
+  return { profiles: profiles.map((p) => (p.name === was ? next : p)), personas: renamed(personas),
+    levels: Object.fromEntries(Object.entries(renamed(levels)).filter(([level, v]) => v !== next.name || level === next.level)) };
+}
+
 function Profiles() {
   const { data, error, reload } = useLoad(() => post("agents/profiles"), []);
   const act = useAct(reload);
   const [form, setForm] = useState(NEW_PROFILE);
+  const [editing, setEditing] = useState(null); // the saved name of the profile in the form, or null for a new one
   if (!data) return html`<div class="stack"><h2>Profiles</h2>${error ? html`<${Err} text=${error} />` : html`<p class="soft" role="status">Loading…</p>`}</div>`;
   const plain = data.profiles.map(({ unavailable, ...p }) => p);
   const save = (change) => act.run(() => post("agents/profiles", { settings: { profiles: plain, personas: data.personas, levels: data.levels, ...change } }));
@@ -5064,6 +5073,14 @@ function Profiles() {
   const pick = (table, key, name) => Object.fromEntries([...Object.entries(table).filter(([k]) => k !== key), ...(name ? [[key, name]] : [])]);
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value, ...(field === "harness" ? { model: "" } : {}) });
   const from = data.harnesses[form.harness];
+  // A profile whose model the harness no longer lists stays editable: its own model is still offered.
+  const models = !form.model || from.models.includes(form.model) ? from.models : [...from.models, form.model];
+  const clear = () => { setEditing(null); setForm(NEW_PROFILE); };
+  const taken = plain.some((p) => p.name === form.name && p.name !== editing);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (await save(editing ? profileEdited(plain, data.personas, data.levels, editing, form) : { profiles: [...plain, form] })) clear();
+  };
   const select = (label, value, onChange, options, none) => html`<label class="nw-field">${label}
     <select value=${value} onChange=${onChange} disabled=${act.busy}>${none !== undefined && html`<option value="">${none}</option>`}${options.map((o) => html`<option value=${o}>${o}</option>`)}</select></label>`;
   return html`<div class="stack" style="gap: 18px">
@@ -5072,15 +5089,19 @@ function Profiles() {
     ${data.harnesses.pi.why && html`<p class="small" role="status">pi: ${data.harnesses.pi.why}.</p>`}
     <ul class="stack" style="gap: 6px; padding: 0; list-style: none">${data.profiles.map((p) => html`<li key=${p.name} class="row" style="gap: 10px"><b>${p.name}</b>
       <span class="mono small">${HARNESS_WORD[p.harness]} · ${p.model} · ${p.effort} · ${p.level}</span>${p.unavailable && html`<span class="small">unavailable: ${p.unavailable}</span>`}
-      <button class="plain" disabled=${act.busy} onClick=${() => save({ profiles: plain.filter((x) => x.name !== p.name), personas: without(data.personas, p.name), levels: without(data.levels, p.name) })}>Remove</button></li>`)}
+      <button class="plain" disabled=${act.busy} aria-label=${`Edit ${p.name}`} onClick=${() => { setEditing(p.name); setForm(plain.find((x) => x.name === p.name)); }}>Edit</button>
+      <button class="plain" disabled=${act.busy} aria-label=${`Remove ${p.name}`} onClick=${async () => { if (await save({ profiles: plain.filter((x) => x.name !== p.name), personas: without(data.personas, p.name), levels: without(data.levels, p.name) }) && editing === p.name) clear(); }}>Remove</button></li>`)}
       ${data.profiles.length === 0 && html`<li class="soft">No profiles yet: every session starts on Claude Code as its action says.</li>`}</ul>
-    <form class="row" style="gap: 10px; align-items: flex-end" onSubmit=${(e) => { e.preventDefault(); save({ profiles: [...plain, form] }).then(() => setForm(NEW_PROFILE)); }}>
+    <h3>${editing ? `Edit ${editing}` : "New profile"}</h3>
+    <form class="row" style="gap: 10px; align-items: flex-end" onSubmit=${submit}>
       <label class="nw-field">Name <input value=${form.name} required onInput=${set("name")} /></label>
       ${select("Harness", form.harness, set("harness"), Object.keys(data.harnesses))}
-      ${select("Model", form.model, set("model"), from.models, "Choose…")}
+      ${select("Model", form.model, set("model"), models, "Choose…")}
       ${select("Effort", form.effort, set("effort"), from.efforts)}
       ${select("Level", form.level, set("level"), LEVELS)}
-      <button class="primary" type="submit" disabled=${act.busy || !form.name.trim() || !form.model}>Add profile</button></form>
+      <button class="primary" type="submit" disabled=${act.busy || !form.name.trim() || !form.model || taken}>${editing ? "Save changes" : "Add profile"}</button>
+      ${editing && html`<button class="plain" type="button" disabled=${act.busy} onClick=${clear}>Cancel</button>`}</form>
+    ${taken && html`<p class="small" role="status">A profile is already called ${form.name}.</p>`}
     <${Err} text=${act.error} />
     <h3>Default per level</h3>
     <div class="row" style="gap: 14px">${LEVELS.map((level) => select(level, data.levels[level] || "", (e) => save({ levels: pick(data.levels, level, e.target.value) }),

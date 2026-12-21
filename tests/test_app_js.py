@@ -504,3 +504,15 @@ def test_the_host_checks_come_from_hubd_and_fall_back_to_gh_and_tmux_for_an_olde
                 hostProblems({ gh: false, tmux: true }).map((c) => [c.id, c.without]),
                 hostProblems({ gh: true, tmux: true }), hostProblems({ checks: [], gh: true, tmux: false }).map((c) => c.id)];""")
     assert got == [["tmux"], [["gh", "No GitHub access"]], [], ["tmux"]]
+
+
+def test_editing_a_profile_keeps_its_place_and_its_defaults():
+    """specs/013 FR-013: a rename carries the defaults; a new level drops the old level's default."""
+    got = run(["profileEdited"], """
+        const list = [{ name: "A", level: "standard" }, { name: "B", level: "deep" }];
+        const edit = (next) => profileEdited(list, { reviewer: "A", steward: "B" }, { standard: "A", deep: "B" }, "A", next);
+        return [edit({ name: "C", level: "standard" }), edit({ name: "A", level: "light" })];""")
+    renamed, moved = got
+    assert [p["name"] for p in renamed["profiles"]] == ["C", "B"]
+    assert renamed["personas"] == {"reviewer": "C", "steward": "B"} and renamed["levels"] == {"standard": "C", "deep": "B"}
+    assert moved["personas"] == {"reviewer": "A", "steward": "B"} and moved["levels"] == {"deep": "B"}
