@@ -2787,6 +2787,7 @@ function SessionSpec({ session, manifest: m, error }) {
       <dt>Persona</dt><dd>${a.persona_name || a.persona}${a.persona_name && a.persona_name !== a.persona ? html` <span class="mono soft">${a.persona}</span>` : ""}</dd>
       <dt>Action</dt><dd>${a.title} <span class="mono soft">${a.action}</span></dd>
       <dt>Model</dt><dd class="mono">${a.model} · ${a.effort}</dd>
+      ${a.harness && html`<dt>Runs in</dt><dd>${HARNESS_WORD[a.harness] || a.harness}${a.profile ? ` · profile ${a.profile}` : ""}</dd>`}
       <dt>Permission mode</dt><dd class="mono">${a.permission_mode || "not recorded (started before it was kept)"}</dd>
       <dt>Ceiling</dt><dd>${m ? m.ceiling : "…"}</dd>
       <dt>Covered items</dt><dd>${covers.length ? html`<span class="row" style="gap: 6px">${covers.map((c) => html`<${ItemPill} ...${c} />`)}</span>` : "the whole project"}</dd>
@@ -2798,7 +2799,7 @@ function SessionSpec({ session, manifest: m, error }) {
       <dt>Attach</dt><dd class="mono">${attach}</dd></dl>
     ${m && html`<div class="stack tight"><h3 class="eyebrow">Skills</h3><div class="row" style="gap: 6px">${m.skills.map((s) => html`<span class="badge" style="text-transform: none; letter-spacing: 0; font-size: 12.5px">${s}</span>`)}</div></div>
       <div class="stack" style="gap: 4px"><h3 class="eyebrow">Tools${a.full ? "" : ` · ${m.config.tools.length + m.config.hub_tools.length}`}</h3>
-        ${a.full ? html`<p class="small">Full Claude Code, with your rights.</p>`
+        ${a.full ? html`<p class="small">Full access, with your rights.</p>`
           : [...m.config.hub_tools, ...m.config.tools].map((t) => html`<div class="tool-row"><span class="mono" style="font-size: 13px">${t}</span><span class="badge">allow</span></div>`)}</div>
       <div class="row" style="gap: 8px">
         <button class="plain" aria-expanded=${prompt ? "true" : "false"} onClick=${() => setPrompt(!prompt)}>${prompt ? "Hide built prompt" : "Show built prompt"}</button>
@@ -4290,6 +4291,33 @@ function ResultView({ r, reload, where = "Needs you" }) {
 }
 
 // The brief (005 FR-003, FR-004): what the planner reads. A suggestion's notes are marked as the suggester's.
+// specs/013: what can run an action: its Claude models, and the profiles at a level it allows. A choice is {model} or
+// {profile}; with none made, the persona's default profile, else its level's, else the action's first model.
+const HARNESS_WORD = { claude: "Claude Code", pi: "pi" };
+function runChoices(action, persona, settings) {
+  const levels = (settings && settings.actions && settings.actions[action.id]) || [];
+  const rows = (settings && settings.profiles) || [];
+  const fits = rows.filter((p) => levels.includes(p.level));
+  const named = (name) => rows.find((p) => p.name === name);
+  const mine = settings && named((settings.personas || {})[persona]);
+  const level = settings && named((settings.levels || {})[levels[0]]);
+  const usual = mine && levels.includes(mine.level) ? mine : level;
+  return { profiles: fits, usual: usual ? { profile: usual.name } : { model: action.models[0] },
+    passed: mine && !levels.includes(mine.level) ? `${mine.name} is ${mine.level}, and this takes ${levels.join(" or ")}.` : "" };
+}
+const sameChoice = (a, b) => Boolean(a && b) && (a.profile ? a.profile === b.profile : a.model === b.model && !b.profile);
+
+function RunPick({ id, label, action, choices, value, onChange }) {
+  const options = [...action.models.map((m) => ({ choice: { model: m }, words: NW_MODEL[m] || m })),
+    ...choices.profiles.map((p) => ({ choice: { profile: p.name }, words: `${p.name} · ${HARNESS_WORD[p.harness]} · ${p.model}`, why: p.unavailable }))];
+  const picked = options.find((o) => sameChoice(o.choice, value));
+  return html`<div class="stack" style="gap: 6px"><span id=${id} class="eyebrow">${label}</span>
+    <div role="radiogroup" aria-labelledby=${id} class="seg" style="align-self: flex-start; flex-wrap: wrap">${options.map((o) => html`<button role="radio" aria-checked=${sameChoice(o.choice, value) ? "true" : "false"}
+      disabled=${Boolean(o.why)} title=${o.why || ""} onClick=${() => onChange(o.choice)}>${o.words}${o.why ? " · unavailable" : sameChoice(o.choice, choices.usual) ? " · default" : ""}</button>`)}</div>
+    ${picked && picked.why && html`<span class="small" role="alert">${picked.why}</span>`}
+    ${choices.passed && html`<span class="small soft">The persona's default isn't used: ${choices.passed}</span>`}</div>`;
+}
+
 function LaunchBrief({ seed, actions, templates, groups, onPlanned, onCancel, busyId, onChoose }) {
   const steward = seed.by === STEWARD || seed.steward;
   const suggester = seed.by && seed.by !== "you" ? (seed.by === STEWARD ? "the Steward" : seed.by) : null;
@@ -4305,8 +4333,9 @@ function LaunchBrief({ seed, actions, templates, groups, onPlanned, onCancel, bu
   const [paths, setPaths] = useState(seed.paths || "");
   const [notes, setNotes] = useState(seed.notes || "");
   const [pins, setPins] = useState(seed.pins || []);
-  const [model, setModel] = useState(seed.model || null);
-  const [plannerModel, setPlannerModel] = useState(seed.planner_model || PLANNER_DEFAULT);
+  const [picked, setPicked] = useState(seed.profile ? { profile: seed.profile } : seed.model ? { model: seed.model } : null);
+  const [plannerPick, setPlannerModel] = useState(seed.planner_model || null);
+  const settings = useLoad(() => post("agents/profiles"), []).data;
   const [driver, setDriver] = useState(seed.driver || (steward ? "steward" : "you"));
   const act = useAct();
   // the head names the start and its items, as the board does ("Work on this · epd#9")
@@ -4327,10 +4356,14 @@ function LaunchBrief({ seed, actions, templates, groups, onPlanned, onCancel, bu
     : START_KINDS.map(([k, words]) => [words, actions.filter((a) => a.object === k)]);
   const text = NW_TEXT[action.id] || {};
   const allRepos = groups.flatMap((g) => g.repos.map((r) => r.name));
-  const chosenModel = model && action.models.includes(model) ? model : action.models[0];
+  const choices_ = runChoices(action, action.persona, settings);
+  const chosen = picked && (picked.profile ? choices_.profiles.some((p) => p.name === picked.profile) : action.models.includes(picked.model)) ? picked : choices_.usual;
+  // With a default profile for the planner, leaving its model alone leaves the choice to hubd.
+  const ownPlanner = Boolean(settings && (settings.personas || {}).planner);
+  const plannerModel = plannerPick || (ownPlanner ? null : PLANNER_DEFAULT);
   const plan = () => act.run(async () => {
     const r = await post("new-work", { id: busyId || null, action: action.id, covers: onItems ? covers : null, repos: onItems ? null : chosenRepo ? [chosenRepo] : [],
-      describe: action.asks_describe ? describe : "", paths: action.asks_paths ? paths : "", notes, pins, model: chosenModel, driver,
+      describe: action.asks_describe ? describe : "", paths: action.asks_paths ? paths : "", notes, pins, model: chosen.model || null, profile: chosen.profile || null, driver,
       why: seed.why || "", context: seed.context || "", planner_model: plannerModel, from: seed.from || null });
     onPlanned(r.work);
   });
@@ -4363,8 +4396,7 @@ function LaunchBrief({ seed, actions, templates, groups, onPlanned, onCancel, bu
     ${suggester && html`<p class="small"><span class="nw-tag">${suggester === "the Steward" ? "STEWARD" : "SUGGESTED"}</span> ${suggester} wrote the notes below, and they reach the planner and the session as yours once you press Plan: read them first; edit freely.</p>`}
     <${SteerFields} kind=${action.object} notes=${notes} pins=${pins} onNotes=${setNotes} onPins=${setPins} rows=${suggester ? 8 : 2} />
     <div class="row" style="gap: 14px 24px; align-items: flex-start">
-      <div class="stack" style="gap: 6px"><span id="lb-model" class="eyebrow">Model</span>
-        <div role="radiogroup" aria-labelledby="lb-model" class="seg">${action.models.map((m, i) => html`<button role="radio" aria-checked=${chosenModel === m ? "true" : "false"} onClick=${() => setModel(m)}>${NW_MODEL[m] || m}${i === 0 ? " · default" : ""}</button>`)}</div></div>
+      <${RunPick} id="lb-model" label="Model" action=${action} choices=${choices_} value=${chosen} onChange=${setPicked} />
       ${action.plan !== false && html`<${PlannerModel} id="lb-pm" value=${plannerModel} onChange=${setPlannerModel} />`}
       ${action.result === "drafts" && html`<div class="stack" style="gap: 6px"><span id="lb-drv" class="eyebrow">Drafts go to</span>
         <div role="radiogroup" aria-labelledby="lb-drv" class="seg">
@@ -4374,7 +4406,7 @@ function LaunchBrief({ seed, actions, templates, groups, onPlanned, onCancel, bu
     <div class="row">
       <button class="primary" disabled=${act.busy || Boolean(refusal) || (action.object === "repo" && !chosenRepo) || (action.asks_describe && !describe.trim())}
         title=${refusal || (action.object === "repo" && !chosenRepo ? "Choose a repository first" : "")} onClick=${plan}>${action.plan === false ? "Next: nothing to plan" : "Plan"}</button>
-      <span class="small soft" style="flex: 1 1 220px">${action.plan === false ? "This action has no planner: its plan is the action's own." : `The planner (${NW_MODEL[plannerModel]}) reads first, read-only. Nothing runs until you've read its plan.`}</span>
+      <span class="small soft" style="flex: 1 1 220px">${action.plan === false ? "This action has no planner: its plan is the action's own." : `The planner (${NW_MODEL[plannerModel] || settings.personas.planner}) reads first, read-only. Nothing runs until you've read its plan.`}</span>
       ${onCancel && html`<button class="plain" onClick=${onCancel}>Back to the plan</button>`}</div>
   </div>`;
 }
@@ -4384,13 +4416,15 @@ function LaunchPlan({ live, action, act, onEdit, onStart }) {
   const spec = live.spec || {};
   const steps = (live.plan && live.plan.steps) || [];
   // Yours if you chose one on the brief, else the planner's pick.
-  const yours = action && live.model && live.model !== action.models[0];
-  const pick = !yours && action && action.models.includes(live.planner_pick) ? live.planner_pick : live.model;
-  const [model, setModel] = useState(null);
+  const yours = action && !live.profile && live.model && live.model !== action.models[0];
+  const pick = !yours && !live.profile && action && action.models.includes(live.planner_pick) ? live.planner_pick : live.model;
+  const settings = useLoad(() => post("agents/profiles"), []).data;
+  const [picked, setPicked] = useState(null);
   const [brief, setBrief] = useState(null);
-  const chosen = model || pick;
+  const planned = live.profile ? { profile: live.profile } : { model: pick };
+  const chosen = picked || planned;
   const shownBrief = brief === null ? spec.brief || "" : brief;
-  const plannerName = NW_MODEL[live.planner_model || PLANNER_DEFAULT];
+  const plannerName = NW_MODEL[live.planner_model] || (settings && (settings.personas || {}).planner) || NW_MODEL[PLANNER_DEFAULT];
   return html`<div class="nw-body">
     ${live.error && html`<${Err} text=${`${live.error} The plan is still here: you can press Start again.`} />`}
     <div class="row" style="gap: 6px 12px; align-items: baseline"><h3>Plan</h3>
@@ -4406,9 +4440,9 @@ function LaunchPlan({ live, action, act, onEdit, onStart }) {
       <dt>Persona</dt><dd>${action ? action.persona_name : spec.persona}</dd>
       <dt>Effort</dt><dd>${spec.effort}</dd>
       <dt>Ends with</dt><dd>${action ? `${action.result_words}. ${action.ceiling}` : ""}</dd></dl>
-    ${action && action.models.length > 1 && html`<div class="stack" style="gap: 6px"><span id="lp-model" class="eyebrow">Session model</span>
-      <div role="radiogroup" aria-labelledby="lp-model" class="seg" style="align-self: flex-start">${action.models.map((m) => html`<button role="radio" aria-checked=${chosen === m ? "true" : "false"} onClick=${() => setModel(m)}>${NW_MODEL[m] || m}</button>`)}</div>
-      <span class="small soft">${chosen !== pick ? `${NW_MODEL[chosen] || chosen}: your choice now.` : yours || !live.planner_pick ? `${NW_MODEL[chosen] || chosen}: from the brief.` : `${NW_MODEL[chosen] || chosen}: the planner's pick.`}</span></div>`}
+    ${action && (action.models.length > 1 || (settings && settings.profiles.length > 0)) && html`<div class="stack tight">
+      <${RunPick} id="lp-model" label="Session model" action=${action} choices=${runChoices(action, spec.persona, settings)} value=${chosen} onChange=${setPicked} />
+      <span class="small soft">${!sameChoice(chosen, planned) ? "Your choice now." : live.profile || yours || !live.planner_pick ? "From the brief." : "The planner's pick."}</span></div>`}
     ${(spec.docs || []).length > 0 && html`<div class="stack tight"><${Eyebrow}>Docs to read${spec.docs_query ? ` · searched “${spec.docs_query}”` : ""}<//>
       <ul class="stack" style="gap: 4px">${spec.docs.map((d) => html`<li class="passage"><span><b>${d.link}</b><span class="soft" style="font-size: 13px">${d.why}</span></span></li>`)}</ul></div>`}
     <label class="nw-field">Briefing <span class="nw-sub">${action && action.plan === false ? "optional" : "the planner wrote this; edit freely"} · goes into the first prompt</span>
@@ -4478,7 +4512,7 @@ function LaunchModal({ open, work, asks, reload, onClose, onBehind }) {
     text: live.state === "planning" ? "Nothing has run yet. The brief stays in the record, set aside." : `Stops ${live.session || "the session"}. Nothing it hasn't handed in is kept.` },
   () => act.run(() => post(`new-work/${live.id}/cancel`)));
   const setAside = () => act.run(async () => { await post(`new-work/${live.id}/dismiss`); onClose(); });
-  const start = (model, brief) => act.run(() => post(`new-work/${live.id}/approve`, { model, brief }));
+  const start = (choice, brief) => act.run(() => post(`new-work/${live.id}/approve`, { model: choice.model || null, profile: choice.profile || null, brief }));
   const seed = live ? { ...live, from: open.from || live.from, steward: open.steward, repos: live.repos } : open;
   const title = live ? `${live.title}${live.repo ? ` · ${live.number ? recordCovers(live, action && action.object).map(ref).join(", ") : live.repo}` : ""}` : chosen || "Launch";
   const by = live ? live.by : open.by;
@@ -5012,11 +5046,54 @@ function SessionHistory({ asks }) {
 function SessionTabs({ tab }) {
   return html`<div role="tablist" aria-label="Sessions" class="tabs" style="margin-bottom: 18px">
     <a role="tab" aria-selected=${tab === "all" ? "true" : "false"} href=${hash("shells", { tab: "all" })}>All sessions</a>
-    <a role="tab" aria-selected=${tab === "history" ? "true" : "false"} href=${hash("shells", { tab: "history" })}>History & cleanup</a></div>`;
+    <a role="tab" aria-selected=${tab === "history" ? "true" : "false"} href=${hash("shells", { tab: "history" })}>History & cleanup</a>
+    <a role="tab" aria-selected=${tab === "profiles" ? "true" : "false"} href=${hash("shells", { tab: "profiles" })}>Profiles</a></div>`;
+}
+
+// specs/013: profiles, and which one each persona and level starts with.
+const NEW_PROFILE = { name: "", harness: "pi", model: "", effort: "medium", level: "standard" };
+const LEVELS = ["deep", "standard", "light"];
+function Profiles() {
+  const { data, error, reload } = useLoad(() => post("agents/profiles"), []);
+  const act = useAct(reload);
+  const [form, setForm] = useState(NEW_PROFILE);
+  if (!data) return html`<div class="stack"><h2>Profiles</h2>${error ? html`<${Err} text=${error} />` : html`<p class="soft" role="status">Loading…</p>`}</div>`;
+  const plain = data.profiles.map(({ unavailable, ...p }) => p);
+  const save = (change) => act.run(() => post("agents/profiles", { settings: { profiles: plain, personas: data.personas, levels: data.levels, ...change } }));
+  const without = (table, name) => Object.fromEntries(Object.entries(table).filter(([, v]) => v !== name));
+  const pick = (table, key, name) => Object.fromEntries([...Object.entries(table).filter(([k]) => k !== key), ...(name ? [[key, name]] : [])]);
+  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value, ...(field === "harness" ? { model: "" } : {}) });
+  const from = data.harnesses[form.harness];
+  const select = (label, value, onChange, options, none) => html`<label class="nw-field">${label}
+    <select value=${value} onChange=${onChange} disabled=${act.busy}>${none !== undefined && html`<option value="">${none}</option>`}${options.map((o) => html`<option value=${o}>${o}</option>`)}</select></label>`;
+  return html`<div class="stack" style="gap: 18px">
+    <h2>Profiles</h2>
+    <p class="small soft">A profile is a harness, a model and an effort, at a level. Launch starts with the persona's default profile, else its level's, else the action's own Claude model. A change applies to sessions started from now on.</p>
+    ${data.harnesses.pi.why && html`<p class="small" role="status">pi: ${data.harnesses.pi.why}.</p>`}
+    <ul class="stack" style="gap: 6px; padding: 0; list-style: none">${data.profiles.map((p) => html`<li key=${p.name} class="row" style="gap: 10px"><b>${p.name}</b>
+      <span class="mono small">${HARNESS_WORD[p.harness]} · ${p.model} · ${p.effort} · ${p.level}</span>${p.unavailable && html`<span class="small">unavailable: ${p.unavailable}</span>`}
+      <button class="plain" disabled=${act.busy} onClick=${() => save({ profiles: plain.filter((x) => x.name !== p.name), personas: without(data.personas, p.name), levels: without(data.levels, p.name) })}>Remove</button></li>`)}
+      ${data.profiles.length === 0 && html`<li class="soft">No profiles yet: every session starts on Claude Code as its action says.</li>`}</ul>
+    <form class="row" style="gap: 10px; align-items: flex-end" onSubmit=${(e) => { e.preventDefault(); save({ profiles: [...plain, form] }).then(() => setForm(NEW_PROFILE)); }}>
+      <label class="nw-field">Name <input value=${form.name} required onInput=${set("name")} /></label>
+      ${select("Harness", form.harness, set("harness"), Object.keys(data.harnesses))}
+      ${select("Model", form.model, set("model"), from.models, "Choose…")}
+      ${select("Effort", form.effort, set("effort"), from.efforts)}
+      ${select("Level", form.level, set("level"), LEVELS)}
+      <button class="primary" type="submit" disabled=${act.busy || !form.name.trim() || !form.model}>Add profile</button></form>
+    <${Err} text=${act.error} />
+    <h3>Default per level</h3>
+    <div class="row" style="gap: 14px">${LEVELS.map((level) => select(level, data.levels[level] || "", (e) => save({ levels: pick(data.levels, level, e.target.value) }),
+      data.profiles.filter((p) => p.level === level).map((p) => p.name), "The action's own"))}</div>
+    <h3>Default per persona</h3>
+    <div class="row" style="gap: 14px">${data.personas_known.map((who) => select(who.name, data.personas[who.id] || "", (e) => save({ personas: pick(data.personas, who.id, e.target.value) }),
+      data.profiles.map((p) => p.name), "The level's default"))}</div>
+  </div>`;
 }
 
 function Sessions({ query, asks }) {
   const tab = query.tab || "all";
+  if (tab === "profiles") return html`<main class="page wide"><${SessionTabs} tab="profiles" asks=${asks} /><${Profiles} /></main>`;
   if (tab === "history") return html`<${SessionHistory} asks=${asks} />`;
   return html`<${Running} query=${query} asks=${asks} />`;
 }

@@ -409,7 +409,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         return reply
 
     async def new_work_start(_r, b, token):
-        fields = {k: b.get(k) for k in ("id", "action", "repo", "notes", "describe", "paths", "why", "context", "pins", "model", "driver", "planner_model",
+        fields = {k: b.get(k) for k in ("id", "action", "repo", "notes", "describe", "paths", "why", "context", "pins", "model", "profile", "driver", "planner_model",
                                         "covers", "repos", "from", "background")}
         return await hubd.call(op="work.start", token=token, **fields)
 
@@ -423,7 +423,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
             return await hubd.call(op="work.background", token=token, id=p(r, "id"), on=b.get("on"))
         if move not in ("cancel", "dismiss", "discard", "hand", "bring_back", "approve", "plan"):
             raise BadRequest(f"can't {move} planned work")
-        return await hubd.call(op=f"work.{move}", token=token, id=p(r, "id"), indexes=b.get("indexes"), model=b.get("model"), brief=b.get("brief"),
+        return await hubd.call(op=f"work.{move}", token=token, id=p(r, "id"), indexes=b.get("indexes"), model=b.get("model"), profile=b.get("profile"), brief=b.get("brief"),
                                 number=b.get("number"), also_numbers=b.get("also_numbers"), notes=b.get("notes"), planner_model=b.get("planner_model"))
 
     # --- results: what sessions hand in, which a login applies ----------------------
@@ -469,9 +469,9 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
 
     async def agent_step(r, b, token):
         op = p(r, "step")
-        if op not in ("starts", "ask_owner", "action", "defaults", "plan", "run", "start", "preview", "manifest", "resume", "draft", "state", "press", "interrupt", "context", "view", "say", "buttons", "steward", "past", "past_transcript", "past_search", "resume_past", "cleanup", "cleanup_remove", "worktrees"):
+        if op not in ("starts", "ask_owner", "action", "defaults", "plan", "run", "start", "preview", "manifest", "resume", "draft", "state", "press", "interrupt", "context", "view", "say", "buttons", "steward", "past", "past_transcript", "past_search", "resume_past", "cleanup", "cleanup_remove", "worktrees", "profiles"):
             raise BadRequest(f"unknown step: {op}")
-        fields = ("id", "words", "ids", "after_merge", "model", "planner_model", "action", "repo", "number", "config", "name", "notes", "pins", "kind", "object", "button", "screen", "selection", "repos", "thread", "mode", "where", "ref", "persona", "outcome", "to")
+        fields = ("id", "words", "ids", "after_merge", "model", "planner_model", "action", "repo", "number", "config", "name", "notes", "pins", "kind", "object", "button", "screen", "selection", "repos", "thread", "mode", "where", "ref", "persona", "outcome", "to", "settings")
         # Typed words go only to say (004 FR-008): press stays a preset button's own text, with no free text beside it.
         if op == "say":
             fields = ("name", "text", "where")

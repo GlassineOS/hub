@@ -110,8 +110,8 @@ that spec's name and number, as in "App frame (001) FR-011".
   | sweep | Docs writer | drafts | notes |
   | research | Researcher | report | Knowledge |
 
-- **FR-013**: Each action has a default model (Fable, Opus, Sonnet or Haiku) that the
-  brief can change.
+- **FR-013**: Each launch has a default profile that the brief can change (Agent harnesses
+  (013) FR-016).
 - **FR-014**: An action is a start of a workflow (Workflows (012) FR-010, FR-100); its label, summary and prompt
   are the start's, and its ceiling (read-only,
   comment, branch + draft PR) is the grant of its first state, enforced by the session's
@@ -155,5 +155,5 @@ that spec's name and number, as in "App frame (001) FR-011".
   in Work (006) and are never a Launch.
 - The way running sessions reach the hub (to report results, ask and suggest) is an owned
   interface: a change to it keeps sessions that are already running working.
-- The models offered are the Claude models available to the maintainer's account.
+- The models offered are those of the profiles (Agent harnesses (013) FR-013, FR-019).
 - Draft pull requests, review comments, labels and filed issues are GitHub's own objects.

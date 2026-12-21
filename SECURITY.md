@@ -37,6 +37,24 @@ public. A person's approval can't reliably break that chain, because a steered a
 | A session's rights | Its workflow holds them: the effective grant of the state the session is in, its first at launch (most default workflows have one state; `implementor`'s has steps and runs sandboxed). The workflow is the version the hub resolves for the session's repository: that repository's newest override, else the organisation's newest saved version, else `agents/workflows/<name>.toml` (version 0). A start or `[launch]` holds none (the checks refuse one that sets any as an unknown key), so they are said once. hubd builds the tool lists, the permission mode, the checkout and the token's scope from that grant, and won't start on, or save, a workflow its checks refuse. The action's `ceiling` is that grant in plain words |
 | Who changes a workflow | Only a login. Saving a version (`workflow.save`) and approving a proposed one (a `workflow.change` card in Needs you) are ops behind the login check; the tool server has none, so a session, steered or not, can't save a version or approve one, and can't make the card either. This stops an agent widening its own or another session's rights by rewriting its workflow. A save is checked again in hubd whoever asks: a problem the checks find, or one the library's own checks would refuse at start (a GitHub list without a locked shell, the notes search where a state can post), refuses it, and so does a version saved meanwhile. A version is a file written once and never overwritten. A running session takes the new version at its next move, so a save widens nothing in a session until then, and a one-state session's tool list and token stay what they were until it resumes |
 
+## Harnesses
+
+A session runs in Claude Code or in pi (specs/013). Which one is a profile's to say, and only a login changes profiles and
+defaults: no agent, planner or item text chooses a harness. What differs in pi:
+
+- **Its limits are the hub's code.** Claude Code enforces a limited session's tool list itself. pi doesn't, so
+  `hubd/pi_bridge.ts`, loaded into pi, does: a call runs only if its tool is on the allowed list, reads a file inside the
+  session's folders (pi is handed the resolved path that was checked), or a hub hook said allow. A shell command runs only as
+  the sandbox command `shell_hook.py` made of it. The grant, ask-first and shell hooks are the same scripts Claude Code runs.
+- **There is no second lock on its shell.** A Claude Code review shell also passes `shell_guard.py` under
+  `CLAUDE_CODE_SHELL_PREFIX`. In pi the bridge is the one check, and it runs inside pi.
+- **A limited pi session has a setup of its own** (`pi-agent` in hubd's state): links to your pi login and model list, and
+  none of your settings, extensions, tool servers or instructions, or a checkout's.
+- **A full pi session is not screened.** pi has no permission prompts and no auto mode, so it runs every command and tool
+  unasked, the hub's destructive ones included. A merge through hubd still needs your decision. It loads your own pi setup.
+- **The bridge runs on pi's extension events,** which aren't pinned. `tests/test_pi_bridge.py` tries the limits against the
+  installed pi and skips on a host without it: run it after updating pi.
+
 ## Guards, not limits
 
 The table above lists limits: each one stops a threat named at the top. Guards are different. They catch mistakes and collisions, by making a session stop and ask or by leaving a trail. Anything running as your user can get past one, so none of them holds against a misled full session.
