@@ -341,12 +341,18 @@ class WorkStore:
         by the id its name has now. A repository with no default branch has none failing. This counts only what the store
         holds: the newest RUNS_PER_REPO runs a sync sees, across branches, kept for KEEP_RUNS. A workflow whose last run on
         the default branch is older than that isn't counted; the overview also counts the default branch's head checks."""
-        pairs = [(repo, branch) for repo, branch in branches.items() if branch]
         out = {repo: 0 for repo in branches}
+        for run in self.failing_runs(branches):
+            out[run["repo"]] = out.get(run["repo"], 0) + 1
+        return out
+
+    def failing_runs(self, branches: dict[str, str | None]) -> list[dict]:
+        """The failed runs `failing_workflows` counts, newest first: {repo, workflow, run, created}."""
+        pairs = [(repo, branch) for repo, branch in branches.items() if branch]
         if not pairs:
-            return out
+            return []
         # Only the default branches' finished runs, and only the fields counted: not every stored row parsed per page load.
-        sql = ("SELECT repo, json_extract(data, '$.workflowId') AS id, json_extract(data, '$.workflowName') AS name, "
+        sql = ("SELECT repo, number, json_extract(data, '$.workflowId') AS id, json_extract(data, '$.workflowName') AS name, "
                "json_extract(data, '$.conclusion') AS conclusion, json_extract(data, '$.createdAt') AS created FROM items "
                "WHERE kind = 'run' AND json_extract(data, '$.status') = 'completed' "
                f"AND (repo, json_extract(data, '$.headBranch')) IN (VALUES {', '.join(['(?, ?)'] * len(pairs))})")
@@ -360,10 +366,10 @@ class WorkStore:
             workflow = r["id"] if r["id"] is not None else named.get((r["repo"], r["name"] or ""), f"name:{r['name'] or ''}")
             key = (r["repo"], workflow)
             if key not in newest or (r["created"] or "") > newest[key][0]:
-                newest[key] = (r["created"] or "", r["conclusion"])
-        for (repo, _workflow), (_created, conclusion) in newest.items():
-            out[repo] = out.get(repo, 0) + (conclusion in FAILED_RUN)
-        return out
+                newest[key] = (r["created"] or "", r)
+        failed = [{"repo": r["repo"], "workflow": r["name"] or "", "run": r["number"], "created": created}
+                  for created, r in newest.values() if r["conclusion"] in FAILED_RUN]
+        return sorted(failed, key=lambda r: r["created"], reverse=True)
 
     def open_pr_checks(self) -> dict[str, int]:
         """Open pull requests whose checks fail, by repository."""

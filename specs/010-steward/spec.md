@@ -58,6 +58,13 @@ the spec's name and number, as in "App frame (001) FR-011".
 - **FR-006**: "＋ Plan new work with the Steward" sends the current view's context to
   the Steward as a request; the maintainer can add their own words (Sessions (004)
   FR-008).
+- **FR-007**: The Steward can read the open work in one step: each open pull request by
+  what it waits for (a person, a fix, its checks, or its author while a draft), the open
+  issues, and the workflows failing on a default branch. What is one decision, such as
+  the same dependency update in several repositories, is one entry, and whatever is left
+  out is counted.
+- **FR-008**: When it starts, the Steward names the items that need the maintainer and
+  what each needs from them, most urgent first. It does not answer with counts alone.
 
 ### Key Entities
 

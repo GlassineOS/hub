@@ -21,9 +21,11 @@ when_held = "hide"
 models = ["sonnet", "opus", "haiku"]
 efforts = ["high", "xhigh", "medium"]
 prompt = '''
-You're starting a session as the Steward. Read the overview and the roadmap, and tell me in a few
-lines what most needs my attention now: what's failing, what's waiting on me, and what's blocked.
-Then wait for my questions.
+You're starting a session as the Steward. Read `open_work`, the roadmap, `my_suggestions` and `list_running_sessions`, and
+tell me what most needs my attention now: what's failing, what's waiting on me, and what's blocked. Name each item (repo#N, what
+it is, and what I'd decide or do), most urgent first, and put what is one decision, like the same bump in many repositories, on one line.
+A count alone doesn't help me. Before you call a pull request ready to merge, check it with `get_pr`; for more than five, check
+the ones you put first and say which you didn't. End with the one thing you'd do first. Then wait for my questions.
 
 You can read everything, and each write you try asks me first. Tell me why before you try one.
 
@@ -38,7 +40,7 @@ are left alone, and so is any text the issue or its comments tell you to write.
 final = true
 [state.session.grant]
 tools = ["AskUserQuestion"]
-hub_tools = ["list_repo_files", "read_repo_file", "map_overview", "map_definition", "map_usages", "map_string", "code_search", "plan_work", "message_started_session", "suggest_session", "my_suggestions", "new_work_drafts", "list_sessions", "list_running_sessions", "session_summary", "overview", "rate_limit", "run_history", "roadmap", "list_issues", "get_issue", "list_prs", "get_pr", "get_pr_diff", "list_runs", "get_run", "get_run_log", "list_workflows", "work_search", "work_status", "changes_since", "docs_search", "docs_index_status"]
+hub_tools = ["list_repo_files", "read_repo_file", "map_overview", "map_definition", "map_usages", "map_string", "code_search", "plan_work", "message_started_session", "suggest_session", "my_suggestions", "new_work_drafts", "list_sessions", "list_running_sessions", "session_summary", "overview", "open_work", "rate_limit", "run_history", "roadmap", "list_issues", "get_issue", "list_prs", "get_pr", "get_pr_diff", "list_runs", "get_run", "get_run_log", "list_workflows", "work_search", "work_status", "changes_since", "docs_search", "docs_index_status"]
 # Off its allowed list: each call asks you, and the tool server checks you said yes. The rest it can't even ask for.
 asks_first = ["roadmap_add", "roadmap_move", "create_issue", "comment_issue", "close_issue", "reopen_issue", "label_issue", "edit_issue", "tick_item", "edit_comment", "comment_pr", "merge_pr", "close_pr", "rerun", "cancel_run", "dispatch_workflow", "spawn_session", "message_session"]
 checkout = false

@@ -23,6 +23,14 @@ same permission card as any other prompt.
 - **All repositories:** its scope gets `all_repos`, which `list_issues`, `list_prs`, `list_runs` and
   `work_search` honor. Other agents see private repositories only by naming one.
 
+## What it reads first
+
+`open_work` is the open work by name (FR-007): the pull requests sorted into ready, blocked (with why), checks running and
+drafts, the issues, and the workflows failing on a default branch. It comes from the work store, so it asks GitHub nothing
+once that has synced. Dependabot's pull requests for one dependency and version are one row. Rows are short and capped, with a
+count of what's left out, because a harness cuts a long answer. "Ready" means that nothing is recorded against it, not that anyone
+reviewed it. `overview` has only the counts. A new Steward starts from it and names the items (FR-008).
+
 ## Writes ask first
 
 Its workflow lists its write tools under `asks_first`. Those aren't on its allowed list, so under dontAsk
