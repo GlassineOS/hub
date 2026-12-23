@@ -142,7 +142,11 @@ that spec's name and number, as in "App frame (001) FR-011".
   was put off is remembered per browser.
 - **FR-025**: Needs you never opens by itself while the maintainer is typing in a terminal
   or another dialog is open: it waits until focus leaves the terminal, or 10 seconds pass
-  without a keystroke there, or the dialog closes.
+  without a keystroke there, or the dialog closes. FR-026 is the exception.
+- **FR-026**: A new permission card from the Steward opens Needs you at once, also while
+  the maintainer is typing and over the Steward's own sheet on a phone. Focus goes to the
+  heading, so a key meant for the field can't answer the card. Another open dialog still
+  holds it back until it closes.
 
 ### Key Entities
 
