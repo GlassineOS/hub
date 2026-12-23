@@ -197,6 +197,16 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         reply = await hubd.call(op="device.status", token=token, device=r.query_params.get("device") or None)
         return {"devices": reply["devices"], "only": reply["only"]}
 
+    async def device_ask(r, b, token):
+        """What you ask of a device, by your login: hubd runs `dev` and answers in words. The picture of the screen goes to this page only."""
+        move = p(r, "move")
+        if move not in ("refresh", "shot", "break"):
+            raise BadRequest(f"can't {move} a device")
+        if not isinstance(b.get("device"), str):
+            raise BadRequest("name the device")
+        reply = await hubd.call(op=f"device.{move}", token=token, device=b["device"], **({"why": b.get("why")} if move == "break" else {}))
+        return JSONResponse({k: v for k, v in reply.items() if k in ("words", "png", "at", "device")}, headers={"Cache-Control": "no-store"})
+
     async def repo_copies(_r, _b, token):
         return (await hubd.call(op="agent.repo_copies", token=token))["copies"]
 
@@ -721,6 +731,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/workspace", api(workspace)),
         Route("/api/device", api(device)),
         Route("/api/device/holding", api(device_holding), methods=["POST"]),
+        Route("/api/device/{move}", api(device_ask), methods=["POST"]),
         Route("/api/decisions", api(decisions)),
         Route("/api/decisions", api(decision_add), methods=["POST"]),
         Route("/api/decisions/{id}/{move}", api(decision_move), methods=["POST"]),

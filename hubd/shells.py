@@ -139,7 +139,7 @@ class Shells:
             raise ShellError(f"no such directory: {cwd}")
         shell = os.environ.get("SHELL", "/bin/sh")
         args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "40"]
-        for key, value in self.env.items():
+        for key, value in {**self.env, "GLASSINE_HUB_SESSION": name}.items():  # the name `dev --as` defaults to
             args += ["-e", f"{key}={value}"]
         if command:
             if not isinstance(command, str):

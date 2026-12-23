@@ -3862,3 +3862,31 @@ def test_the_review_workflows_with_a_sandbox_name_the_fetch():
             assert "fetch_commit" in grant.hub_tools, action["id"]
         # (An owner holds what its review sessions need, FR-043; the hub refuses the tool where there's no such checkout.)
     assert "fetch_commit" in (Path(__file__).parents[1] / "agents" / "sandbox.md").read_text()
+
+
+def test_only_full_sessions_are_told_how_to_use_a_device(tmp_path):
+    a = agents(tmp_path)
+    text = LIBRARY.text(".", "devices")
+    for needle in ("tools/dev list", "NOTES.md", "dev take", "dev wait", "decision_request", "--go ID", "never ssh", "Flashing", "which device"):
+        assert needle.lower() in text.lower(), needle
+    for access, told in (("full", True), ("locked", False)):
+        directory = tmp_path / access
+        directory.mkdir()
+        a._write_persona({"persona": "engineer", "tools": []}, {"grant": machine.Grant(access=access)}, directory)
+        assert (text in (directory / "persona.md").read_text()) is told, access
+    assert text not in a._headless_prompt("planner") and text not in a._headless_prompt("drafter")
+
+
+def test_a_launch_script_says_which_session_it_is_for_dev(tmp_path):
+    a = agents(tmp_path)
+    for name, quoted in (("fix-1", "fix-1"), ("odd name", "'odd name'")):
+        directory = tmp_path / "sessions" / name
+        directory.mkdir(parents=True)
+        for script in ("run.sh", "resume.sh"):
+            assert f"export GLASSINE_HUB_SESSION={quoted}\n" in a._launcher(directory, script, "true").read_text()
+
+
+def test_environment_files_cant_set_the_session_name(tmp_path):
+    path = tmp_path / "agents.env"
+    path.write_text("GLASSINE_HUB_SESSION=x\nOTHER=1\n")
+    assert agents_module.load_environment(path) == {"OTHER": "1"}

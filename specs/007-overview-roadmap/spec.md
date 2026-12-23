@@ -29,7 +29,8 @@ and a session that holds the device lock under a Go
 **When** the maintainer opens Overview
 **Then** the Needs-you card shows the count, the breakdown by kind and the longest wait;
 `kernel` is first in its layer; each layer shows 5 repositories, then "Show N more"; and the
-device card says who holds the lock, since when, and for which Go.
+device card says who holds the lock, since when, and for which Go, and whether the device is
+on USB.
 
 ### User Story 2 - Follow a roadmap item's progress (Priority: P3)
 
@@ -60,9 +61,21 @@ the spec's name and number, as in "App frame (001) FR-011".
   the longest wait; it opens Needs you.
 - **FR-002**: Overview shows four stats: running sessions, open issues, open pull requests
   (with how many fail), and Knowledge (indexed documents).
-- **FR-003**: Overview shows the device lock state: free, or held by whom (session or
-  maintainer) since when, and for which Go if any. Overview only shows the lock; it never
-  takes or releases it.
+- **FR-003**: Overview shows each device's lock state: free when last reported, or held by
+  whom (session or maintainer) since when, and for which Go if any, with the age of what it
+  says and whether the device is on USB now and in which mode. A device that is configured but
+  has never reported is listed too. A holder that is a session of the hub links to it. Overview
+  never takes or releases the lock by itself.
+- **FR-003a**: Each device offers "Ask the device now", which asks the device for its state
+  and shows the new report, and "Show its screen", which opens a dialog with the screen as it
+  is at that moment, the time it was taken, an alternative text, and "Take another". The
+  picture is for the signed-in maintainer only, is not stored or kept for later, and is
+  never given to a session. If somebody holds the lock, no picture is taken and the dialog
+  says who holds it. Both buttons are off, with the reason said in words, while the device is
+  not on USB in its system mode.
+- **FR-003b**: When the session that holds a lock has ended, the device says so, and offers
+  "Break the lock…", which asks why and records it. Nothing breaks a lock without that
+  confirmation.
 - **FR-004**: Overview lists the repositories grouped by layer, each layer sorted by
   attention (failing runs, waiting sessions, open pull requests, then recent activity).
 - **FR-005**: Each layer shows 5 repositories, then "Show N more".
@@ -102,8 +115,10 @@ repositories and 500 open items); this spec has no criteria of its own.
 
 - GitHub issues can be linked as "Part of" a parent issue; Roadmap progress comes from
   those links.
-- The device lock state is reported by the lock and the sessions; the hub reads it only.
-- The hub runs on the maintainer's own machine and touches no device.
+- The device lock state is reported by the workspace's own tool at each lock move; the hub
+  keeps the last report and doesn't ask a device unless the maintainer presses a button.
+- The hub runs on the maintainer's own machine. It takes no lock for its own purposes: the
+  one thing it takes is the lock for a picture of the screen, as anyone else would.
 
 ## Out of scope
 

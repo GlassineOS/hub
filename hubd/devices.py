@@ -2,8 +2,9 @@
 """What each device last said about itself, in words with an age.
 
 `dev` on the device's side of the workspace sends a whole snapshot as one line of JSON at each lock move, so a lost
-report costs nothing. The hub never asks the device: that's device use, and could spoil a measurement. It only keeps the
-last report per device, here, so a restart loses nothing.
+report costs nothing. The hub never asks the device on its own: that's device use, and could spoil a measurement. It only keeps the
+last report per device, here, so a restart loses nothing. What the person asks of the device, by a press on the page, is in
+devicetool.py; who is woken when the lock comes free is in devicequeue.py. Both only read what's here.
 
 Anything on the socket can send a report. A forged one can't take or free the lock, which only `mkdir` on the device
 does, but it can mislead whoever reads the view. So what's kept is capped and stripped of control characters, nothing in
@@ -182,6 +183,16 @@ def _size(kilobytes: float) -> str:
     return f"{value:.1f} TiB"
 
 
+def device_now(record: dict, now: float) -> float:
+    """The device's clock as the report put it, moved on by the host's time since."""
+    return now if record.get("device_time") is None else record["device_time"] + now - record["at"]
+
+
+def overdue(record: dict, now: float) -> bool:
+    lock = record["lock"]
+    return lock is not None and lock["expected_end"] is not None and lock["expected_end"] < device_now(record, now)
+
+
 def _lock_words(record: dict, now: float, said) -> list[str]:
     """The sentences for the lock, by the table in docs/workspace.md."""
     ago = _ago(now - record["at"])
@@ -200,8 +211,7 @@ def _lock_words(record: dict, now: float, said) -> list[str]:
         times.append(f"expects {_clock(lock['expected_end'], now)}")
     line = ". ".join([head, *([", ".join(times)] if times else []), f"Reported {ago}"])
     # The device's clock can be wrong: what counts is how far its end was from its time when it reported.
-    device_now = now if record.get("device_time") is None else record["device_time"] + now - record["at"]
-    if lock["expected_end"] is not None and lock["expected_end"] < device_now:
+    if overdue(record, now):
         line += ". Overdue, as far as anyone reported"
     lines = [line]
     if lock["does"]:
@@ -299,7 +309,7 @@ class Devices:
         del self._last[oldest]
         log.warning("dropped the oldest device report, from %s: over %d devices", oldest, MAX_DEVICES)
 
-    def report(self, req) -> None:
+    def report(self, req) -> str:
         record = {**clean(req), "at": self.clock()}
         text = json.dumps(record, ensure_ascii=False)
         if len(text) > MAX_REPORT:
@@ -317,27 +327,62 @@ class Devices:
             Path(temporary).unlink(missing_ok=True)
             raise
         self._last[record["device"]] = record
+        return record["device"]
 
-    def _lines(self, record: dict, for_agent: bool) -> list[str]:
+    def _lines(self, record: dict, for_agent: bool, ended: bool = False) -> list[str]:
         now = self.clock()
         said = _marked if for_agent else _plain
         lines = _lock_words(record, now, said)
+        if ended:  # the holder is a session of this hub that has ended: said right after the line that names it
+            lines.insert(1, "Its session has ended")
         if now - record["at"] > STALE:
             lines.insert(0, f"Out of date: last known state below. {_ASK}")
         return [*lines, *_rest_words(record, now, said)]
 
-    def status(self, device=None, for_agent: bool = False) -> dict:
-        """The view: sentences, for each device, or for the one named. Never a bare free or held."""
+    def record(self, device: str) -> dict | None:
+        return self._last.get(device) if isinstance(device, str) else None
+
+    def holder(self, device: str) -> str | None:
+        """Who the last report says holds the lock, as text, or None for a free lock or no report."""
+        record = self.record(device)
+        return record["lock"]["owner"] if record and record["lock"] else None
+
+    def holder_words(self, device: str) -> str | None:
+        """The sentence for a lock the last report shows held, if that report is fresh. Plain text, for the person's page:
+        it carries what the sender of a report wrote."""
+        record = self.record(device)
+        if record is None or record["lock"] is None or self.clock() - record["at"] > STALE:
+            return None
+        return _lock_words(record, self.clock(), _plain)[0]
+
+    def owners(self) -> set[str]:
+        return {r["lock"]["owner"] for r in self._last.values() if r["lock"] and r["lock"]["owner"]}
+
+    def status(self, device=None, for_agent: bool = False, usb: dict | None = None, sessions: dict | None = None) -> dict:
+        """The view: sentences, for each device, or for the one named. Never a bare free or held.
+
+        `usb` is what the host's own device list says, by device (devicetool.py): its sentence goes first, its mode is a field
+        for the page, and a configured device that never reported is listed too. `sessions` says, of the names that hold a
+        lock, which are sessions of this hub: "running" or "ended"."""
         if device is not None and not isinstance(device, str):
             raise DeviceError("a device is named by text")
         if device and not _NAME_RE.fullmatch(device):
             raise DeviceError("that isn't a device's name")
-        names = [device] if device else sorted(self._last)  # no name, or an empty one, is every device
+        usb, sessions = usb or {}, sessions or {}
+        names = [device] if device else sorted(set(self._last) | set(usb))  # no name, or an empty one, is every device
         rows = []
         for name in names:
             record = self._last.get(name)
-            rows.append({"device": name, "reported": record["at"] if record else None,
-                         "lines": self._lines(record, for_agent) if record else [f"No report from this device yet. {_ASK}"]})
+            seen = usb.get(name)
+            owner = record["lock"]["owner"] if record and record["lock"] else None
+            kind = sessions.get(owner) if owner else None
+            lines = self._lines(record, for_agent, kind == "ended") if record else [f"No report from this device yet. {_ASK}"]
+            row = {"device": name, "reported": record["at"] if record else None, "lines": [*([seen["words"]] if seen else []), *lines]}
+            if seen:
+                row.update(usb=seen["usb"], usb_state=seen["state"])
+            if kind:  # the page links the session, and offers Break for one that has ended
+                row["holder"] = {"session": owner, "ended": kind == "ended"}
+            rows.append(row)
         if not rows:
             rows = [{"device": None, "reported": None, "lines": [f"No report from this device yet. {_ASK}"]}]
         said = []
