@@ -352,6 +352,23 @@ def test_needs_you_never_takes_the_keys_from_a_terminal_being_typed_in():
     assert got == [True, False, True, False]
 
 
+def test_a_permission_the_steward_asks_for_doesnt_wait_for_quiet():
+    """003 FR-026: its card opens at once while you type to it, but not over another dialog; no other card does."""
+    got = run(["mayPrompt"], """
+        return [mayPrompt({ typing: true, lastKey: 1000, now: 1001, dialogOpen: false, urgent: true }),
+                mayPrompt({ typing: true, lastKey: 1000, now: 1001, dialogOpen: true, urgent: true }),
+                mayPrompt({ typing: true, lastKey: 1000, now: 1001, dialogOpen: false, urgent: false })];""")
+    assert got == [True, False, False]
+    source = APP.read_text()
+    line = next(x for x in source.splitlines() if x.startswith("const stewardAsks = "))
+    got = run(["mayPrompt"], line + """
+        const card = (over) => [{ id: "a", kind: "permission", status: "pending", session: "steward", ...over }];
+        return [stewardAsks(card({}), ["a"], "steward"), stewardAsks(card({}), [], "steward"), stewardAsks(card({ session: "x" }), ["a"], "steward"),
+                stewardAsks(card({ kind: "question" }), ["a"], "steward"), stewardAsks(card({ status: "denied" }), ["a"], "steward")];""")
+    assert got == [True, False, False, False, False], "put off, another session's, a question and an answered one all wait as before"
+    assert "dialogOpen: MODALS.some(inTheWay), urgent }" in source and 'classList.contains("steward-sheet")' in source
+
+
 def test_closing_needs_you_puts_off_only_what_it_showed_when_it_opened():
     """003 FR-024: a prompt's cards (or the whole list's), not a card that came meanwhile, with what other tabs put off."""
     got = run(["putOffAfter"], """

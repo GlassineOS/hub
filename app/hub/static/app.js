@@ -4802,10 +4802,10 @@ function unseenCards(pending, dismissed) {
   return pending.filter((id) => !off.has(id));
 }
 // 003 FR-025: whether Needs you may open by itself now. Never over another dialog, nor while keys go to a field or a terminal:
-// it waits until focus leaves it, or `quiet` ms pass without a keystroke there.
-function mayPrompt({ typing, lastKey, now, dialogOpen, quiet = 10000 }) {
+// it waits until focus leaves it, or `quiet` ms pass without a keystroke there. `urgent` doesn't wait for typing.
+function mayPrompt({ typing, lastKey, now, dialogOpen, urgent = false, quiet = 10000 }) {
   if (dialogOpen) return false;
-  return !typing || now - (lastKey || 0) >= quiet;
+  return urgent || !typing || now - (lastKey || 0) >= quiet;
 }
 // 003 FR-024: what closing Needs you puts off: what it showed when it opened (a prompt's cards, or every waiting card for an
 // open of the whole list), kept to cards still waiting, with what other tabs put off.
@@ -4813,6 +4813,8 @@ function putOffAfter(stored, shown, pending) {
   const waiting = new Set(pending);
   return [...new Set([...(stored || []).filter((id) => waiting.has(id)), ...(shown || []).filter((id) => waiting.has(id))])];
 }
+// 003 FR-026: a permission the Steward waits on. You've usually just typed to it, so waiting for quiet would hide its card.
+const stewardAsks = (items, ids, steward) => items.some((r) => r.kind === "permission" && r.status === "pending" && r.session === steward && ids.includes(r.id));
 const readPutOff = () => { try { const v = JSON.parse(localStorage.getItem("needs-put-off") || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; } };
 const writePutOff = (ids) => { try { localStorage.setItem("needs-put-off", JSON.stringify(ids.slice(-500))); } catch { /* a per-browser convenience */ } };
 
@@ -6419,10 +6421,13 @@ function Hub({ host: first, route, onOut }) {
   useEffect(() => {
     if (needs || !unseen.length) return undefined;
     const shown = unseen.slice();
+    const urgent = stewardAsks(inter.items, shown, STEWARD);
+    // the Steward's own sheet, on a phone, doesn't hold back the Steward's card
+    const inTheWay = (d) => !(urgent && d.classList.contains("steward-sheet"));
     // checked again until focus leaves the field or it goes quiet; nothing renders until it opens
     const tryOpen = () => {
       const at = document.activeElement;
-      if (!mayPrompt({ typing: typingIn(at), lastKey: lastKey.current, now: Date.now(), dialogOpen: MODALS.length > 0 })) return false;
+      if (!mayPrompt({ typing: typingIn(at), lastKey: lastKey.current, now: Date.now(), dialogOpen: MODALS.some(inTheWay), urgent })) return false;
       setNeeds({ prompted: true, key: Date.now(), opener: at, shown });
       return true;
     };
