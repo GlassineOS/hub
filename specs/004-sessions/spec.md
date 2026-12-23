@@ -141,6 +141,12 @@ that spec's name and number, as in "App frame (001) FR-011".
   session leaves the view and is counted in the view's "N sent to background" line.
 - **FR-011**: A session can be stopped from its session view only after a confirmation.
 
+- **FR-011a**: A session that waits for a device is woken once, at its prompt, each time the
+  device's lock is reported free while it is in the device's queue, the first in line (one
+  that said it is ready first). A session that holds a lock past the time it gave, while
+  another waits, is told once. The words are the hub's own, say that only the workspace's tool
+  decides, and a session that is busy is not interrupted: it is tried again when it is idle.
+
 #### Sessions › Running
 
 - **FR-012**: Running shows a tree. Its roots are the sessions no other session owns: the

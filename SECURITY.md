@@ -351,7 +351,8 @@ its current state's effective grant and nothing else; `hubd/effects.py` applies 
 ## Device reports
 
 `dev` on the host sends hubd a snapshot of a device's lock and state at each lock move, and hubd keeps the last one per device,
-in its state folder, with the host's time. The hub never asks the device, runs no tests and doesn't take the lock. So:
+in its state folder, with the host's time. The hub never asks the device on its own and runs no tests. It takes the lock for nothing but
+a picture of the screen, which only the person asks for (below). So:
 
 - Anything on the socket can send a report, with no token. A forged one can't take or free the lock, which only `mkdir` on
   the device does, but it can mislead you and agents. So nothing says a bare "free" or "held": it's sentences with an age, and
@@ -362,8 +363,36 @@ in its state folder, with the host's time. The hub never asks the device, runs n
 - A report file that can't be shown is left out at start, with a warning, and the device's next report replaces it.
 - `purpose`, `notice` and the rest are free text, so the tool's answer marks them as data for agents. That's a hint to the
   agent and no more.
-- `device_status` is by list, because a report's text is free. No locked action lists it, nor does the Steward, and hubd checks
-  the list as well as the tool server. Full sessions and hub shells can read it. The page needs a login.
+- `device_status` is by list, because a report's text is free. No locked action lists it but the Steward's, which is read only and
+  marked as data, and hubd checks the list as well as the tool server. Full sessions and hub shells can read it. The page needs a login.
+- **What the person asks of a device is behind the login and has no token path.** `device.refresh` (`dev status`), `device.shot` and
+  `device.break` (`dev break`) are refused for any agent token, a session's or a shell's, whatever its list. `hubd/devicetool.py` runs the
+  workspace's `tools/dev` by argument list, with no shell, a time limit, capped output and one operation at a time per device. A device
+  is named by the same rule as a report's and has to be in `dev list --json`, the host's own list, which never contacts a device and is
+  kept for about 10 seconds; the device also has to be on USB in its system mode, and with no such answer nothing is asked (it fails
+  closed). A missing tool or a failing one is an answer in words, never an exception on the page. The reason for a break is one line,
+  capped, passed as one argument.
+- **The screen holds the person's private content, and goes only to a login.** It is taken as `dev take --as you ... -- dev shot`, so it
+  never goes around the lock: a lock last reported held, or a take `dev` refuses, gives no picture and says who holds it. A device `dev` finds changed (`--dirty`) doesn't stop it, as a picture changes nothing. The PNG is
+  written to a 0600 file in hubd's own state folder (0700), read up to 4 MB, checked to be a PNG, returned to the page with `no-store`, and the
+  file is deleted whatever happens; a file a dead hubd left is swept at the next picture. It is never written to a log, a note, a session's
+  folder or a report, no tool returns it, and the page keeps it only while its dialog is open.
+- **Who is woken.** `hubd/devicequeue.py`, driven by a report and a 30-second tick that only reads what is kept, wakes the first waiting
+  entry (a `ready` one first) whose `who` is a running session of the hub, once for each time the lock comes free (kept on disk, so a
+  restart doesn't repeat it), and tells a holder past its expected end once while someone waits. Only a session at its prompt, with nothing
+  queued and no draft, takes it; a busy one is passed over and tried again on the tick, and the next in line is
+  woken only if the lock is still free ten minutes later. A name that isn't a session of the hub is skipped without a word.
+  The words are the hub's own and carry nothing a report wrote but the device's name, which fits the same rule as a session's, under the
+  same marks as the Steward's events. They say the lock was free when last reported and that only `dev take` decides.
+- **A forged report can, at worst, wake a session for nothing.** Reports are unauthenticated, so anything on the socket can name a queue
+  entry for a session or a lock that has run over. To bound it, one session gets at most 4 of these in an hour whatever the reports say,
+  and a stream of device names can't grow the hub's notes past the number of devices it keeps. A report still can't take, free or break a
+  lock, and a wake only asks the session to run `dev take`, which decides.
+- **A holder that has ended** is said in the view ("Its session has ended") and the page offers Break, which asks for a reason and the
+  person's confirm. The hub never breaks a lock by itself. The holder's name is what the report said, so a forged one can make the page offer
+  Break for a lock that is held, or hide the offer; the person's confirm and `dev break`'s own record are the guard.
+- **When the person answers a go or merge a session asked for**, hubd tells that session the outcome and wakes it if it is at its prompt, in
+  its own words with the person's words marked as theirs, as for a tool call's card. It is the same wake that managed sessions use.
 
 ## The usage meter
 

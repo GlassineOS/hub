@@ -32,7 +32,7 @@ from .machinecost import Costs
 from .statusline import StatusLines
 from .managed import Managed, ManagedError, _marked
 from . import feed as feedlib
-from . import stewardwake
+from . import devicequeue, devicetool, stewardwake
 from .designs import TICK as DESIGN_TICK, DesignError, Designs, Tools as DesignTools
 from .agents import _REPO_RE as _AGENT_REPO_RE, MAX_REPO_NAME, NO_REPO_OBJECTS, _draws_nothing
 from .instances import MAX_ASKED
@@ -94,6 +94,7 @@ COPIES_EVERY = 1800  # seconds between refreshes of the repository copies
 WORK_TOOL_OPS = {"work.offer": "plan_work", "work.suggest": "suggest_session", "work.submit": "submit_drafts", "work.handed": "new_work_drafts",
                  "work.mine": "my_suggestions"}
 STEWARD = "steward"
+DEVICE_PERSON_OPS = ("device.refresh", "device.shot", "device.break")  # the person's, by a login: no token of a session reaches them
 DIRECT_ORIGIN = {"launch": None, "from": None, "by": "you"}  # a session you started with the one click or the advanced form: no Launch record behind it
 RESULT_TOOL_OPS = {"result.submit": "submit_result", "result.report": "read_report"}  # By a session's own token, checked like WORK_TOOL_OPS
 NOTES_TOOL_OPS = {"notes_tool.find": "notes_find"}  # By the own token of a session whose list has it, or a hub shell's
@@ -171,7 +172,8 @@ class Hubd:
                  change_feed: feedlib.Feed | None = None, steward_file: Path | None = None,
                  usage_allowance: float | None = None, result_store: results.Results | None = None, designs: Designs | None = None,
                  machine_run: machinerun.Runner | None = None, app_creation: Creation | None = None,
-                 health: Health | None = None, commit: str | None = None):
+                 health: Health | None = None, commit: str | None = None,
+                 device_tool: devicetool.DeviceTool | None = None, device_queue: devicequeue.DeviceQueue | None = None):
         self.health = health  # what the host has to have, for ping and the page; None in a stand-in with nothing to check
         self.commit = commit  # the commit of the checkout hubd started from, which deploy/update.sh asks after a restart
         self.app_creation = app_creation  # FR-032: a persona's App made through GitHub's manifest flow, by a login only
@@ -187,6 +189,8 @@ class Hubd:
         self.asks = Asks()
         self.notes = notes_search
         self.devices = device_reports
+        self.devicetool = device_tool  # what the person asks of a device from the page; a login only
+        self.devicequeue = device_queue  # who is woken when a lock comes free (devicequeue.py)
         self.decisions = decision_store
         if decision_store and agents:
             decision_store.session_id_of = agents.session_id_of
@@ -257,8 +261,8 @@ class Hubd:
                 return {"ok": True, "scope": {"session": None, "tools": None, "persona": None}}
             scope = self.agents.scope(token) if self.agents else None
             return {"ok": scope is not None, "scope": scope}
-        if op in ("device.report", "device.status"):
-            return self.device_request(op, req)
+        if op in ("device.report", "device.status", *DEVICE_PERSON_OPS):
+            return await self.device_request(op, req)
         if op == "decision.holding":  # "I've got the device": one read, with no token, so a take can ask it from anywhere
             return {"ok": True, **self.decisions.holding_view()} if self.decisions else {"ok": False, "error": "decisions aren't set up"}
         if op in DECISION_TOOL_OPS:
@@ -529,10 +533,30 @@ class Hubd:
             return {"ok": False, "error": "the machine log can't be written"}
 
     def _decision_answered(self, record: dict) -> None:
-        """hub:decision for the session a decision names, if it names one."""
+        """hub:decision for the session a decision names, if it names one. A go or a merge a session asked for also tells the
+        session the outcome, and wakes it if it is at its prompt, as a tool call's card does: it needn't wait for its next turn."""
         session = record.get("scope", {}).get("session")
         if self.machine_run and isinstance(session, str) and session != decisions.ANY:
             self.machine_run.signal("hub:decision", session)
+        asked = record.get("asked_by")
+        if record.get("kind") not in ("go", "merge") or not isinstance(asked, str) or not asked or self.agents is None:
+            return
+        said = decisions.describe(record)
+        if record.get("state") == "current":
+            text = (f"{LABEL} Your request {record['id']} is answered: the person approved it ({said}). `decision_check` says what it covers now. "
+                    "A go is for the lock you take next, with `dev take --does ... --go " + record["id"] + "`.") if record["kind"] == "go" else \
+                   (f"{LABEL} Your request {record['id']} is answered: the person approved it ({said}). `merge_pr` can use it for that head.")
+            wake = f"Your request {record['id']} is answered: approved."
+        else:
+            text = f"{LABEL} Your request {record['id']} is answered: the person said no ({said}). Nothing was approved."
+            wake = f"Your request {record['id']} is answered: no."
+        words = record.get("words") if record.get("state") == "current" else None
+        if isinstance(words, str) and words.strip() and words != "Approved on its card.":
+            text += "\n\n" + _marked("The person's words, which are theirs:", words)
+        try:
+            self._tell_and_wake(asked, text, wake, made=record.get("made", float("inf")))
+        except Exception:  # noqa: BLE001 — it is answered either way, and the session reads it with decision_check
+            log.exception("the session that asked for %s wasn't told", record.get("id"))
 
     async def feed_changes(self, req: dict) -> dict:
         """A login sees all of it and moves no cursor. A session needs the tool on its list, and has its own cursor: what it
@@ -707,22 +731,53 @@ class Hubd:
         """Tools are by list. A session held to one, whatever it sends, has only what's on it."""
         return bool(scope) and (scope.get("tools") is None or tool in scope["tools"])
 
-    def device_request(self, op: str, req: dict) -> dict:
-        """A report needs no token, as anything on the socket could send one anyway, and it can only mislead.
-        The view needs a login, or a token whose list has the tool."""
+    async def device_request(self, op: str, req: dict) -> dict:
+        """A report needs no token, as anyone on the socket could send one anyway, and it can only mislead. The view needs a
+        login, or a token whose list has the tool. What the person asks of a device needs a login and nothing else: a session's
+        token, whatever its list, has no path to it."""
         if self.devices is None:
             return {"ok": False, "error": "device reports aren't set up"}
         try:
             if op == "device.report":
-                self.devices.report(req.get("report"))
+                name = self.devices.report(req.get("report"))
+                if self.devicequeue is not None:
+                    self.devicequeue.on_report(name)
                 return {"ok": True}
+            if op in DEVICE_PERSON_OPS:
+                if not self.sessions.check(req.get("token")):
+                    return {"ok": False, "error": "login required", "denied": True}
+                return await self._device_ask(op, req)
             if self.sessions.check(req.get("token")):
-                return {"ok": True, **self.devices.status(req.get("device"))}
+                return {"ok": True, **await self._device_view(req.get("device"), False)}
             if self._lists(self._caller(req.get("agent_token")), "device_status"):
-                return {"ok": True, **self.devices.status(req.get("device"), for_agent=True)}
+                return {"ok": True, **await self._device_view(req.get("device"), True)}
         except devices.DeviceError as e:
             return {"ok": False, "error": str(e)}
         return {"ok": False, "refused": True, "denied": not req.get("agent_token"), "error": "this needs a login, or a session that has device_status"}
+
+    async def _device_view(self, device, for_agent: bool) -> dict:
+        """The reports in words, with what the host says of USB, and which holders are sessions of this hub."""
+        usb = await self.devicetool.usb_view() if self.devicetool is not None else {}
+        sessions = {}
+        for owner in sorted(self.devices.owners()):
+            if (kind := await devicequeue.session_kind(self.agents, owner)):
+                sessions[owner] = kind
+        return self.devices.status(device, for_agent=for_agent, usb=usb, sessions=sessions)
+
+    async def _device_ask(self, op: str, req: dict) -> dict:
+        if self.devicetool is None:
+            return {"ok": False, "error": "asking a device isn't set up"}
+        device = req.get("device")
+        try:
+            if op == "device.refresh":
+                return {"ok": True, **await self.devicetool.refresh(device)}
+            if op == "device.shot":
+                return {"ok": True, **await self.devicetool.shot(device)}
+            reply = await self.devicetool.break_lock(device, req.get("why"))
+            log.warning("the lock on %s was broken by the person: %s", device, req.get("why") if isinstance(req.get("why"), str) else "")
+            return {"ok": True, **reply}
+        except devicetool.DeviceToolError as e:
+            return {"ok": False, "error": str(e)}
 
     # --- the person's decisions ---------------------------------------------------------
     async def _pr_now(self, repo: str, number: int) -> dict | None:
@@ -1959,8 +2014,8 @@ class Hubd:
         """The tools the session's current scope asks about first, for its current conversation."""
         return [t for scope in self.agents._scopes_of(name) if scope.get("instance") == session_id for t in scope.get("asks_first") or ()]
 
-    def _tell_and_wake(self, name: str, text: str, wake: str) -> None:
-        self.agents.tell(name, text)
+    def _tell_and_wake(self, name: str, text: str, wake: str, made: float | None = None) -> None:
+        self.agents.tell(name, text) if made is None else self.agents.tell(name, text, made)
         if self.steward_events is not None and self.steward_events.is_steward(name):  # 012 FR-056: one batch, at its prompt
             self.steward_events.add(wake)
         elif self.managed is not None:
@@ -2243,6 +2298,18 @@ async def _steward(hubd: Hubd) -> None:
         await asyncio.sleep(stewardwake.TICK)
 
 
+async def _device_queue(hubd: Hubd) -> None:
+    """Who is woken for a free lock that couldn't be when its report came, and a holder past its time (devicequeue.py).
+    It reads what's kept; nothing here asks a device."""
+    await asyncio.sleep(STEWARD_FIRST)
+    while hubd.devicequeue:
+        try:
+            await hubd.devicequeue.tick()
+        except Exception:  # the next tick may go better
+            log.exception("the device queue wasn't looked at")
+        await asyncio.sleep(devicequeue.TICK)
+
+
 async def _keep_copies(hubd: Hubd) -> None:
     """The hub's copies of the organization's repositories. Failures are written down for the page, and the last good copy stands."""
     if not hubd.agents:
@@ -2302,6 +2369,7 @@ async def serve(hubd: Hubd, path: Path) -> None:
     tidying = asyncio.ensure_future(_tidy(hubd))
     copying = asyncio.ensure_future(_keep_copies(hubd))
     stewarding = asyncio.ensure_future(_steward(hubd))
+    queueing = asyncio.ensure_future(_device_queue(hubd))
     designing = asyncio.ensure_future(_watch_designs(hubd))
     renewing = asyncio.ensure_future(_renew_tokens(hubd))
     sweeping = asyncio.ensure_future(_sweep(hubd))
@@ -2328,6 +2396,7 @@ async def serve(hubd: Hubd, path: Path) -> None:
         checking.cancel()
         copying.cancel()
         stewarding.cancel()
+        queueing.cancel()
 
 
 def _commit() -> str | None:
@@ -2386,9 +2455,12 @@ def main(argv=None) -> int:
         except (sqlite3.Error, OSError):  # the hub works without it: no feed events, and the tool says so
             log.exception("no change feed")
             change_feed = None
+        reports = devices.Devices(state_dir() / "devices")
         hubd = Hubd(gh, shells, auth.Sessions(), agent_token, pam_service=a.pam_service, agents=agents, apps=apps,
                     change_feed=change_feed, steward_file=state_dir() / "steward-events.json", usage_allowance=allowance,
-                    work=newwork.NewWork(state_dir() / "newwork"), result_store=results.Results(state_dir() / "results"), device_reports=devices.Devices(state_dir() / "devices"),
+                    work=newwork.NewWork(state_dir() / "newwork"), result_store=results.Results(state_dir() / "results"), device_reports=reports,
+                    device_tool=devicetool.DeviceTool(agents.workspace, state_dir(), reports),
+                    device_queue=devicequeue.DeviceQueue(state_dir() / "device-queue.json", agents, reports),
                     decision_store=decisions.Decisions(state_dir() / "decisions"), notes_search=notes.Notes(agents.workspace),
                     designs=Designs(agents, DesignTools(cache_dir(), Path(__file__).resolve().parents[1] / "app" / "ui.ref")),
                     machine_run=machinerun.for_hub(agents, change_feed, lambda: judgelib.judges(

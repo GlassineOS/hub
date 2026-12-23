@@ -126,6 +126,13 @@ class FakeHubd(Hubd):
             if op == "apps.convert":
                 return {"ok": True, "persona": "reviewer", "app_id": 7, "slug": "glassine-reviewer", "replaced": False,
                         "install_url": "https://github.com/apps/glassine-reviewer/installations/new", "pem": "never passed on"}
+        if op in ("device.refresh", "device.shot", "device.break"):
+            self.commands.append((op, request))
+            if request.get("token") != "good":
+                raise HubdError("login required", denied=True)
+            if request.get("device") == "held":
+                raise HubdError("Held by a6: bench. The screen isn't taken while somebody holds the lock")
+            return {"ok": True, "words": "w", "png": "iVBO", "at": 5.0, "device": request["device"], "secret": "not passed on"}
         if op == "device.status":
             self.commands.append((op, request))
             return {"ok": True, "devices": [{"device": "na1", "reported": 1.0, "lines": ["Free when last reported, just now"]}],
@@ -1231,6 +1238,29 @@ def test_the_device_view_goes_through_a_login_and_the_tool_through_a_token(clien
     finally:
         hubd_client.CALLER.reset(token)
     assert hubd.commands[-1][1]["agent_token"] == "session" and hubd.commands[-1][1]["device"] == "na1" and "token" not in hubd.commands[-1][1]
+
+
+def test_what_you_ask_of_a_device_goes_with_the_login_and_the_picture_is_not_cached(client, hubd):
+    for move in ("refresh", "shot", "break"):
+        assert client.post(f"/api/device/{move}", json={"device": "na1"}, headers=ORIGIN).status_code == 401
+    signed_in(client)
+    assert client.post("/api/device/shot", json={"device": "na1"}).status_code == 403, "same origin"
+    reply = client.post("/api/device/shot", json={"device": "na1"}, headers=ORIGIN)
+    assert reply.status_code == 200 and reply.headers["cache-control"] == "no-store"
+    assert reply.json() == {"words": "w", "png": "iVBO", "at": 5.0, "device": "na1"}
+    assert hubd.commands[-1] == ("device.shot", {"op": "device.shot", "token": "good", "device": "na1"})
+    assert client.post("/api/device/break", json={"device": "na1", "why": "gone"}, headers=ORIGIN).status_code == 200
+    assert hubd.commands[-1][1]["why"] == "gone" and "agent_token" not in hubd.commands[-1][1]
+    assert client.post("/api/device/refresh", json={"device": "na1", "why": "x"}, headers=ORIGIN).status_code == 200
+    assert "why" not in hubd.commands[-1][1]
+    held = client.post("/api/device/shot", json={"device": "held"}, headers=ORIGIN)
+    assert held.status_code >= 400 and "Held by a6" in held.json()["error"]
+    before = len(hubd.commands)
+    for body in ({}, {"device": 5}, {"device": None}):
+        assert client.post("/api/device/refresh", json=body, headers=ORIGIN).status_code == 400
+    assert client.post("/api/device/format", json={"device": "na1"}, headers=ORIGIN).status_code == 400
+    assert len(hubd.commands) == before
+    assert client.get("/api/device/shot").status_code in (404, 405), "a picture is never fetched by a link"
 
 
 def test_device_status_is_read_only_and_only_a_full_session_sees_it():

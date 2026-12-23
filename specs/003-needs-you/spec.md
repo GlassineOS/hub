@@ -97,6 +97,9 @@ that spec's name and number, as in "App frame (001) FR-011".
 - **FR-006**: A Go card lets the maintainer set the allowed actions (reboot, suspend, load
   test, close apps, eye test), the device, and when it ends (after N runs or after N
   hours).
+- **FR-006a**: When the maintainer answers a Go or a merge decision that a session asked
+  for, the session is told the outcome in the hub's own words, and a session that is waiting
+  at its prompt is woken with it, instead of reading it only when its next turn starts.
 - **FR-007**: A Go card for an eye test says that the maintainer must look at the device,
   and is never granted as "always".
 - **FR-008**: A merge decision card names the pull request and the head commit it applies
@@ -167,7 +170,8 @@ that spec's name and number, as in "App frame (001) FR-011".
 ## Assumptions
 
 - What applying a result does is in Launch (005); this spec only opens it.
-- Go cards are decisions the maintainer records; the hub never acts on the device itself
-  (App frame (001) Assumptions).
+- Go cards are decisions the maintainer records; the hub never uses the device for a session
+  (App frame (001) Assumptions). What the maintainer asks of a device from Overview is in
+  Overview (007).
 - A merge decision's head commit is the pull request head as GitHub reports it.
 - Permission requests and questions come from Claude Code sessions as they raise them.

@@ -5823,17 +5823,83 @@ function UsageMeter() {
 }
 
 // --- the device lock, on Overview (007 FR-003) ---------------------------------------------------
-// In words from the devices' own reports, which anything on the socket can send: never a bare free or held.
+// In words from the devices' own reports, which anything on the socket can send: never a bare free or held. The buttons are
+// yours and need the device on USB in its system mode; the reason is said when they're off.
+// Why a device can't be asked, in words, or null when it is on USB in its system mode. No state at all counts as not known.
+const USB_WHY = {
+  none: "It isn't on USB, so it can't be asked.",
+  other: "It's on USB but not in its system mode, so it can't be asked.",
+  unknown: "Whether it's on USB isn't known, so it can't be asked.",
+};
+const askWhy = (d) => (d.usb_state === "system" ? null : USB_WHY[d.usb_state] || USB_WHY.unknown);
+
+// The screen as it is now, in a dialog. Taken when it opens and when you ask again; nothing is kept, here or on the hub.
+function ScreenDialog({ device, onClose }) {
+  const ref = useRef();
+  useModal(ref);
+  const [shot, setShot] = useState(null);
+  const act = useAct();
+  const take = () => act.run(async () => { setShot(null); setShot(await post("device/shot", { device })); });
+  useEffect(() => { take(); }, []);
+  const at = shot && new Date(shot.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return html`<dialog ref=${ref} aria-label=${`Screen of ${device}`} onClose=${onClose}>
+    <h2>Screen of <span class="mono">${device}</span></h2>
+    <${Err} text=${act.error} />
+    ${act.busy && html`<p role="status">Taking the picture. This holds the device's lock for a moment.</p>`}
+    ${shot && html`<img src=${`data:image/png;base64,${shot.png}`} alt=${`The screen of ${device} at ${at}`} style="max-width: 100%; height: auto; border: 1px solid var(--rule)" />
+      <p class="small" role="status">${shot.words} Taken at ${at}.</p>`}
+    <p class="small soft">It may show what's private. It goes to this page only and isn't stored.</p>
+    <div class="row"><button disabled=${act.busy} onClick=${take}>Take another</button><button class="primary" onClick=${onClose}>Close</button></div></dialog>`;
+}
+
+// Breaking a lock is for a holder that's gone, on your word, and the reason goes in the device's record.
+function BreakDialog({ device, onDone, onClose }) {
+  const ref = useRef();
+  useModal(ref);
+  const [why, setWhy] = useState("");
+  const act = useAct(onDone);
+  return html`<dialog ref=${ref} aria-label=${`Break the lock on ${device}`} onClose=${onClose}>
+    <h2>Break the lock on <span class="mono">${device}</span>?</h2>
+    <p>Its holder's session has ended. Breaking it frees the lock and keeps the old record on the device. Anything the holder left running or bound stays, and the next take checks for it.</p>
+    <label class="stack" style="gap: 4px; font-size: 14px; font-weight: 500">Why, for the record
+      <textarea rows="2" value=${why} onInput=${(e) => setWhy(e.target.value)}></textarea></label>
+    <${Err} text=${act.error} />
+    <div class="row">
+      <button class="danger" disabled=${act.busy || !why.trim()} onClick=${() => act.run(async () => { await post("device/break", { device, why }); onClose(); })}>Break the lock</button>
+      <button onClick=${onClose}>Cancel</button></div></dialog>`;
+}
+
+function DeviceRow({ d, reload }) {
+  const [screen, setScreen] = useState(false);
+  const [breaking, setBreaking] = useState(false);
+  const [note, setNote] = useState(null);
+  const act = useAct(reload);
+  const why = askWhy(d);
+  const reason = `why-${d.device}`;
+  const refresh = () => act.run(async () => { const r = await post("device/refresh", { device: d.device }); setNote(r.words); });
+  return html`<div class="stack" style="gap: 4px" key=${d.device || "none"}>
+    ${d.device && html`<h3 class="mono" style="font-size: 14px">${d.device}</h3>`}
+    ${d.lines.map((line) => html`<p class="small" style="overflow-wrap: anywhere">${line}.</p>`)}
+    ${d.holder && html`<p class="small">The session named as holder: <a class="mono" href=${hash("shells", { name: d.holder.session })}>${d.holder.session}</a>${d.holder.ended ? " (ended)" : ""}.</p>`}
+    ${d.device && html`<div class="row" style="gap: 8px" role="group" aria-label=${`Ask ${d.device}`}>
+      <button disabled=${act.busy || !!why} aria-describedby=${why ? reason : undefined} onClick=${refresh}>Ask the device now</button>
+      <button disabled=${!!why} aria-describedby=${why ? reason : undefined} onClick=${() => setScreen(true)}>Show its screen</button>
+      ${d.holder && d.holder.ended && html`<button class="danger" disabled=${!!why} aria-describedby=${why ? reason : undefined} onClick=${() => setBreaking(true)}>Break the lock…</button>`}</div>
+      ${why && html`<p id=${reason} class="small soft">${why}</p>`}
+      ${note && html`<p class="small" role="status">${note}</p>`}`}
+    <${Err} text=${act.error} />
+    ${screen && html`<${ScreenDialog} device=${d.device} onClose=${() => setScreen(false)} />`}
+    ${breaking && html`<${BreakDialog} device=${d.device} onDone=${reload} onClose=${() => setBreaking(false)} />`}</div>`;
+}
+
 function DeviceCard({ asks }) {
-  const { data, error } = useLoad(() => api("device"), [], 15000);
+  const { data, error, reload } = useLoad(() => api("device"), [], 15000);
   const holding = asks.decisions.holding;
   const goes = asks.interactions.grants.filter((g) => g.detail.kind === "go");
   return html`<section class="panel stack" style="gap: 10px; padding: 18px" aria-labelledby="h-device">
     <h2 id="h-device" class="eyebrow">Device</h2>
     ${error && html`<p class="small" role="alert">The hub can't read the device reports (${error}). <span class="mono">dev status</span> asks the device itself.</p>`}
-    ${data && data.devices.map((d) => html`<div class="stack" style="gap: 4px" key=${d.device || "none"}>
-      ${d.device && html`<h3 class="mono" style="font-size: 14px">${d.device}</h3>`}
-      ${d.lines.map((line) => html`<p class="small" style="overflow-wrap: anywhere">${line}.</p>`)}</div>`)}
+    ${data && data.devices.map((d) => html`<${DeviceRow} key=${d.device || "none"} d=${d} reload=${reload} />`)}
     ${holding && html`<p class="small" style="font-weight: ${holding.holding ? 600 : 400}">${holding.holding ? `You hold it: ${holding.words}` : holding.words}</p>`}
     <p class="small">${goes.length ? html`${count(goes.length, "go")} in force: ${goes.map((g, i) => html`${i ? "; " : ""}${g.detail.says}`)}. ` : "No go in force. "}
       <button class="link" onClick=${() => needsYou({ filter: "grants" })}>Active grants</button></p>

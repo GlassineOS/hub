@@ -100,7 +100,7 @@ overrides.d/<name>    a live bind or setting: owner, boot id, value, how to remo
 bases on the device. It's the
 whole state, so a lost report costs nothing, and a failed one never fails the command. hubd validates it, stamps the
 host's time, and keeps the last per device in its state folder, so a restart loses nothing. The hub never asks the device, as that's device use and could spoil a
-measurement. There's no Take button.
+measurement on its own. There's no Take button. What the person asks by pressing a button is below.
 
 **The view** is in words with an age. The read tool `device_status` returns the same sentences and no bare free or held
 field, and every answer ends "Only `mkdir` on the device decides":
@@ -115,8 +115,20 @@ field, and every answer ends "Only `mkdir` on the device decides":
 | Hub or host down | No view, nothing lost: `dev status`, or the files on the device |
 
 Anything on the socket can send a report. A forged one can't take or free the lock, but it can mislead you and agents,
-and `purpose` and `notice` are free text: capped, and marked as data for agents. The hub doesn't run tests, take the
-lock, queue for anyone or send messages, and recovery never touches it.
+and `purpose` and `notice` are free text: capped, and marked as data for agents. The hub runs no tests and takes no lock for
+itself, and recovery never touches it. Three things it does, none on a timer against the device:
+
+- **From the page, by the person's login only:** "Ask the device now" runs `dev status`; "Show its screen" runs `dev take --as you
+  ... -- dev shot`, so the lock is taken and given back like anyone's, and if somebody holds it nothing is taken and the answer says who;
+  "Break the lock" runs `dev break --why`, offered only when the holder is a session of the hub that has ended. All three need the device on
+  USB in its system mode, by `dev list --json`, which never contacts a device. The picture goes to the page and is kept nowhere.
+- **The first in the queue is woken.** When a report shows the lock free and entries wait, the first
+  (a `ready` one first) whose `who` is a running session of the hub is woken once, at its prompt, with the hub's words: it was free when last
+  reported, and only `dev take` decides. A holder past its expected end, with someone waiting, is told once.
+- **The view adds** whether the device is on USB, devices that are configured and never reported, and "Its session has ended" for a holder
+  that is a stopped session of the hub.
+
+Sessions get `GLASSINE_HUB_SESSION` (their own name) so `dev --as` needs no argument, and full sessions read `agents/devices.md`.
 
 ## The user's decisions
 
@@ -158,6 +170,9 @@ started by hand matches only `any`, which needs new code, as only `auth.check_ag
 are in words. Any session may end a go, as that only narrows. It can ask with
 `decision_request(kind, scope, why)`, a card you can narrow before approving. No token op makes one current. Tests: a
 token can't add or approve, a moved head fails, an ended go answers no.
+
+**Your answer reaches the session.** When you approve or refuse a go or merge card a session asked for, the hub tells it the
+outcome in its own words and wakes it if it is at its prompt, as it does for a tool call's card, so it needn't wait for its next turn.
 
 **Without the hub:** `dev take --go-said "your words"`. A message you typed to a session, in its live conversation, is a
 go for its next lock, until that release. Compaction or Resume ends it. A briefing, hook output or restored history

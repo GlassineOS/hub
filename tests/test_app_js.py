@@ -533,3 +533,13 @@ def test_editing_a_profile_keeps_its_place_and_its_defaults():
     assert [p["name"] for p in renamed["profiles"]] == ["C", "B"]
     assert renamed["personas"] == {"reviewer": "C", "steward": "B"} and renamed["levels"] == {"standard": "C", "deep": "B"}
     assert moved["personas"] == {"reviewer": "A", "steward": "B"} and moved["levels"] == {"deep": "B"}
+
+
+def test_the_device_card_offers_its_buttons_with_words_and_a_dialog_that_keeps_nothing():
+    source = APP.read_text()
+    card = source[source.index("const USB_WHY"):source.index("const GO_ACTIONS")]
+    for needle in ("Ask the device now", "Show its screen", "Take another", "Break the lock…", "aria-describedby", "alt=", "useModal(ref)",
+                   "holder.ended", "It isn't on USB", "<${Err}"):
+        assert needle in card, needle
+    assert "localStorage" not in card and "sessionStorage" not in card
+    assert card.count("Break the lock…") == 1 and "d.holder && d.holder.ended" in card, "only for a holder whose session has ended"

@@ -157,6 +157,12 @@ roadmap item, a docs sweep or a dependency review. You read its plan and press S
 file, or send them to the Steward. Sessions can suggest such work too; a suggestion waits in Needs you and
 runs nothing until you start it.
 
+Overview's Device card shows each device's last report in words with its age, and whether it is on USB. You can ask the
+device for its state, and take a picture of its screen (it holds the lock for that moment, and the picture is shown to you only and kept nowhere).
+Both go through the workspace's `dev`, and only to a device on USB in its system mode. A session waiting in a device's queue is woken when its lock is
+reported free, and a holder past its time is told; when a holder's session has ended, you can break the lock, with a reason. A
+go or a merge decision a session asked for wakes it with your answer. Full sessions get `GLASSINE_HUB_SESSION` for `dev --as`.
+
 When a full session shows a permission prompt or asks a question, it also appears as a card under
 Sessions, in Needs you, and the first answer wins: the card's or the terminal's. The hub waits 10 minutes,
 then leaves it to the terminal with nothing approved. A session started before this needs a resume to get

@@ -795,7 +795,12 @@ def test_no_action_lists_the_tools_a_reports_text_could_steer():
     assert LIBRARY.actions
     for action in LIBRARY.actions.values():
         for tool in ("device_status", "decision_check", "decision_request", "decision_end"):
+            if tool == "device_status" and action["id"] == "project-steward":  # read only: it says what was reported, marked as data
+                continue
             assert tool not in action["grant"].hub_tools and tool not in action["grant"].asks_first, f"{action['id']} lists {tool}"
+    steward = LIBRARY.actions["project-steward"]["grant"]
+    assert "device_status" in steward.hub_tools and "device_status" not in steward.asks_first
+    assert not {"decision_check", "decision_request", "decision_end"} & set(steward.hub_tools)
 
 
 # --- what a device report can't do to the view -------------------------------------------------
@@ -1489,3 +1494,23 @@ def test_ping_says_which_commit_hubd_started_from(tmp_path, fake_gh):
 def test_hubd_knows_its_own_checkouts_commit():
     from hubd.server import _commit
     assert _commit() is None or len(_commit()) == 40
+
+
+@needs_tmux
+def test_a_hub_shell_knows_its_session_name_for_dev(tmp_path, fake_gh, monkeypatch):
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    name = "t" + uuid.uuid4().hex[:8]
+
+    async def go():
+        shells = Shells(env={"GLASSINE_HUB_SESSION": "forged"}, default_cwd=str(tmp_path))
+        try:
+            await shells.new(name, command=f"echo who=$GLASSINE_HUB_SESSION > {tmp_path}/who")
+            for _ in range(50):
+                if (tmp_path / "who").exists():
+                    break
+                await asyncio.sleep(0.1)
+        finally:
+            await shells._tmux("kill-server")
+    asyncio.run(go())
+    assert (tmp_path / "who").read_text().strip() == f"who={name}"
