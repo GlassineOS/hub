@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 from . import diffbudget
 from . import mergequeue
+from . import openwork
 from . import workflowfile
 from .workstore import part_of
 from .hubd_client import ALL_REPOS, CALLER, INSTANCE, SESSION, GhError, Hubd, HubdError
@@ -33,6 +34,7 @@ _GIT_REF_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}")
 _PART_OF_REF_RE = re.compile(r"(?:GlassineOS/)?[A-Za-z0-9._-]+#[1-9][0-9]{0,9}")
 _RUN_FIELDS = "databaseId,displayTitle,workflowName,status,conclusion,event,headBranch,headSha,createdAt,updatedAt,url"
 OVERVIEW_TTL = 60.0
+MAX_OPEN = 200  # open pull requests, and issues, that open_work reads: as many as _limit gives
 BOARD_TTL = 120
 WORKFLOWS_TTL = 3600
 MAX_KEPT = 4 * 1024 * 1024  # a longer log or diff isn't worth keeping
@@ -1234,6 +1236,30 @@ class GitHub:
 
     async def agent_prs(self, repo=None, state="open", limit=50) -> list[dict]:
         return await self._agent_listing(repo, limit, lambda name: self.prs(name, state, limit))
+
+    async def open_work(self, repo=None) -> dict:
+        """Open pull requests by what each waits for, open issues and failing default branches, for an agent: the same
+        repositories its listings give it."""
+        if repo:
+            _full(repo)
+        view = await self.overview()
+        repos = {r["name"]: r for g in view["groups"] for r in g["repos"]}
+        public = await self._public_repos()
+        whole = ALL_REPOS.get()
+        mine = {n: r for n, r in repos.items() if (n == repo if repo else whole or n in public)}
+        serving = self._serving()
+        failing = self.store.failing_runs({n: r.get("branch") for n, r in mine.items()}) if serving else []
+        failing = [{"repo": r["repo"], "workflow": r["workflow"][:openwork.MAX_TITLE], "run": r["run"], "since": r["created"][:10]} for r in failing]
+        # The store holds a window of runs, so a red head can have none in it, as Overview allows for too.
+        named = {r["repo"] for r in failing}
+        failing += [{"repo": n, "head": r["head"], "why": "the newest commit's checks fail"}
+                    for n, r in mine.items() if r.get("ci") in ("failure", "error") and n not in named]
+        for row in failing:
+            if whole and row["repo"] not in public:
+                row["private"] = True
+        prs, issues = await self.agent_prs(repo, "open", MAX_OPEN), await self.agent_issues(repo, "open", limit=MAX_OPEN)
+        return {"synced_at": self.sync.status()["synced_at"] if serving else None, **openwork.arrange(prs, issues, failing),
+                **({"at_least": f"a listing stops at {MAX_OPEN}, so there may be more"} if MAX_OPEN in (len(prs), len(issues)) else {})}
 
     async def runs(self, repo=None, status=None, workflow=None, branch=None, limit=20) -> list[dict]:
         if repo:
