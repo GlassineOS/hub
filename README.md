@@ -249,8 +249,8 @@ profile set, everything runs on Claude Code. pi offers the models its own setup 
 first; name another binary with `HUBD_PI` in `agents.env`. Claude models run in Claude Code only. What differs is in
 `SECURITY.md`, Harnesses: a full pi session runs commands unasked.
 
-Personas can post as GitHub Apps of their own, not as you. Create one from its entry on the Agents page
-(More, GitHub Apps), or, without a running hub:
+Personas can post as GitHub Apps of their own, not as you. Create one from its entry on the Agents page,
+or, without a running hub:
 
 ```sh
 deploy/create-app.py reviewer      # any persona of agents/personas
