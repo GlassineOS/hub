@@ -79,7 +79,7 @@ def test_one_place_earlier_or_later_within_a_group():
 def test_a_goals_word():
     got = run("""const g = (x) => goalStatus({ closed: false, stage: "planned", steps: 2, done: 0, unmet: 0, waits: false, working: 0, moving: false, written: true, ...x })[0];
         return [g({ done: 2 }), g({ done: 2, unmet: 1 }), g({ done: 2, closed: true }), g({ waits: true }), g({ steps: 0 }), g({ working: 2 }), g({}), g({ done: 2, written: false })];""")
-    assert got == ["Looks finished", "Needs a look", "Finished", "Waits for you", "No plan yet", "2 working", "Nobody on it", "Needs a plan"]
+    assert got == ["Looks finished", "Needs a look", "Finished", "Waiting for you", "No plan yet", "2 working", "Nobody on it", "Needs a plan"]
 
 
 def test_an_issues_words_are_text_apart_from_code_and_bold():

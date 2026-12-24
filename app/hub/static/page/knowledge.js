@@ -2,8 +2,8 @@
 // Knowledge and Notes as one page (spec 014, boards OrgKnowledge and PhoneOrgKnowledge): one search over the docs, the notes
 // and the work items, the topics there are, one notes topic or docs page, and the Archivist beside them. Notes are only on this
 // computer and say so on every row; what you search for never goes into the address.
-import { html, useState, useEffect } from "../vendor/preact-htm.js";
-import { api, post, hash, count, ago, launch, useLoad, useAct, ResultView, answerAt, copyText, seenRepos } from "../app.js";
+import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
+import { api, post, hash, count, ago, launch, useLoad, useAct, ResultView, answerAt, copyText, needsYou, seenRepos } from "../app.js";
 import { Face, doing, sessionHref, whoOf } from "./frame.js";
 import { useTalk, itemHref } from "./work.js";
 
@@ -146,7 +146,7 @@ const OP_WORDS = { supersede: "Supersede a note", merge: "Merge notes into one",
 const opAfter = (o) => (o.op === "retract" ? `Marked retracted, shown wrong by ${o.by}. It moves to History.` : o.op === "answer" ? "Closed. It moves to History."
   : o.op === "add" ? `${o.words}${o.open ? " (as an open question, a guess)" : ""}` : o.words);
 
-function Proposal({ row, reload, onDone }) {
+export function Proposal({ row, reload, onDone = () => {} }) {
   const d = row.detail, ops = (d.payload && d.payload.ops) || [];
   const [refused, setRefused] = useState({});
   const [before, setBefore] = useState({});
@@ -164,13 +164,13 @@ function Proposal({ row, reload, onDone }) {
   const waiting = ops.map((o, i) => i).filter((i) => ops[i].state === "pending" || ops[i].state === "failed");
   const kept = waiting.filter((i) => !refused[i]), no = waiting.length - kept.length;
   const apply = () => act.run(async () => {
-    if (!kept.length) { const out = await answerAt(row.id, { verdict: "dismiss" }, "Knowledge"); onDone({ words: "Set aside. The notes haven't changed.", topics: [] }); return out; }
-    const r = await answerAt(row.id, { verdict: "apply", indexes: kept }, "Knowledge");
+    if (!kept.length) { const out = await answerAt(row.id, { verdict: "dismiss" }, "Needs you"); onDone({ words: "Set aside. The notes haven't changed.", topics: [] }); return out; }
+    const r = await answerAt(row.id, { verdict: "apply", indexes: kept }, "Needs you");
     const after = (r.item && r.item.detail.payload.ops) || [];
     // what you refused is set aside once all you kept is in; a failure leaves everything to look at
     const went = kept.filter((i) => after[i] && after[i].state === "applied");
     if (went.length) onDone({ words: `${count(went.length, "change")} applied${went.length < kept.length ? `, ${count(kept.length - went.length, "change")} not: see below` : ""}.`, topics: [...new Set(went.map((i) => ops[i].topic))] });
-    if (no && r.item.status === "pending" && kept.every((i) => after[i] && after[i].state === "applied")) await answerAt(row.id, { verdict: "dismiss" }, "Knowledge");
+    if (no && r.item.status === "pending" && kept.every((i) => after[i] && after[i].state === "applied")) await answerAt(row.id, { verdict: "dismiss" }, "Needs you");
     return r;
   });
   return html`<div class="ok-ops">
@@ -187,7 +187,7 @@ function Proposal({ row, reload, onDone }) {
         ${!open && html`<p class="ow-small"><b>${o.state === "applied" ? "Applied" : o.state === "running" ? "Running" : "May be in the notes already"}</b></p>`}
         ${o.said && html`<p class=${o.state === "failed" || o.state === "unknown" ? "fr-err" : "ow-small kn-wrap"} role=${o.state === "failed" || o.state === "unknown" ? "alert" : null}>${o.state === "failed" ? "The notes tool said: " : ""}${o.said}</p>`}
         ${o.state === "unknown" && html`<div class="ok-acts"><span class="ow-small">Open the topic and look: is it there?</span>
-          ${[[true, "It is in the notes"], [false, "It isn't"]].map(([found, w]) => html`<button type="button" class="ow-btn" disabled=${act.busy} onClick=${() => act.run(() => answerAt(row.id, { verdict: "resolve", index: i, found }, "Knowledge"))}>${w}</button>`)}</div>`}
+          ${[[true, "It is in the notes"], [false, "It isn't"]].map(([found, w]) => html`<button type="button" class="ow-btn" disabled=${act.busy} onClick=${() => act.run(() => answerAt(row.id, { verdict: "resolve", index: i, found }, "Needs you"))}>${w}</button>`)}</div>`}
         ${open && html`<div class="ok-verdict" role="group" aria-label=${`${OP_WORDS[o.op] || o.op} in ${o.topic}`}>
           <button type="button" class="ow-btn" aria-pressed=${refused[i] ? "false" : "true"} onClick=${() => setRefused({ ...refused, [i]: false })}>${refused[i] ? "Keep" : "✓ Keep"}</button>
           <button type="button" class="ow-btn" aria-pressed=${refused[i] ? "true" : "false"} onClick=${() => setRefused({ ...refused, [i]: true })}>${refused[i] ? "✕ Refused" : "Refuse"}</button></div>`}</article>`;
@@ -195,18 +195,6 @@ function Proposal({ row, reload, onDone }) {
     <div class="ok-apply"><button type="button" class="ow-btn" data-main=${kept.length ? "true" : "false"} disabled=${act.busy} onClick=${apply}>${act.busy ? "Working…" : kept.length ? `Apply ${count(kept.length, "change")}` : waiting.length ? "Set all aside" : "Set aside"}</button>
       <span class="ow-small">${no && kept.length ? `${count(no, "refused change")} set aside with it.` : "Nothing is deleted: what is replaced or retracted stays in the topic's History."}</span></div>
     <${Err} text=${act.error} /></div>`;
-}
-
-function NeedsYou({ rows, open, onToggle, reload, openTopic }) {
-  const [done, setDone] = useState(null);
-  const told = done && html`<p class="kn-told" role="status"><b>${done.words}</b> ${done.topics.map((t) => html`<button type="button" key=${t} class="ow-back" onClick=${() => openTopic(t)}>Open ${t}</button>`)}</p>`;
-  if (!rows.length) return told || null;
-  return html`${told}<section class="ow-group ok-needs" data-rank="0"><h2>Needs you</h2>
-    ${rows.map((r) => {
-      const n = ((r.detail.payload || {}).ops || []).length, on = open === r.id;
-      return html`<div key=${r.id}><button type="button" class="ok-bar" aria-expanded=${on ? "true" : "false"} onClick=${() => onToggle(on ? null : r.id)}><span><b>${r.session} proposes ${count(n, "change")} to the notes</b><small>Nothing changes until you apply it.</small></span><${Chev} /></button>
-        ${on && html`<${Proposal} row=${r} reload=${reload} onDone=${setDone} />`}</div>`;
-    })}</section>`;
 }
 
 // --- add a note -------------------------------------------------------------------------------------------------------
@@ -470,7 +458,7 @@ export function KnowledgePage({ home, inter, reload, query }) {
   const [q, setQ] = useState((query.q || "").slice(0, 500));
   const [typed, setTyped] = useState(q);
   const [limit, setLimit] = useState(NOTES_FIRST);
-  const [ui, setUi] = useState({ rows: {}, panel: null, more: false, fresh: false, needs: null, upkeep: false, research: false });
+  const [ui, setUi] = useState({ rows: {}, panel: null, more: false, fresh: false, upkeep: false, research: false });
   const [pins, setPinsState] = useState(keptPins);
   const [draft, setDraft] = useState(null);
   const [said, setSaid] = useState(null);
@@ -521,7 +509,9 @@ export function KnowledgePage({ home, inter, reload, query }) {
   const rowsUi = { rows: ui.rows, panel: ui.panel, toggle, openRow, openTopic, setPanel: (panel) => setUi((u) => ({ ...u, panel })) };
   const changed = (words) => { setWrote(words); setUi((u) => ({ ...u, panel: null })); topics.reload(); data.reload(); };
   const note = (text) => { setDraft(blankNote(topic, { words: text || "", topic: topic || "" })); setTimeout(() => { const el = document.querySelector(".ok-add textarea"); if (el) { el.scrollIntoView({ block: "center" }); el.focus(); } }); };
-  const refresh = () => { reload(); topics.reload(); data.reload(); };
+  // changes to the notes are applied in Needs you: what is shown here is read again then
+  const nProposals = useRef(proposals.length);
+  useEffect(() => { if (nProposals.current !== proposals.length) { nProposals.current = proposals.length; topics.reload(); data.reload(); } }, [proposals.length]);
 
   const scope = `${look.filter((d) => d !== "notes").map((d) => INDEX_WORDS[d] === "Issues" ? "issues and pull requests" : "the docs").join(" and ") || "the docs and the work items"}${repos.length ? ` in ${repos.join(", ")}` : ""}${openOnly && look.includes("work") ? ", open items only" : ""}`;
   const submit = (e) => { e.preventDefault(); if (!typed.trim()) return; setLimit(NOTES_FIRST); setQ(typed.trim()); setUi((u) => ({ ...u, rows: {} })); if (topic || pageUrl) go({ topic: "", page: "" }); };
@@ -546,7 +536,6 @@ export function KnowledgePage({ home, inter, reload, query }) {
     idea("Compact this topic", "Proposes changes you apply", () => launch({ action: "notes-compact", notes: `Topic: ${topic}`, ...FROM }));
     idea("Sweep this topic", "Drafts issues for what belongs in the docs", () => launch({ action: "notes-sweep", notes: `Topic: ${topic}`, ...FROM }));
   } else if (!notesGone) {
-    if (proposals.length) idea("Look at the proposed changes", "Nothing changes until you apply them", () => setUi((u) => ({ ...u, needs: proposals[0].id })));
     if (listed.length) { idea("Compact all notes", "Proposes changes you apply", () => launch({ action: "notes-compact", notes: "All notes", ...FROM }));
       idea("Sweep all notes", "Drafts issues for what belongs in the docs", () => launch({ action: "notes-sweep", notes: "All notes", ...FROM })); }
   }
@@ -605,7 +594,7 @@ export function KnowledgePage({ home, inter, reload, query }) {
     <${Archivist} node=${node} topic=${topic} at=${at} says=${says} ideas=${ideas.slice(0, 3)} />
     ${notesGone && html`<div class="ok-broken" role="alert"><b>The notes aren't here.</b><p class="ow-mono kn-wrap">${notesGone}</p><p>The docs and the work items are still searched.</p><button type="button" class="ow-btn" onClick=${() => topics.reload()}>Try again</button></div>`}
     ${topics.error && html`<div class="ok-broken" role="alert"><b>The notes can't be read.</b><p class="ow-mono kn-wrap">${topics.error}</p><button type="button" class="ow-btn" onClick=${() => topics.reload()}>Try again</button></div>`}
-    ${view === "home" && html`<${NeedsYou} rows=${proposals} open=${ui.needs} onToggle=${(id) => setUi((u) => ({ ...u, needs: id }))} reload=${refresh} openTopic=${openTopic} />`}
+    ${proposals.length > 0 && html`<p class="ow-held"><span>${count(proposals.length, "proposed change")} to the notes ${proposals.length === 1 ? "waits" : "wait"} for your answer.</span><button type="button" class="ow-back" onClick=${() => needsYou({ id: proposals[0].id })}>Look at ${proposals.length === 1 ? "it" : "them"}</button></p>`}
     ${view !== "results" && topics.data && topics.data.here && html`<${AddNote} key=${topic} topics=${listed} here=${topic} draft=${draft} setDraft=${setDraft} said=${said} onSaved=${(words) => { setSaid(words); if (words) { topics.reload(); data.reload(); } }} />`}
     <div class="ok-rest">
       ${view === "results" && html`<div class="ok-rhead"><p role="status"><b>${busy && !results.length && !rows.length ? "Searching…" : `Results for “${q}”`}</b> <span class="ow-soft">${busy ? "The first search by meaning may take a while." : mode === "exact" ? "Each with every word." : "Docs and issues by meaning, notes by their words."}</span></p>

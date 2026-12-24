@@ -2,7 +2,7 @@
 /* OrgEditor: the workflow editor. Load after orgwork.css and orgflow.css.
    Colours are the ones of orgwork.css. Here: go is where you are (selection) and onward, pass ends well,
    fail is stuck or sensitive, back goes back, the author's hue is the author and what it touched,
-   yellow only counts what waits for your keep or undo. */
+   nothing here is yellow: that is the bell on the bar. */
 
 .oe { --dock: 0px; }
 .oe code { font-family: var(--font-mono); font-size: 13px; overflow-wrap: anywhere; }
@@ -236,7 +236,7 @@ textarea.oe-input { resize: vertical; line-height: 1.45; }
 .oe-latest { display: none; }
 .ow .oe-dockbtn, .ow .oe-docksave { display: none; }
 .oe-authorbody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.oe-count { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 14px; background: var(--ask-bg); border-bottom: 2px solid var(--ask-line); font-size: 14px; }
+.oe-count { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 14px; background: var(--go-bg); border-bottom: 1px solid var(--line); font-size: 14px; }
 .oe-count b { flex: 1 1 100%; }
 .oe-log { flex: 1 1 0; min-height: 90px; overflow-y: auto; padding: 14px 14px 12px; gap: 10px; }
 .oe-log > * { flex: none; }

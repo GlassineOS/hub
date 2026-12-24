@@ -13,7 +13,7 @@ STATIC = Path(__file__).resolve().parents[1] / "app" / "hub" / "static"
 ASK = (STATIC / "page" / "ask.js").read_text()
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node isn't installed")
-PURE = ("decisionWords", "approval", "valueOf", "answerOf", "answeredQ", "pickOption", "answerBody", "previewOf", "simpleAsk")
+PURE = ("decisionWords", "approval", "valueOf", "answerOf", "answeredQ", "pickOption", "answerBody", "previewOf")
 
 
 def run(body: str):
@@ -44,24 +44,13 @@ def test_a_preview_is_shown_whole_and_only_a_change_is_coloured():
     assert got[2]["body"] == "- one bullet\n- another" and got[4]["body"] == "x = 1" and got[5]["body"] == "a\n```\nb\n```"
 
 
-@needs_node
-def test_only_a_bare_choice_is_answered_from_a_list():
-    got = run("""
-        const q = (over) => ({ question: "?", options: [{ label: "a" }, { label: "b" }], ...over });
-        return [simpleAsk("question", [q()]), simpleAsk("permission", []), simpleAsk("question", [q(), q()]), simpleAsk("question", [q({ multiSelect: true })]),
-          simpleAsk("question", [q({ options: [{ label: "a", description: "d" }] })]), simpleAsk("question", [q({ options: [{ label: "a", preview: "p" }] })])];""")
-    assert got == [True, False, False, False, False, False]
-
-
 def test_the_card_keeps_every_way_to_answer():
     for words in ("Allow once", "Always allow ${ask.always}", "disabled=${act.busy || ask.too_long}", "ask.always && !ask.too_long", "Deny and send",
                   "You can send it without a reason.", "Steward's pick", "Something else", "This closes the question without an answer.", "<${AskContent} ask=${ask} />"):
         assert words in ASK, words
     assert "answerAt(`a:${ask.id}`, body, where)" in ASK, "answers go through interaction.answer, saying where"
     assert "dangerouslySetInnerHTML" not in ASK and "innerHTML" not in ASK, "a session's words and previews are text"
-    # one set of drafts for the card and for the one in the terminal view
-    app = (STATIC / "app.js").read_text()
-    assert "useDraft(ask.id)" in app and "useDraft(ask.id)" in ASK
+    assert "useDraft(ask.id)" in ASK, "what you began survives closing the window"
 
 
 def test_an_approval_says_only_what_you_changed():

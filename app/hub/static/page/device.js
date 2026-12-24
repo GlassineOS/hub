@@ -2,7 +2,7 @@
 // Devices (spec 014 FR-011): what each last said, what you allow with it, and for how long. The hub runs no test itself: a session
 // takes the device's lock, and hubd lets it do only what you allowed.
 import { html, useState } from "../vendor/preact-htm.js";
-import { count, post, useAct, useLoad, api, ScreenDialog, BreakDialog, askWhy } from "../app.js";
+import { count, post, useAct, useLoad, api, ScreenDialog, BreakDialog, askWhy, needsYou } from "../app.js";
 import { sessionHref } from "./frame.js";
 
 // hubd's names for what needs your word, and what each means for the device on your desk.
@@ -77,7 +77,7 @@ export function DevicePage({ asks, inter, reload }) {
   const named = ((data && data.devices) || []).filter((d) => d.device), wants = inter.items.filter((r) => r.status === "pending" && r.kind === "decision" && r.detail.kind === "go");
   return html`<div class="ow"><main class="ow-dmain dv"><div><h1>Devices</h1><p class="ow-soft">Sessions share a device by its lock: one at a time, and only with what you allow here.</p></div>
     ${error && html`<p class="fr-err" role="alert">The device reports can't be read: ${error}</p>`}
-    ${wants.length > 0 && html`<div class="ow-ask"><div><b>${count(wants.length, "session")} ${wants.length === 1 ? "asks" : "ask"} for a device</b><p>${wants.map((r) => r.detail.why || r.detail.says).filter(Boolean).join(" ")}</p></div><div><button class="ow-btn" data-main="true" onClick=${() => window.dispatchEvent(new CustomEvent("hub-needs-you", { detail: { filter: "decisions" } }))}>Answer</button></div></div>`}
+    ${wants.length > 0 && html`<p class="ow-held"><span>${count(wants.length, "session")} ${wants.length === 1 ? "waits" : "wait"} for a device.</span><button class="ow-back" onClick=${() => needsYou({ id: wants[0].id })}>Answer</button></p>`}
     ${named.map((d) => html`<${Device} key=${d.device} d=${d} reload=${again} />`)}
     ${data && !named.length && html`<section><h2>No device yet</h2><p>None has reported to this hub. A device shows up here once a session has taken its lock, or once it's in the workspace's device settings and has been asked.</p></section>`}
     ${data && html`<${Lend} devices=${named.map((d) => d.device)} sessions=${asks.sessions} reload=${reload} />`}

@@ -1109,21 +1109,19 @@ def test_needs_you_is_one_modal_with_decisions_go_and_grants_in_it():
     script = _app_js()
     for gone in ("function DecisionsPage(", "function Inbox(", "function ActiveDecisions(", "decisions: DecisionsPage", "ASK_FILTERS", 'tab: "needs"', 'tab: "active"'):
         assert gone not in script, gone
-    modal = _component(script, "NeedsYouModal")
-    assert "<${GoPanel} asks=${asks} />" in modal and "<${Feed} " in modal and "useModal(ref);" in modal
-    assert '["grants", "Active grants"]' in script and '["decisions", "Decisions"]' in script and '["settled", "Settled"]' in script
-    assert "handled in this view" in modal and "<select value=${session}" in modal
-    feed = _component(script, "Feed")
-    assert feed.index("Blocking") < feed.index("Decisions asked for") < feed.index("Results ready")
-    assert '["all", "All"], ["steward", "The Steward"], ["others", "Other sessions"]' in script
+    needs = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page" / "needs.js").read_text()
+    modal, past = _component(needs, "NeedsYouModal"), _component(needs, "Past")
+    assert "useModal(ref);" in modal and "<${Past} " in modal and "What waits for you" in modal
+    assert 'href="#/device"' in past and "data.grants" in past and "handled in this view" in past and "Answered" in past
     # The old addresses open it: the Decisions page with every decision, Active with the grants.
-    assert 'route.path === "decisions" ? "decisions"' in script and 'route.query.tab === "active" ? "grants"' in script
+    assert 'route.path === "decisions" ? "past"' in script and 'route.query.tab === "active" ? "past"' in script
     assert 'api("interactions")' in script and 'api("asks")' not in script and 'api("decisions")' not in script, "one poll"
     assert 'api("new-work")' in script, "LaunchModal and SetAside read the Launch records"
-    assert 'post("device/holding"' in script and 'post("decisions", { kind: "go"' in script, "the same login-checked routes"
-    for card in ("Ask", "DecisionRow", "SuggestedSession", "WorkWaiting"):
+    device = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page" / "device.js").read_text()
+    assert 'post("device/holding"' in device and 'post("decisions", { kind: "go"' in device, "the same login-checked routes"
+    for card in ("DecisionRow", "SuggestedSession", "WorkWaiting"):
         assert "answerAt(" in _component(script, card), f"{card} answers through interaction.answer, saying where"
-    assert "GoPanel" not in _component(script, "DeviceCard") and 'needsYou({ filter: "grants" })' in _component(script, "DeviceCard")
+    assert "GoPanel" not in script and 'needsYou({ past: true })' in _component(script, "DeviceCard")
 
 
 def test_the_header_has_its_views_needs_you_new_work_and_the_meter():
@@ -1147,7 +1145,9 @@ def test_the_header_has_its_views_needs_you_new_work_and_the_meter():
     assert '["queue", "Queue"]' in script and 'query.tab === "queue" ? html`<${WorkQueue} />`' in script
     # What waits is a count in the bar, yellow only while something does (014 FR-005).
     bar = _component(frame, "TopBar")
-    assert 'data-any=${n > 0 ? "true" : "false"}' in bar and "inter.counts.pending" in bar and "needsYou()" in bar and "launch({" in bar
+    bell = _component(frame, "Bell")
+    assert "inter.counts.pending" in bar and "<${Bell} n=${n} />" in bar and "launch({" in bar
+    assert 'data-any=${n > 0 ? "true" : "false"}' in bell and "needsYou()" in bell
     hub = _component(script, "Hub")
     assert "hubd can't be reached" in frame and 'api("host"), [], 15000' in hub and "unreachable=${unreachable}" in hub
     menu = _component(frame, "Menu")
@@ -1552,12 +1552,11 @@ def test_the_repo_picker_shows_a_count_past_three():
     assert picks.count("try {") == 2
 
 
-def test_yellow_marks_only_a_session_that_waits():
-    """A static check (002 FR-017, 001 FR-011): a chip is yellow only under [data-waits], set only when it waits."""
+def test_a_session_that_waits_is_marked_without_yellow():
+    """A static check (002 FR-017, 014 FR-005): a chip that waits is said in words and heavier, never yellow."""
     css, script = _style_css(), _app_js()
     chip_rules = [line for line in css.splitlines() if line.startswith(".sesschip")]
-    assert [line for line in chip_rules if "var(--highlight)" in line] == [
-        ".sesschip[data-waits], .sesschip[data-waits]:hover:not(:disabled) { background: var(--highlight); font-weight: 600; }"]
+    assert not [line for line in chip_rules if "var(--highlight)" in line] and ".sesschip[data-waits] { font-weight: 600; }" in chip_rules
     chip = _component(script, "SessionChip")
     assert '"data-waits": waits ? "" : undefined' in chip and "aria-label" in chip
     assert "${pending} waiting" in chip and "state.toUpperCase()" in chip
@@ -1727,7 +1726,7 @@ def test_one_session_view_everywhere():
     for row in ("Persona", "Action", "Model", "Permission mode", "Ceiling", "Covered items", "Worktree", "Branch", "Start command"):
         assert f"<dt>{row}</dt>" in spec, row
     assert "started before origins were kept" in _component(script, "originWords")
-    assert 'post("agents/view"' in view and 'aria-label="Also on these items"' in view and "Ask} key=${x.id}" in view
+    assert 'post("agents/view"' in view and 'aria-label="Also on these items"' in view and "needsYou({ session: name })" in view
     assert "Waiting for you" in _component(script, "sessionWords")
 
 
@@ -2830,24 +2829,10 @@ def _rules(css):
 
 
 def test_yellow_marks_only_what_waits_for_the_maintainer():
-    """001 FR-011: yellow (--highlight) is used only by rules for what waits for the maintainer; selections, tags, bars,
-    notices and search marks use outlines or paper. 003 FR-012: of the cards, only blocking asks have a yellow head."""
+    """001 FR-011, 014 FR-005: the bell on the bar is the one yellow thing (page/frame.css); nothing in the older pages is."""
     css, script = _style_css(), _app_js()
     yellow = sorted(sel for sel, body in _rules(css) if re.search(r"var\(--highlight\)", body))
-    assert yellow == sorted([
-        ".badge.mark",  # "Waiting for you" only, below
-        "button.stat.blocking",
-        ".waitbar",
-        ".ask-tally.on",
-        ".ask-head",  # a permission or question card; other cards override it (calm, steward, done)
-        ".sesschip[data-waits], .sesschip[data-waits]:hover:not(:disabled)",
-        ".icard.dense[data-waits] .icard-line .ask-kind",
-        ".needs-open[data-waits], .needs-open[data-waits]:hover:not(:disabled)",
-        ".il-btn.wfwaits",  # "Show the workflow" while its machine waits for your confirm, below
-        '.wf-dg .wf-dg-ed[data-at="pending"] .wf-dg-lab rect',  # the diagram's exit whose move waits for your confirm
-        ".sn-asks",  # Sessions › Running: "N cards for you" on a tree row or tile
-        '.sn-live[data-live="waits"]::before',  # the mark of a session that waits for you, beside its words
-    ]), yellow
+    assert yellow == [], yellow
     assert 'chip && chip.kind === "waits" && !machineOpen ? " wfwaits" : ""' in script
     for calm in (".ask.steward .ask-head", ".ask.done .ask-head", ".ask.calm .ask-head"):
         assert re.search(re.escape(calm) + r" \{ background: var\(--(sheet|paper)\)", css), calm

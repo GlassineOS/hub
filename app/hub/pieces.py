@@ -12,7 +12,7 @@ import time
 
 from . import mergequeue, openwork
 
-NEEDS, WORKED, NOBODY = "needs", "worked", "nobody"
+READY, WORKED, NOBODY = "ready", "worked", "nobody"
 BOTS = ("dependabot", "renovate")
 MAX_LOOSE = 400
 
@@ -91,7 +91,7 @@ def arrange(prs: list[dict], issues: list[dict], nodes: dict[str, dict], part_of
             loose.append(rows[0])
             continue
         pieces.append(_piece(g, shown))
-    order = {NEEDS: 0, WORKED: 1, NOBODY: 2}
+    order = {READY: 0, WORKED: 1, NOBODY: 2}
     pieces.sort(key=lambda p: p["updated"] or "", reverse=True)
     pieces.sort(key=lambda p: (order[p["group"]], not p["asks"]))
     loose.sort(key=lambda i: i["updated"] or "", reverse=True)
@@ -104,7 +104,7 @@ def _piece(g: dict, nodes: dict[str, dict]) -> dict:
     asks = [n["name"] for n in mine if n.get("live") == "waits" or n.get("cards")]
     busy = any(n.get("live") in ("working", "waits") for n in mine)
     ready = [i["ref"] for i in rows if i.get("ready")]
-    group = NEEDS if asks or (ready and not busy) else WORKED if any(n.get("live") in ("working", "idle") for n in mine) else NOBODY
+    group = READY if ready and not busy else WORKED if asks or any(n.get("live") in ("working", "idle") for n in mine) else NOBODY
     # a session's own title names a piece only when no item does: an item's title is what GitHub shows too
     head = next((i for i in rows if i["kind"] == "issue"), rows[0] if rows else None)
     lead = next((n for n in mine if n.get("parent") not in names), mine[0] if mine else None)

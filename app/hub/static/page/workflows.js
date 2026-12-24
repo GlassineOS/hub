@@ -302,7 +302,7 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
         <button class="oe-btn" type="button" onClick=${() => { setProposing(true); }}>Propose it…</button>
         ${why && html`<p class="oe-why" id="oe-why" data-blocked=${blocked ? "true" : "false"}>${why}</p>`}</div>`}
       ${v.proposal && html`<div class="oe-dirty" role="status">Showing the change proposed on card ${v.proposal.id} (${v.proposal.state}). ${v.proposal.note}</div>`}
-      ${cards.map((c) => html`<div class="oe-dirty" key=${c.id} role="status"><span>A change to this workflow waits for you.</span><a href=${flowHref(name, { proposal: c.id, ...(c.detail.scope.scope === "org" ? {} : { scope: c.detail.scope.scope }) })}>Open it here</a></div>`)}
+      ${cards.map((c) => html`<div class="ow-held" key=${c.id}><span>A change to this workflow waits for your answer.</span><a href=${flowHref(name, { proposal: c.id, ...(c.detail.scope.scope === "org" ? {} : { scope: c.detail.scope.scope }) })}>Open it here</a></div>`)}
       ${said && html`<div class="oe-dirty" role="status">${said}</div>`}
       ${error && html`<p class="fr-err" role="alert">${error}</p>`}
     </div>

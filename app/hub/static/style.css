@@ -50,7 +50,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .top nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .top nav a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 12px; color: var(--ink); text-decoration: none; }
 .top nav a:hover { background: var(--sheet); }
-/* The current view is outlined, not yellow: yellow is only for what waits for you. */
+/* The current view is outlined, not yellow: yellow is only the bell, when something waits for you. */
 .top nav a[aria-current] { box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 600; }
 .top .end { flex: 1 1 280px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; }
 .budget { display: flex; align-items: center; gap: 8px; font: 400 12.5px var(--font-mono); color: var(--ink-soft); }
@@ -97,7 +97,7 @@ label.field > span, div.field > span { font: 500 11.5px var(--font-mono); letter
 .notice.quiet > :first-child { font-weight: 400; }
 .error { border: 1.5px solid var(--accent-2); border-radius: 12px; color: var(--accent-2); padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .badge { display: inline-block; font: 500 11px/1.5 var(--font-mono); letter-spacing: .08em; padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--paper); color: var(--ink); white-space: nowrap; text-transform: uppercase; }
-.badge.mark { background: var(--highlight); }
+.badge.mark { font-weight: 600; }
 .badge.bad { background: var(--highlight-2); }
 .badge.dim { background: var(--highlight-3); }
 .chip { font: 400 12px var(--font-mono); padding: 1px 7px; border: 1px solid var(--rule); border-radius: 6px; white-space: nowrap; }
@@ -130,7 +130,6 @@ label.field > span, div.field > span { font: 500 11.5px var(--font-mono); letter
 .repo .title.plain:hover { text-decoration: underline; }
 .layer-toggle { padding: 0; min-height: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 button.stat { align-items: flex-start; justify-content: flex-start; text-align: left; font: inherit; background: var(--paper); cursor: pointer; }
-button.stat.blocking { background: var(--highlight); }
 .repo .title { display: flex; align-items: center; gap: 8px; width: 100%; font: 600 15px var(--font-mono); overflow-wrap: anywhere; }
 .strip { display: flex; gap: 3px; min-height: 12px; }
 .strip i { display: block; width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid var(--ink); background: var(--paper); }
@@ -202,7 +201,8 @@ button.stat.blocking { background: var(--highlight); }
 .embedded { display: flex; flex-direction: column; border: 1.5px solid var(--ink); border-radius: 16px; overflow: hidden; box-shadow: 0 3px 0 var(--shade); }
 .term { background: var(--paper); padding: 8px 12px; height: 520px; }
 .embedded .term { height: 380px; }
-.waitbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-bottom: 1.5px solid var(--ink); background: var(--highlight); }
+.waitbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-bottom: 1.5px solid var(--ink); }
+.waitnote { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; padding: 4px 16px; font-size: 14px; color: var(--ink-soft); }
 .waitbar span { flex: 1 1 260px; font-weight: 500; }
 
 /* docs */
@@ -287,14 +287,12 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }
 
 /* --- what sessions ask ------------------------------------------------------------------------- */
 .ask-tally { margin-left: 8px; padding: 1px 7px; border: 1.5px solid var(--ink); border-radius: 999px; font: 400 13px var(--font-mono); }
-.ask-tally.on { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 7px;
-  box-sizing: border-box; background: var(--highlight); color: var(--ink); font-weight: 600; }
 dialog.needs h2 .ask-tally { margin-left: 6px; vertical-align: middle; }
 .needs-why { margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--rule); }
 .waitbar.stalled ul { flex: 1 1 100%; margin: 0; padding-left: 20px; }
 .ask { display: flex; flex-direction: column; border: 1.5px solid var(--ink); border-radius: 16px; overflow: hidden; box-shadow: 0 3px 0 var(--shade); background: var(--paper); }
 .ask.done { border-style: dashed; box-shadow: none; }
-.ask-head { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--highlight); border-bottom: 1.5px solid var(--ink); }
+.ask-head { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1.5px solid var(--ink); }
 .ask.steward .ask-head { background: var(--sheet); }
 .ask.done .ask-head { background: var(--paper); border-bottom: 1px dotted var(--ink); }
 .ask.compact .ask-head { padding: 10px 14px; }
@@ -456,7 +454,7 @@ a.itempill:hover .ref { text-decoration: underline; }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend .pbadge { width: 20px; height: 20px; font-size: 9.5px; }
 
-/* SessionChip: state in words; yellow only for a session that waits for you (002 FR-017, 001 FR-011). */
+/* SessionChip: state in words; nothing here is yellow: that is the bell (002 FR-017, 001 FR-011). */
 .sesschip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 10px 0 2px; border: 1.5px solid var(--ink);
   border-radius: 999px; background: var(--paper); color: var(--ink); font: 400 12px var(--font-mono); text-decoration: none; box-shadow: none; }
 .sesschip:hover, .sesschip:hover:not(:disabled) { color: var(--ink); background: var(--sheet); }
@@ -464,7 +462,7 @@ a.itempill:hover .ref { text-decoration: underline; }
 .sesschip .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
 .sesschip .word { font: 500 11px var(--font-mono); letter-spacing: .08em; }
 .sesschip.done { border-style: dashed; color: var(--ink-soft); }
-.sesschip[data-waits], .sesschip[data-waits]:hover:not(:disabled) { background: var(--highlight); font-weight: 600; }
+.sesschip[data-waits] { font-weight: 600; }
 
 /* RepoPicker and ItemPicker: a field that opens a filtered list. */
 .picker { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -481,7 +479,7 @@ a.itempill:hover .ref { text-decoration: underline; }
 .picker [role="option"][aria-selected="true"] { font-weight: 600; }
 .picker .foot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
 
-/* Needs you: a modal over any view, a full sheet at phone width (003 FR-018, 001 FR-010). Only blocking cards are yellow (003 FR-012). */
+/* Needs you: a modal over any view, a full sheet at phone width (003 FR-018, 001 FR-010). Nothing in it is yellow: the bell is (003 FR-012). */
 dialog.needs { width: min(860px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px); padding: 0; display: flex; flex-direction: column; box-shadow: 0 3px 0 var(--shade), 0 16px 40px rgb(0 0 0 / .25); }
 dialog.needs:not([open]) { display: none; }
 dialog.needs h2 { margin: 0; flex: 1; font-size: 20px; font-weight: 600; }
@@ -494,9 +492,7 @@ dialog.needs .row { margin-top: 0; }
 .icard.dense[data-waits] { border-width: 2.5px; }
 .icard-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; background: transparent; box-shadow: none; text-align: left; font-weight: 400; }
 .icard-line .t { flex: 1 1 240px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.icard.dense[data-waits] .icard-line .ask-kind { background: var(--highlight); }
 .needs-open { min-height: 40px; padding: 0 14px; border-radius: 999px; box-shadow: none; font-size: 14px; }
-.needs-open[data-waits], .needs-open[data-waits]:hover:not(:disabled) { background: var(--highlight); font-weight: 600; }
 
 /* header (001 FR-002, 001 FR-005, 001 FR-006, 001 FR-020) */
 .top .needs-open[data-state="none"] { border-color: var(--rule); color: var(--ink-soft); font-weight: 400; }
@@ -569,7 +565,7 @@ table.diff tr.notes td { padding: 6px 8px; white-space: normal; background: var(
 .sesschip:has(.il-chip) { flex-wrap: wrap; row-gap: 2px; padding-top: 3px; padding-bottom: 3px; border-radius: 18px; }
 .svwf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-bottom: 1px dotted var(--ink); }
 .svwf .il-btn { min-height: 40px; }
-.il-btn.wfwaits { background: var(--highlight); font-weight: 600; }
+.il-btn.wfwaits { font-weight: 600; }
 .svmachine { padding: 14px 16px; border-bottom: 1.5px solid var(--ink); }
 .mpanel { gap: 18px; }
 .mpcols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 24px; align-items: start; }
@@ -609,7 +605,7 @@ table.diff tr.notes td { padding: 6px 8px; white-space: normal; background: var(
 .wf-dg .wf-dg-ed[data-by="hand"] path { stroke-dasharray: 2 4; }
 .wf-dg .wf-dg-lab rect { fill: var(--paper); stroke: var(--rule); stroke-width: 1; rx: 4px; }
 .wf-dg .wf-dg-ed[data-at="taken"] .wf-dg-lab rect { stroke: var(--ink); stroke-width: 1.5; }
-.wf-dg .wf-dg-ed[data-at="pending"] .wf-dg-lab rect { stroke: var(--ink); stroke-width: 2.5; fill: var(--highlight); }
+.wf-dg .wf-dg-ed[data-at="pending"] .wf-dg-lab rect { stroke: var(--ink); stroke-width: 2.5; }
 .wf-dg .wf-dg-ed[data-sel="true"] .wf-dg-lab rect { stroke: var(--focus); stroke-width: 3; }
 .wf-dg .wf-dg-arrow { fill: var(--ink); stroke: none; }
 .wf-dg .wf-dg-dot { fill: var(--ink); }
@@ -755,7 +751,7 @@ dialog.menu { padding: 0; }
 }
 
 /* 012 FR-102 to FR-104: an item's starts. The lead start is the one filled button; quick tasks and asks are tiles. A held
-   item's box is drawn heavier; only the state chip of a move that waits for you is yellow. */
+   item's box is drawn heavier; a move that waits for you has a heavy outline. */
 .starts .eyebrow { margin: 0; }
 .starts.held { border-width: 2px; }
 button.dashed { border-style: dashed; }
@@ -819,11 +815,11 @@ button.lead .small { color: inherit; opacity: .9; }
 .sn-live { display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1.5 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .sn-live::before { content: ""; width: 8px; height: 8px; border: 1.5px solid var(--ink); border-radius: 50%; }
 .sn-live[data-live="working"]::before { background: var(--ink); }
-.sn-live[data-live="waits"]::before { border-radius: 1px; transform: rotate(45deg); background: var(--highlight); }
+.sn-live[data-live="waits"]::before { border-radius: 1px; transform: rotate(45deg); background: var(--paper); border: 2px solid var(--ink); }
 .sn-live[data-live="stopped"]::before { border-radius: 1px; }
 .sn-live[data-live="ended"]::before { border-style: dotted; }
 .sn-live[data-live="ended"], .sn-live[data-live="stopped"] { color: var(--ink-soft); }
-.sn-asks { font: 600 11.5px/1.5 var(--font-mono); padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--highlight); color: var(--ink); white-space: nowrap; }
+.sn-asks { font: 600 11.5px/1.5 var(--font-mono); padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 6px; background: transparent; color: var(--ink); white-space: nowrap; }
 button.sn-asks { min-height: 24px; box-shadow: none; cursor: pointer; }
 .sn-tile { font: 500 11.5px var(--font-mono); white-space: nowrap; }
 .sn-tile[data-focus="true"] { font-weight: 700; text-decoration: underline; }

@@ -24,20 +24,20 @@ read, written and asked hold unchanged.
 
 ### User Story 1 - See all work and who is on it (Priority: P1)
 
-The maintainer opens the hub and sees every repository, what needs them, what is being worked on
+The maintainer opens the hub and sees every repository, how much waits for them, what is being worked on
 and what nobody is on.
 
 **Why this priority**: It is the question the hub is opened for.
 
 **Independent Test**: With open items in several repositories and a few running sessions, open the
-hub and say, without another click, what needs you and who works on what.
+hub and say, without another click, how many things wait for you and who works on what.
 
 **Acceptance Scenarios**:
 
 1. **Given** a pull request that says it fixes an issue in another repository, **When** the
    maintainer opens Work, **Then** both stand in one piece of work with the sessions on either.
-2. **Given** a session that asks something, **When** Work is open, **Then** its piece of work is
-   under "Needs you", and a simple request can be answered there.
+2. **Given** a session that asks something, **When** Work is open, **Then** the bell counts it,
+   the window with it opens by itself, and the page behind it stays as it was.
 3. **Given** a piece of work nobody is on, **When** the maintainer opens it, **Then** starting a
    session on it is one press away.
 
@@ -53,7 +53,7 @@ question, switch to its terminal and back.
 1. **Given** a session that ran twenty commands, **When** its conversation is open, **Then** they
    are one line that opens, between what was said.
 2. **Given** a session that started three others, **When** the maintainer looks at the sessions,
-   **Then** the three stand under it, and folding them still shows who works and who asks.
+   **Then** the three stand under it, and folding them still shows who works and who waits.
 
 ### User Story 3 - Decide with the reasons in view (Priority: P1)
 
@@ -106,17 +106,19 @@ say, and tell the two apart.
 
 **The frame**
 
-- **FR-001**: Every page MUST have the same bar with Work, Roadmap, Knowledge and Workflows, how many
-  things wait for the maintainer, and a way to every other page. Old addresses MUST keep working.
+- **FR-001**: Every page MUST have the same bar with Work, Roadmap, Knowledge and Workflows, a bell with
+  how many things wait for the maintainer, and a way to every other page. Old addresses MUST keep working.
 - **FR-002**: The sessions MUST stand beside every page as threads: each under the one that started it,
-  what asks for the maintainer first. A thread MUST fold, and a folded one MUST still say who works and
-  who asks. The one being looked at MUST NOT be folded away by itself.
+  what waits first. A thread MUST fold, and a folded one MUST still say who works and who waits. The one
+  being looked at MUST NOT be folded away by itself.
 - **FR-003**: The Steward and the workflow author MUST have fixed places above the threads. The Steward
   MUST keep knowing which page the maintainer is on, or was on before opening it.
 - **FR-004**: At phone width the page, the sessions and the Steward MUST be one press apart, and nothing
   may need sideways scrolling.
-- **FR-005**: Yellow MUST mean only that something waits for the maintainer. No meaning may rest on colour
-  alone.
+- **FR-005**: The bell MUST be the only thing that calls for the maintainer, and the only yellow one. It
+  opens one window with everything that waits, which can be put away and opened again. A page MUST NOT
+  repeat a request as a badge, a banner, a section or a card: it says at most, in plain words, that a
+  session waits. No meaning may rest on colour alone.
 - **FR-006**: What opens something MUST also close it, in the same place, and MUST NOT move under the
   pointer when it does.
 
@@ -126,10 +128,10 @@ say, and tell the two apart.
   repositories: where a pull request says it fixes an issue, where pull requests name each other or share
   a branch name in different repositories, and where a session covers or holds them. Being part of the
   same goal MUST NOT join them.
-- **FR-008**: The pieces MUST be grouped by what the maintainer can do: what needs them, what is worked on,
-  what nobody is on. Items that nothing links MUST be reachable from the page and counted.
-- **FR-009**: Every repository MUST show, with its open items, whether something in it needs the maintainer
-  and whether anyone works there. Choosing one MUST narrow the page.
+- **FR-008**: The pieces MUST be grouped by how they stand: ready to merge, worked on, nobody on it. Items
+  that nothing links MUST be reachable from the page and counted.
+- **FR-009**: Every repository MUST show its open items and whether anyone works there. Choosing one MUST
+  narrow the page.
 - **FR-010**: A piece of work MUST show its items with their state, the sessions on each, the goals it is
   part of, and one session's conversation.
 - **FR-011**: Every device MUST be shown with its last report in words, and MUST be reachable to ask it, show
@@ -141,7 +143,8 @@ say, and tell the two apart.
   says what they were. Its terminal MUST stay one press away, with everything it offered.
 - **FR-013**: The conversation MUST be readable by a login only. What the harness adds to a message MUST NOT
   be shown as if somebody said it.
-- **FR-014**: An open question MUST stand in the conversation, and MUST NOT also open over it.
+- **FR-014**: An open question MUST be named in the conversation it belongs to, with a way to answer it. The
+  message field says that the question comes first, and keeps what was typed.
 
 **Questions**
 
@@ -149,8 +152,7 @@ say, and tell the two apart.
   Previews MUST be comparable side by side.
 - **FR-016**: Several questions MUST be answerable one by one with a way back, and shown together before they
   are sent. An own answer and a note MUST be possible for each.
-- **FR-017**: A permission request MUST show exactly what would run. In a list, only a request that is
-  understood from its line may be answered there. A merge, a device request and a move of a workflow MUST be
+- **FR-017**: A permission request MUST show exactly what would run. A merge, a device request and a move of a workflow MUST be
   asked in the same form, and MUST say what exactly is allowed and when it ends.
 - **FR-018**: What the maintainer has begun to answer MUST survive a refresh of the list and closing the window.
 
@@ -189,8 +191,8 @@ say, and tell the two apart.
 
 ## Success Criteria
 
-- **SC-001**: From opening the hub, what needs the maintainer and who works on what can be told without another
-  press.
+- **SC-001**: From opening the hub, how much waits for the maintainer and who works on what can be told without another
+  press, and the first request is one press away.
 - **SC-002**: From any page, any running session's conversation is one press away.
 - **SC-003**: Nothing that could be done on the replaced pages is lost.
 - **SC-004**: Text has a contrast of at least 4.5:1 on paper and at night, and every page works with a keyboard.

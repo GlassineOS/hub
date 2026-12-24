@@ -43,10 +43,19 @@ def test_a_card_counts_before_the_tree_has_caught_up_and_a_loop_ends():
     assert run("frame.js", f"return threads({tree(node('x', parent='x'), node('y', parent='x'))}, () => false).length;") in (0, 1)
 
 
-def test_what_waits_is_said_in_words():
-    q = lambda n: {"kind": "question", "detail": {"input": {"questions": [{}] * n}}}  # noqa: E731
-    rows = [[], [q(1)], [q(3)], [{"kind": "permission", "detail": {}}], [{"kind": "result", "detail": {}}], [q(1), q(1)]]
-    assert run("frame.js", f"return {json.dumps(rows)}.map(askWords);") == ["Waits for you", "Has a question", "Has 3 questions", "Asks for permission", "Has a result for you", "2 things wait for you"]
+def test_the_bell_is_the_only_thing_that_calls_for_you():
+    """014 FR-005: one yellow thing, the bell on the bar; a session that waits says so in plain words, and no page asks again."""
+    frame = (PAGE / "frame.js").read_text()
+    assert run("frame.js", f"return doing({json.dumps(node('a', 'waits'))});") == "Waiting for your answer"
+    assert "<${Bell} n=${n} />" in frame and "aria-label=${words}" in frame
+    yellow = {}
+    for css in PAGE.glob("*.css"):
+        rules = re.findall(r"([^{}]+)\{([^{}]*var\(--(?:highlight|ask-bg|ask-line)\)[^{}]*)\}", re.sub(r"/\*.*?\*/", "", css.read_text(), flags=re.S))
+        yellow[css.name] = [sel.strip() for sel, _ in rules if ".fr-bell" not in sel and " mark" not in sel]
+    assert not any(yellow.values()), yellow
+    for js in PAGE.glob("*.js"):
+        if js.name not in ("needs.js", "ask.js"):
+            assert "<${AskCard}" not in js.read_text() and ">Needs you<" not in js.read_text(), js.name
 
 
 def test_a_session_is_named_after_its_item_and_a_terminal_after_itself():

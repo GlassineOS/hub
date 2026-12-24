@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* OrgWork: the organization's work and the sessions on it, on one page.
    Colour has three jobs, and a word or a shape says the same each time:
-   - yellow is what waits for you, and nothing else;
+   - yellow is the bell on the bar, when something waits for you, and nothing else: no page repeats it;
    - a tone is how something went or where it leads: pass, fail, back, go;
    - a hue is who: the family of a persona (build blue, review violet, investigate orange, write green, organise
      grey, as on the Components page) on its face; the workflow author has its own, `author`.
@@ -85,8 +85,7 @@ body { margin: 0; }
 .ow-face[data-fam="author"] { border-color: var(--author); background: var(--author); color: var(--on-author); }
 .ow-face[data-live="idle"] { border-style: dashed; }
 .ow-face[data-live="waits"]::after, .ow-face[data-live="working"]::after { content: ""; position: absolute; right: -5px; bottom: -5px; width: 13px; height: 13px; border: 2px solid var(--card); border-radius: 50%; background: var(--pass); }
-.ow-face[data-live="waits"]::after { content: "!"; right: -8px; bottom: -7px; width: 17px; height: 17px; background: var(--highlight); color: var(--ink); font-size: 11px; line-height: 13px; text-align: center; }
-[data-theme="white-night"] .ow-face[data-live="waits"]::after, .ow[data-theme="white-night"] .ow-face[data-live="waits"]::after { background: var(--ask-line); color: #111111; }
+.ow-face[data-live="waits"]::after { background: var(--card); box-shadow: inset 0 0 0 2.5px var(--ink-soft); }
 
 .ow-main { padding: 24px 32px 48px; display: flex; flex-direction: column; gap: 28px; max-width: 1240px; }
 .ow-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
@@ -108,15 +107,11 @@ body { margin: 0; }
 .ow-r em { font-style: normal; font-size: 13px; white-space: nowrap; }
 .ow-r .ow-count { color: var(--ink-soft); }
 .ow-r em:not(.ow-count) { flex: none; }
-.ow-r[aria-pressed="true"] em:not([data-live="waits"]) { color: inherit; }
-.ow-r em[data-live="waits"] { background: var(--highlight); color: var(--ink); padding: 0 6px; border-radius: 6px; font-weight: 600; }
+.ow-r[aria-pressed="true"] em { color: inherit; }
 
 .ow-group { border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; }
 .ow-group > h2 { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; padding: 14px 20px 12px; }
 .ow-group > h2::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ink-soft); }
-.ow-group[data-rank="0"] { border: 1.5px solid var(--ask-line); }
-.ow-group[data-rank="0"] > h2 { background: var(--highlight); }
-.ow-group[data-rank="0"] > h2::before { content: "!"; display: grid; place-items: center; width: 20px; height: 20px; border-color: var(--ink); font-size: 13px; line-height: 1; }
 .ow-group[data-rank="1"] > h2::before, .ow-group[data-rank="3"] > h2::before { border-color: var(--pass); background: var(--pass); }
 .ow-w { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 10px 28px; padding: 14px 20px; border-top: 1px solid var(--line); }
 .ow-w h3 { font-size: 17px; font-weight: 600; line-height: 1.35; }
@@ -141,10 +136,8 @@ body { margin: 0; }
 .ow-btn:hover { background: var(--ground); }
 .ow .ow-btn[data-main="true"] { background: var(--go); border-color: var(--go); color: var(--on-go); }
 .ow-btn[data-plain="true"] { box-shadow: none; font-weight: 400 !important; }
-.ow-ask { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 16px; border-radius: 12px; border-left: 5px solid var(--ask-line); background: var(--ask-bg); }
-.ow-ask > div:first-child { flex: 1 1 340px; }
-.ow-ask p { font-size: 14.5px; }
-.ow-ask div:last-child { display: flex; flex-wrap: wrap; gap: 10px; }
+.ow-held { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; font-size: 14px; color: var(--ink-soft); }
+.ow-held .ow-back { min-height: 44px; }
 
 .ow-loose { border: 1px solid var(--line); border-radius: 16px; background: var(--card); padding: 6px 20px; }
 .ow-loose summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 19px; font-weight: 600; }
@@ -191,7 +184,6 @@ body { margin: 0; }
 .ow-test p { font-size: 14.5px; }
 .ow-test .ow-state { text-align: right; }
 .ow-link { min-height: 32px; padding: 0; border: 0; background: none; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
-.ow-dmain .ow-ask { margin-bottom: 8px; }
 
 /* the device's screen, taken for this page */
 .ow-veil { position: fixed; z-index: 10; inset: 0; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--ink) 40%, transparent); overflow-y: auto; }
@@ -223,7 +215,6 @@ body { margin: 0; }
 .ow-seg button { min-height: 40px; padding: 0 14px; border: 0; background: var(--card); }
 .ow-seg button[aria-pressed="true"] { background: var(--ink); color: var(--paper); font-weight: 600; }
 /* a question may need the width for its previews; the conversation around it stays readable */
-.ow-log:has(.ow-asked) { max-width: 1104px; }
 .ow-log .ow-tools { max-width: min(100%, 756px); }
 .ow-log { flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 24px 32px; max-width: 820px; width: 100%; }
 .ow-m { font-size: 16px; line-height: 1.55; max-width: 66ch; }
@@ -242,12 +233,8 @@ body { margin: 0; }
 .or-pins { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .or-tools { display: flex; align-items: center; gap: 6px; padding: 0 6px; }
 .or-tools h2 { flex: 1; font-size: 15px; font-weight: 600; }
-.or-chip { min-height: 32px; padding: 0 10px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--card); font-size: 13px !important; font-weight: 600 !important; }
-.or-chip:hover { border-color: var(--ink-soft); }
-.or-chip[aria-pressed="true"] { border-color: var(--ink); background: var(--highlight); }
 .or-list { display: flex; flex-direction: column; gap: 6px; }
 .or-list > li { border: 1px solid var(--line); border-radius: 14px; padding: 3px; }
-.or-list > li[data-asks="true"] { border-color: var(--ask-line); }
 .or-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding-left: calc(var(--deep, 0) * 21px); }
 .or-row[data-deep="1"] { --deep: 1; } .or-row[data-deep="2"] { --deep: 2; } .or-row[data-deep="3"] { --deep: 3; }
 /* the tree's lines, one per level: past this row (pass), to it and on (tee), to it (end), or down from it to those under it (stem) */
@@ -262,12 +249,10 @@ body { margin: 0; }
 .or-row:not([data-deep="0"]) > .ow-s { grid-template-columns: 26px minmax(0, 1fr); gap: 0 9px; width: calc(100% - 6px); margin-left: 6px; padding: 6px 6px 6px 5px; }
 .or-row:not([data-deep="0"]) .ow-face { width: 26px; height: 26px; font-size: 11.5px; }
 .or-row:not([data-deep="0"]) .ow-face[data-live="working"]::after { width: 11px; height: 11px; }
-.or-row:not([data-deep="0"]) .ow-face[data-live="waits"]::after { width: 15px; height: 15px; font-size: 10px; line-height: 11px; }
 .or-row .ow-s b { font-size: 14.5px; }
 .or-row .ow-s span span { font-size: 13px; }
 .or-row .ow-s span .or-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .or-row[data-live="idle"] .ow-s b { font-weight: 400; color: var(--ink-soft); }
-.or-row .or-asks { display: inline-block; width: fit-content; max-width: 100%; margin-top: 2px; padding: 0 8px; border-radius: 999px; background: var(--highlight); color: var(--ink) !important; font-weight: 600; }
 .or-fold { display: flex; align-items: center; gap: 4px; min-width: 44px; min-height: 44px; justify-content: center; padding: 0; border: 0; border-radius: 10px; background: none; font-size: 13px !important; color: var(--ink-soft) !important; }
 .or-fold:hover { background: var(--ground); }
 .or-fold i { width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
@@ -277,18 +262,18 @@ body { margin: 0; }
 .or-under .ow-face { width: 24px; height: 24px; font-size: 10.5px; margin-left: -6px; box-shadow: 0 0 0 2px var(--card); }
 .or-under .ow-face:first-child { margin-left: 0; }
 .or-under .ow-face::after { display: none; }
-.or-under em { font-style: normal; font-weight: 600; padding: 0 8px; border-radius: 999px; background: var(--highlight); color: var(--ink); }
-.or-pins .or-asks { display: inline-block; width: fit-content; padding: 0 8px; border-radius: 999px; background: var(--highlight); color: #111111; font-weight: 600; }
+.or-under em { font-style: normal; color: var(--ink-soft); }
 .ow-bar { display: none; }
 .ow-only-phone { display: none; }
 
-/* the bar's right end: what waits for you, new work, and the pages from before the frame */
+/* the bar's right end: the bell, new work, and the pages from before the frame */
 .ow-top { position: relative; z-index: 4; }
 .ow .fr-end { display: flex; align-items: center; gap: 10px; }
-.ow .fr-needs { display: flex; align-items: center; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: transparent; color: var(--on-bar); font-size: 15px; }
-.ow .fr-needs:hover { text-decoration: underline; text-underline-offset: 4px; }
-.ow .fr-needs[data-any="true"] { background: var(--highlight); color: #111111; font-weight: 600; }
-[data-theme="white-night"] .ow .fr-needs[data-any="true"] { background: var(--ask-line); }
+.ow .fr-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1.5px solid transparent; border-radius: 12px; background: transparent; color: var(--on-bar); font-size: 15px; font-weight: 600; }
+.ow .fr-bell:hover { border-color: var(--on-bar-soft); }
+.fr-bell svg { width: 22px; height: 22px; flex: none; }
+.ow .fr-bell[data-any="true"] { background: var(--highlight); color: #111111; }
+[data-theme="white-night"] .ow .fr-bell[data-any="true"], .ow[data-theme="white-night"] .fr-bell[data-any="true"] { background: var(--ask-line); }
 .ow .fr-plain { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--on-bar-soft); border-radius: 12px; background: transparent; color: var(--on-bar); font-size: 15px; }
 .ow .fr-plain:hover { border-color: var(--on-bar); }
 .fr-more { position: relative; }
@@ -346,7 +331,6 @@ body { margin: 0; }
   .ow-conn { padding-block: 12px 16px; gap: 10px; }
   .ow-chathead { padding-inline: 16px; }
   .ow-write { padding: 10px 16px; bottom: 64px; }
-  .ow-asked { --oa-foot-bottom: 64px; }
   .ow-loose li { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .ow-bar { position: fixed; z-index: 2; inset: auto 0 0; height: 64px; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--paper); border-top: 1.5px solid var(--ink); }
   .ow-bar button { border: 0; background: none; }

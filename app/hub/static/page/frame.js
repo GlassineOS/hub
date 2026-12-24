@@ -4,6 +4,7 @@
 // use an import while the module loads: only inside functions.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { count, hash, launch, needsYou, post, hostProblems, UsageMeter, STEWARD } from "../app.js";
+import { inTerminal } from "./needs.js";
 
 export const NAV = [["overview", "Work"], ["roadmap", "Roadmap"], ["knowledge", "Knowledge"], ["workflows", "Workflows"]];
 export const MORE = [["work", {}, "Issues and pull requests"], ["work", { tab: "actions" }, "Runs"], ["work", { tab: "queue" }, "Merge queue"], ["shells", { tab: "all" }, "All sessions, side by side"],
@@ -27,14 +28,9 @@ export function forWords(s) {
   if (s < 129600) return `${Math.round(s / 3600)} h`;
   return `${Math.round(s / 86400)} days`;
 }
-const LIVE = { working: "Working", idle: "Idle", stopped: "Stopped", ended: "Ended", waits: "Waits for you" };
-// What a session waits for you with, from the cards it made.
-export function askWords(rows) {
-  if (!rows.length) return "Waits for you";
-  if (rows.length > 1) return `${rows.length} things wait for you`;
-  const r = rows[0], n = r.kind === "question" ? ((r.detail.input || {}).questions || []).length : 0;
-  return { question: n > 1 ? `Has ${n} questions` : "Has a question", permission: "Asks for permission", decision: "Asks for a decision", suggestion: "Suggests work", result: "Has a result for you" }[r.kind] || "Waits for you";
-}
+const LIVE = { working: "Working", idle: "Idle", stopped: "Stopped", ended: "Ended", waits: "Waiting for your answer" };
+// The bell on the bar is the one place that calls for you. Everywhere else a session that waits says so in these plain words.
+export const WAITING = LIVE.waits;
 export const waitingOf = (inter, name) => inter.items.filter((r) => r.status === "pending" && r.session === name);
 export function doing(node) {
   if (liveOf(node) !== "working") return LIVE[liveOf(node)] || node.live;
@@ -71,12 +67,9 @@ function readFolds() {
 
 export function Rail({ home, inter, current, onPick }) {
   const [shut, setShut] = useState(readFolds);
-  const [only, setOnly] = useState(false);
   const nodes = (home && home.tree && home.tree.nodes) || {};
   const waiting = (name) => waitingOf(inter, name);
   const all = threads(nodes, (name) => waiting(name).length > 0);
-  const nAsks = all.reduce((n, t) => n + t.asks, 0);
-  const narrow = only && nAsks > 0;
   const fold = (name, on) => {
     const next = { ...shut, [name]: on };
     setShut(next);
@@ -88,29 +81,28 @@ export function Rail({ home, inter, current, onPick }) {
   const row = (t, deep, above, more) => {
     const s = t.s, kids = t.kids, mine = waiting(s.name), asks = mine.length > 0 || liveOf(s) === "waits";
     // a thread nobody works in starts folded; the one you're looking at never does
-    const folded = kids.length > 0 && !narrow && (shut[s.name] === undefined ? !t.asks && !t.works && !kids.some(holds) : shut[s.name]);
+    const folded = kids.length > 0 && (shut[s.name] === undefined ? !t.asks && !t.works && !kids.some(holds) : shut[s.name]);
     const title = titleOf(s), named = !above || titleOf(above) !== title;
-    const shown = kids.filter((k) => !narrow || k.asks);
-    const guides = [...more.map((on, i) => ({ at: i + 1, k: i === deep - 1 ? (on ? "tee" : "end") : on ? "pass" : "" })), ...(!folded && shown.length && deep < 3 ? [{ at: deep + 1, k: "stem" }] : [])].filter((g) => g.k && g.at <= 3);
+    const guides = [...more.map((on, i) => ({ at: i + 1, k: i === deep - 1 ? (on ? "tee" : "end") : on ? "pass" : "" })), ...(!folded && kids.length && deep < 3 ? [{ at: deep + 1, k: "stem" }] : [])].filter((g) => g.k && g.at <= 3);
     const under = folded ? below(t) : [], underAsks = t.asks - (asks ? 1 : 0), works = under.filter((x) => liveOf(x) === "working").length;
-    const line = [named && title !== whoOf(s) ? whoOf(s) : null, asks ? null : doing(s), forWords(s.seconds)].filter(Boolean).join(" · ");
+    const line = [named && title !== whoOf(s) ? whoOf(s) : null, asks ? WAITING : doing(s), forWords(s.seconds)].filter(Boolean).join(" · ");
     return html`<div class="or-row" key=${s.name} data-deep=${Math.min(deep, 3)} data-live=${asks ? "waits" : s.live}>${guides.map((g) => html`<i class="or-g" data-at=${g.at} data-k=${g.k} aria-hidden="true"></i>`)}
-        <a class="ow-s" href=${sessionHref(s.name)} aria-current=${current === s.name ? "true" : null} onClick=${onPick}><${Face} node=${asks ? { ...s, cards: 1 } : s} /><span><b>${named ? title : whoOf(s)}</b>${asks && html`<span class="ow-sr">Waits for you.</span>`}<span class="or-line">${line}</span>${asks && html`<span class="or-asks">${askWords(mine)}</span>`}</span></a>
-        ${kids.length > 0 && !narrow && html`<button class="or-fold" aria-expanded=${folded ? "false" : "true"} aria-label=${`${folded ? "Show" : "Hide"} ${t.n - 1} under ${title}, ${whoOf(s)}`} onClick=${() => fold(s.name, !folded)}>${t.n - 1}<i aria-hidden="true"></i></button>`}
+        <a class="ow-s" href=${sessionHref(s.name)} aria-current=${current === s.name ? "true" : null} onClick=${onPick}><${Face} node=${asks ? { ...s, cards: 1 } : s} /><span><b>${named ? title : whoOf(s)}</b><span class="or-line">${line}</span></span></a>
+        ${kids.length > 0 && html`<button class="or-fold" aria-expanded=${folded ? "false" : "true"} aria-label=${`${folded ? "Show" : "Hide"} ${t.n - 1} under ${title}, ${whoOf(s)}`} onClick=${() => fold(s.name, !folded)}>${t.n - 1}<i aria-hidden="true"></i></button>`}
       </div>
-      ${folded && html`<button class="or-under" onClick=${() => fold(s.name, false)}><span class="or-faces">${under.slice(0, 6).map((x) => html`<${Face} node=${x} />`)}</span><span>${works ? `${works} working` : "Nobody works"}</span>${underAsks > 0 && html`<em>${underAsks} ${underAsks === 1 ? "asks" : "ask"} you</em>`}</button>`}
-      ${!folded && shown.map((k, i) => row(k, deep + 1, s, [...more, i < shown.length - 1]))}`;
+      ${folded && html`<button class="or-under" onClick=${() => fold(s.name, false)}><span class="or-faces">${under.slice(0, 6).map((x) => html`<${Face} node=${x} />`)}</span><span>${[works ? `${works} working` : "", underAsks > 0 ? `${underAsks} waiting` : ""].filter(Boolean).join(" · ") || "Nobody works"}</span></button>`}
+      ${!folded && kids.map((k, i) => row(k, deep + 1, s, [...more, i < kids.length - 1]))}`;
   };
   const steward = nodes[STEWARD], stewardAsks = waiting(STEWARD);
   return html`<div class="or">
     <div class="or-pins">
       <a class="ow-s" href="#/steward" aria-current=${current === STEWARD ? "true" : null} onClick=${onPick}><${Face} node=${{ persona: { id: STEWARD }, live: stewardAsks.length ? "waits" : steward ? steward.live : "ended" }} />
-        <span><b>Steward</b><span>${stewardAsks.length ? "" : steward && steward.live !== "ended" ? `Knows all open work · ${doing(steward)}` : "Knows all open work · Not running"}</span>${stewardAsks.length > 0 && html`<span class="or-asks" style="display: inline-block; width: fit-content; padding: 0 8px; border-radius: 999px; background: var(--highlight); color: #111; font-weight: 600">${askWords(stewardAsks)}</span>`}</span></a>
+        <span><b>Steward</b><span>${stewardAsks.length ? WAITING : steward && steward.live !== "ended" ? `Knows all open work · ${doing(steward)}` : "Knows all open work · Not running"}</span></span></a>
       <a class="ow-s" href="#/workflows" aria-current=${current === "author" ? "true" : null} onClick=${onPick}><i class="ow-face" data-fam="author" aria-hidden="true">Wa</i><span><b>Workflow author</b><span>Writes and changes workflows</span></span></a>
     </div>
-    <div class="or-tools"><h2>Sessions</h2><button class="or-chip" aria-pressed=${narrow ? "true" : "false"} disabled=${!nAsks} onClick=${() => setOnly(!narrow)}>${nAsks ? `${nAsks} ${nAsks === 1 ? "asks" : "ask"} you` : "Nobody asks"}</button></div>
+    <div class="or-tools"><h2>Sessions</h2></div>
     ${home && !all.length && html`<p class="ow-small ow-soft" style="padding: 0 10px">No session is running. Open a piece of work and start one.</p>`}
-    <ul class="or-list">${all.filter((t) => !narrow || t.asks).map((t) => html`<li key=${t.s.name} data-asks=${t.asks > 0 ? "true" : "false"}>${row(t, 0, null, [])}</li>`)}</ul>
+    <ul class="or-list">${all.map((t) => html`<li key=${t.s.name}>${row(t, 0, null, [])}</li>`)}</ul>
     <p class="or-foot ow-small"><a href=${hash("shells", { tab: "history" })}>Ended sessions</a><a href=${hash("shells", { tab: "all" })}>Side by side</a><a href=${hash("shells", { new: 1 })}>New terminal</a></p>
   </div>`;
 }
@@ -125,33 +117,40 @@ function Menu({ here, query, host, onOut, onClose }) {
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
   }, []);
+  const problems = hostProblems(host).length;
   const on = (path, q) => here === path && (q.tab || "") === (query.tab || "");
   return html`<div class="fr-menu" ref=${ref} id="fr-menu">
     <div role="navigation" aria-label="More pages"><button class="fr-main fr-new" onClick=${() => { onClose(); launch({ from: { view: "Overview" } }); }}>New work</button>${NAV.map(([key, label]) => html`<a class="fr-main" href=${`#/${key}`} aria-current=${here === key ? "page" : null} onClick=${onClose}>${label}</a>`)}<hr class="fr-main" />
-      ${MORE.map(([path, q, label]) => html`<a href=${hash(path, q)} aria-current=${on(path, q) ? "page" : null} onClick=${onClose}>${label}</a>`)}</div>
+      ${MORE.map(([path, q, label]) => html`<a href=${hash(path, q)} aria-current=${on(path, q) ? "page" : null} onClick=${onClose}>${label}${path === "status" && problems > 0 ? html` <small>${count(problems, "problem")}</small>` : ""}</a>`)}</div>
     <hr /><div class="hub-old" style="padding: 4px 12px"><${UsageMeter} /></div>
     <p>Signed in as ${host.user}${host.hubd ? ` · hubd at ${host.hubd}` : ""}</p>
     <button onClick=${async () => { await post("logout"); onOut(); }}>Sign out</button></div>`;
 }
 
-export function TopBar({ route, here, inter, host, onOut }) {
+// The one thing on any page that calls for you: it opens Needs you, and is where closing it leads back to.
+export function Bell({ n }) {
+  const words = n ? `${count(n, "thing")} ${n === 1 ? "waits" : "wait"} for you` : "Nothing waits for you";
+  return html`<button class="fr-bell needs-open" data-any=${n > 0 ? "true" : "false"} aria-haspopup="dialog" aria-label=${words} title=${words} onClick=${() => needsYou()}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9" /><path d="M10 20a2.2 2.2 0 0 0 4 0" /></svg>${n > 0 && html`<span aria-hidden="true">${n}</span>`}</button>`;
+}
+
+export function TopBar({ route, here, home, inter, host, onOut }) {
   const [menu, setMenu] = useState(false);
-  const n = inter.counts.pending, problems = hostProblems(host).length;
+  const n = inter.counts.pending + inTerminal(home && home.tree && home.tree.nodes, inter).length;
   return html`<div class="ow"><header class="ow-top">
     <strong>GlassineOS</strong>
     <nav aria-label="Main">${NAV.map(([key, label]) => html`<a href=${`#/${key}`} aria-current=${here === key ? "page" : null}>${label}</a>`)}</nav>
     <div class="fr-end">
-      ${problems > 0 && html`<a class="ow-tag fr-who" data-tone="fail" style="color: var(--fail)" href="#/status">${count(problems, "host problem")}</a>`}
-      <button class="fr-needs needs-open" data-any=${n > 0 ? "true" : "false"} aria-haspopup="dialog" onClick=${() => needsYou()}>${n ? `${count(n, "thing")} ${n === 1 ? "waits" : "wait"} for you` : "Nothing waits"}</button>
+      <${Bell} n=${n} />
       <button class="fr-plain fr-who" onClick=${() => launch({ from: { view: "Overview" } })}>New work</button>
       <div class="fr-more"><button class="fr-plain" aria-expanded=${menu ? "true" : "false"} aria-controls="fr-menu" onClick=${() => setMenu(!menu)}>More</button>
         ${menu && html`<${Menu} here=${here} query=${route.query} host=${host} onOut=${onOut} onClose=${() => setMenu(false)} />`}</div></div></header></div>`;
 }
 
-export function PhoneBar({ tab, here, nAsks, onTab }) {
+export function PhoneBar({ tab, here, onTab }) {
   return html`<div class="ow"><nav class="ow-bar" aria-label="Phone">
     <button aria-current=${tab === "work" && here !== STEWARD ? "true" : "false"} onClick=${() => { if (tab === "work") location.hash = "#/overview"; onTab("work"); }}>${tab === "sessions" && here !== "overview" ? "Back" : "Work"}</button>
-    <button aria-current=${tab === "sessions" ? "true" : "false"} onClick=${() => onTab("sessions")}>Sessions${nAsks ? ` (${nAsks})` : ""}</button>
+    <button aria-current=${tab === "sessions" ? "true" : "false"} onClick=${() => onTab("sessions")}>Sessions</button>
     <button aria-current=${tab === "work" && here === STEWARD ? "true" : "false"} onClick=${() => { location.hash = "#/steward"; onTab("work"); }}>Steward</button></nav></div>`;
 }
 
@@ -159,12 +158,11 @@ export function PhoneBar({ tab, here, nAsks, onTab }) {
 export function Frame({ route, here, current, home, inter, host, unreachable, onOut, children }) {
   const [tab, setTab] = useState("work");
   useEffect(() => { setTab("work"); window.scrollTo(0, 0); }, [route.path]);
-  const asks = threads((home && home.tree && home.tree.nodes) || {}, (n) => waitingOf(inter, n).length > 0).reduce((n, t) => n + t.asks, 0);
   return html`<div class="fr" data-tab=${tab}>
-    <${TopBar} route=${route} here=${here} inter=${inter} host=${host} onOut=${onOut} />
+    <${TopBar} route=${route} here=${here} home=${home} inter=${inter} host=${host} onOut=${onOut} />
     ${unreachable && html`<div class="ow"><p class="fr-gone" role="status">hubd can't be reached. This is what was last read.</p></div>`}
     <div class="fr-body">
       <aside class="ow fr-side" aria-label="Sessions"><div class="ow-rail"><${Rail} home=${home} inter=${inter} current=${current} onPick=${() => setTab("work")} /></div></aside>
       <div class="fr-content">${children}</div></div>
-    <${PhoneBar} tab=${tab} here=${here} nAsks=${asks} onTab=${setTab} /></div>`;
+    <${PhoneBar} tab=${tab} here=${here} onTab=${setTab} /></div>`;
 }

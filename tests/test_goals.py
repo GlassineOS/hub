@@ -149,14 +149,14 @@ def test_sessions_belong_to_who_started_them_but_not_to_a_maintainer():
              node("waits", "waits", items=[("shell", 1)]), node("gone", "ended"), node("steward", steward=True)]
     got = arranged([pr("images", 147), pr("shell", 1)], [], nodes)
     assert [(p["title"], p["sessions"], p["group"]) for p in got["pieces"]] == [
-        ("shell 1", ["waits"], "needs"), ("images 147", ["lead", "qa"], "worked"), ("keeper's title", ["keeper"], "worked")]
+        ("shell 1", ["waits"], "worked"), ("images 147", ["lead", "qa"], "worked"), ("keeper's title", ["keeper"], "worked")]
 
 
 def test_a_ready_pull_request_waits_for_you_and_bumps_are_one_decision():
     ready = {"checks": "passing", "mergeable": "MERGEABLE"}
     bump = {"author": {"login": "app/dependabot"}, "title": "build(deps): bump actions/checkout from 4 to 7", **ready}
     got = arranged([pr("ui", 96) | ready, pr("ui", 97) | ready | {"isDraft": True}, pr("loader", 47) | bump, pr("boot", 48) | bump])
-    assert [(p["id"], p["group"], p["ready"]) for p in got["pieces"]] == [("ui#96", "needs", ["ui#96"])]
+    assert [(p["id"], p["group"], p["ready"]) for p in got["pieces"]] == [("ui#96", "ready", ["ui#96"])]
     assert [i["ref"] for i in got["loose"]] == ["ui#97"] and got["bumps"] == [{"bump": "actions/checkout to 7", "items": ["loader#47", "boot#48"]}]
 
 

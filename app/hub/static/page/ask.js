@@ -2,9 +2,10 @@
 // How a session's question, permission request or decision looks and is answered (design board OrgAsk). A drafted workflow
 // change, handed-in work and what you allowed keep InteractionCard. app.js imports from here and this imports app.js: imports are used only inside functions.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { ago, answerAt, askResult, hash, useAct, waitedWords, toolTitle, shownLabel, AskContent, InteractionCard, STEWARD } from "../app.js";
+import { ago, answerAt, askResult, hash, useAct, waitedWords, toolTitle, shownLabel, AskContent, InteractionCard, resultTitle, STEWARD } from "../app.js";
 import { Face, sessionHref } from "./frame.js";
 import { ACTIONS } from "./device.js";
+import { Proposal } from "./knowledge.js";
 
 const MAX_TEXT = 2000; // hubd's, for an answer, a note and a reason
 
@@ -64,17 +65,10 @@ export function previewOf(text) {
   }) };
 }
 
-// A simple question keeps its buttons in a list; anything with more to read opens first.
-export function simpleAsk(kind, questions) {
-  const q = questions[0];
-  return kind === "question" && questions.length === 1 && !q.multiSelect && (q.options || []).length > 0 && q.options.length <= 3
-    && q.options.every((o) => !o.description && !o.preview);
-}
-
 // --- words ----------------------------------------------------------------------------------------------------------
 const questionsOf = (ask) => (ask.kind === "question" && ask.input && ask.input.questions) || [];
 const previewText = (o) => (typeof o.preview === "string" && o.preview.trim() ? o.preview : null);
-const whoName = (item) => (item.session === STEWARD ? "The Steward" : (item.persona && item.persona.name) || item.session);
+export const whoName = (item) => (item.session === STEWARD ? "The Steward" : (item.persona && item.persona.name) || item.session);
 const askerName = (item) => (item.session === STEWARD ? "the Steward" : item.persona && item.persona.name ? `the ${item.persona.name.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}` : item.session);
 const titleFor = (ask, qs) => (ask.kind === "permission" ? `${toolTitle(ask.tool)}?` : qs.length > 1 ? `${qs.length} questions` : qs.length ? qs[0].question : "A question");
 const refWords = (i) => `${i.repo}#${i.number}`;
@@ -103,33 +97,6 @@ function Done({ item, ask, qs }) {
       ${ask.state === "answered" && ask.said ? html`<ul>${qs.map((q) => html`<li key=${q.question}><span>${q.header || q.question}:</span><b>${ask.said[q.question]}</b>${notes[q.question] && html`<em>Note: ${notes[q.question]}</em>`}</li>`)}</ul>`
         : html`<p>${askResult(ask)[0]}</p>`}
       <p class="ow-small ow-soft"><a href=${sessionHref(item.session)} onClick=${leave}>${item.session}</a>${item.items.map((i) => html` · <a key=${refWords(i)} href=${refHref(i)} onClick=${leave}>${refWords(i)}</a>`)}</p>
-    </div></article>`;
-}
-
-// --- one line of a list ------------------------------------------------------------------------------------------------
-function Line({ item, ask, qs, act, send, onOpen }) {
-  const permission = ask.kind === "permission";
-  const simple = simpleAsk(ask.kind, qs);
-  const open = onOpen || (() => { location.hash = sessionHref(item.session); });
-  const recs = qs.map((q) => (q.options || []).filter((o) => shownLabel(o.label) !== o.label).map((o) => shownLabel(o.label)).join(", "));
-  const previews = qs.some((q) => (q.options || []).some(previewText));
-  const shape = permission ? (ask.tool === "Bash" ? "A command to read first" : "Something to read first")
-    : `${qs.length > 1 ? qs.map((q) => q.header || q.question).join(", ") : `${(qs[0].options || []).length} options`}${previews ? ", with previews" : ""}`;
-  const why = permission && ask.input && typeof ask.input.description === "string" ? ask.input.description : "";
-  return html`<article class="oa-card" data-sent="false" aria-label=${`${whoName(item)}: ${titleFor(ask, qs)}`}>
-    <div class="oa-line">
-      <${Face} node=${{ persona: item.persona, live: "waits" }} live=${false} />
-      <h3>${titleFor(ask, qs)}</h3>
-      <p class="oa-lmeta">${[whoName(item), `waiting ${waitedWords(item.waited)}`, ...item.items.map(refWords)].join(" · ")}</p>
-      ${why && html`<p>${why}</p>`}
-      <div class="oa-lfoot">
-        ${simple ? html`<div class="oa-go" data-stack="true">${qs[0].options.map((o) => html`<button key=${o.label} type="button" class="ow-btn" data-main=${shownLabel(o.label) !== o.label ? "true" : "false"} disabled=${act.busy}
-              onClick=${() => send({ verdict: "answer", answers: { [qs[0].question]: o.label } })}>${shownLabel(o.label)}</button>`)}</div>
-            <button type="button" class="oa-link" onClick=${open}>Answer in your own words</button>`
-          : html`<p><b>${shape}</b>${recs.length > 0 && recs.every(Boolean) ? `${item.session === STEWARD ? "Steward's pick" : "Recommended"}: ${recs.join("; ")}` : ""}</p>
-            <button type="button" class="ow-btn" data-main="true" onClick=${open}>Answer</button>`}
-      </div>
-      ${act.error && html`<p class="fr-err" role="alert">${act.error}</p>`}
     </div></article>`;
 }
 
@@ -302,7 +269,7 @@ export function approval(d, draft) {
     body: { verdict: "approve", words: (draft.words || "").trim() || null, scope: actions.length < all.length ? { actions } : null, ends: d.kind === "go" && (unit !== was.unit || amount !== was.amount) ? { [unit]: amount } : null } };
 }
 
-function Decision({ item, act, where, line, onOpen }) {
+function Decision({ item, act, where }) {
   const d = item.detail, w = decisionWords(d);
   const [draft, set] = useDraft(item.id);
   const card = useRef(null), focus = useRef(null);
@@ -313,15 +280,6 @@ function Decision({ item, act, where, line, onOpen }) {
   const own = d.asked_by && !d.kind.startsWith("machine.");
   const why = d.why && html`<p>${own || !d.kind.startsWith("machine.") ? html`<b>Why, in its words:</b> ` : ""}${d.why}</p>`;
   const who = item.persona ? whoName(item) : item.session || "A hub shell";
-  if (line) return html`<article class="oa-card" data-sent="false" aria-label=${`${who}: ${w.title}`}><div class="oa-line">
-      <${Face} node=${{ persona: item.persona, live: "waits" }} live=${false} /><h3>${w.title}</h3>
-      <p class="oa-lmeta">${[who, `waiting ${waitedWords(item.waited)}`, ...item.items.map(refWords)].join(" · ")}</p>
-      ${why}
-      ${d.kind === "merge" && w.facts.map((f) => html`<p class="ow-small ow-soft" key=${f}>${f}</p>`)}
-      <div class="oa-lfoot">${d.kind === "merge" ? html`<div class="oa-go" data-stack="true"><button type="button" class="ow-btn" data-main="true" disabled=${act.busy} onClick=${() => send(a.body)}>${w.yes}</button>
-          <button type="button" class="ow-btn" disabled=${act.busy} onClick=${() => send({ verdict: "deny", why: null })}>Say no</button></div><button type="button" class="oa-link" onClick=${onOpen}>Look closer</button>`
-        : html`<p>${go ? html`<b>${d.scope.actions.map((x) => (ACTIONS.find(([id]) => id === x) || [x, x])[1]).join(", ")}</b>` : w.facts[0] || ""}</p><button type="button" class="ow-btn" data-main="true" onClick=${onOpen}>Answer</button>`}</div>
-      ${act.error && html`<p class="fr-err" role="alert">${act.error}</p>`}</div></article>`;
   return html`<article class="oa-card" data-sent="false" ref=${card} aria-label=${`Decision for ${item.session || "a hub shell"}, waiting`}
       onKeyDown=${(e) => { if (e.key === "Escape" && (draft.deny || draft.note)) { e.preventDefault(); e.stopPropagation(); focus.current = draft.deny ? ".oa-deny" : ".oa-addnote"; set(draft.deny ? { deny: false } : { note: false }); } }}>
     <header class="oa-head"><${Face} node=${{ persona: item.persona, live: "waits" }} live=${false} /><span class="oa-who">${who} ${w.asks}</span>
@@ -352,25 +310,29 @@ function Decided({ item }) {
     ${d.words && d.words !== "Approved on its card." && html`<p>Your words: ${d.words}</p>`}${d.why_ended && html`<p>${d.why_ended}</p>`}</div></article>`;
 }
 
-// item: a row of /api/interactions. size "full" or "line"; dense: a line that opens in place (Needs you, "One line each").
-export function AskCard({ item, size = "full", dense, where, reload, onOpen }) {
-  const [open, setOpen] = useState(false);
+// What it asks for, in one line: for the list in Needs you, and for where it was asked.
+export function askedOf(item) {
+  const d = item.detail;
+  if (item.kind === "terminal") return "Asks in its terminal";
+  if (item.kind === "permission") return (d.input && typeof d.input.description === "string" && d.input.description) || titleFor(d, []);
+  const qs = questionsOf(d);
+  if (item.kind === "question") return qs.length > 1 ? `${qs.length} questions: ${qs.map((q) => q.header || q.question).join(", ")}` : titleFor(d, qs);
+  if (item.kind === "decision") return d.kind === "workflow.change" ? `Change the workflow ${d.scope.workflow}?` : decisionWords(d).title;
+  if (item.kind === "result" && d.result_type === "notes") { const n = ((d.payload || {}).ops || []).length; return `${n} ${n === 1 ? "change" : "changes"} to the notes`; }
+  return item.kind === "result" && d.type ? resultTitle(d) : d.title;
+}
+
+// item: a row of /api/interactions, always whole. Needs you draws it, and nothing else does: a page says at most that it waits.
+export function AskCard({ item, where, reload }) {
   const act = useAct(reload);
-  if (item.kind === "decision" && item.status === "pending" && item.detail.kind !== "workflow.change") {
-    const line = size === "line" || (dense && !open);
-    return html`<div class="ow oa">${dense && open && html`<button type="button" class="oa-link" aria-expanded="true" onClick=${() => setOpen(false)}>Fold to one line</button>`}
-      <${Decision} item=${item} act=${act} where=${where} line=${line} onOpen=${size === "line" ? onOpen : () => setOpen(true)} /></div>`;
-  }
-  if (item.kind === "decision" && SENT.has(item.id) && item.status !== "pending" && item.detail.kind !== "workflow.change") return html`<div class="ow oa"><div class="ow-sr" role="status">Sent.</div><${Decided} item=${item} /></div>`;
-  if (item.kind !== "permission" && item.kind !== "question") return html`<div class="hub-old"><${InteractionCard} item=${item} dense=${dense} where=${where} reload=${reload} /></div>`;
+  if (item.kind === "decision" && item.status === "pending" && item.detail.kind !== "workflow.change") return html`<div class="ow oa"><${Decision} item=${item} act=${act} where=${where} /></div>`;
+  if (item.kind === "decision" && SENT.has(item.id) && item.status !== "pending" && item.detail.kind !== "workflow.change") return html`<div class="ow oa"><${Decided} item=${item} /></div>`;
+  if (item.kind === "result" && item.status === "pending" && item.detail.result_type === "notes") return html`<div class="ow oa"><article class="oa-card">
+    <header class="oa-head"><${Face} node=${{ persona: item.persona, live: "waits" }} live=${false} /><span class="oa-who">${whoName(item)} proposes changes to the notes</span></header>
+    <div class="oa-body"><p>Nothing changes until you apply it.</p><${Proposal} row=${item} reload=${reload} /></div></article></div>`;
+  if (item.kind !== "permission" && item.kind !== "question") return html`<div class="hub-old"><${InteractionCard} item=${item} where=${where} reload=${reload} /></div>`;
   const ask = item.detail, qs = questionsOf(ask);
   const send = (body) => act.run(async () => { await answerAt(`a:${ask.id}`, body, where); SENT.add(item.id); });
   const props = { item, ask, qs, act, send };
-  return html`<div class="ow oa">
-    <div class="ow-sr" role="status">${SENT.has(item.id) && item.status !== "pending" ? "Sent." : ""}</div>
-    ${item.status !== "pending" ? html`<${Done} ...${props} />`
-      : size === "line" ? html`<${Line} ...${props} onOpen=${onOpen} />`
-      : dense && !open ? html`<${Line} ...${props} onOpen=${() => setOpen(true)} />`
-      : html`${dense && html`<button type="button" class="oa-link" aria-expanded="true" onClick=${() => setOpen(false)}>Fold to one line</button>`}<${Full} ...${props} />`}
-  </div>`;
+  return html`<div class="ow oa">${item.status !== "pending" ? html`<${Done} ...${props} />` : html`<${Full} ...${props} />`}</div>`;
 }

@@ -3,7 +3,7 @@
 // "Done when" and "Plan" sections are edited here and saved into the issue's text.
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import { api, count, hash, launch, post, useLoad, STEWARD } from "../app.js";
-import { Face, askWords, doing, liveOf, pieceHref, sessionHref, waitingOf, whoOf } from "./frame.js";
+import { Face, WAITING, doing, liveOf, pieceHref, sessionHref, waitingOf, whoOf } from "./frame.js";
 import { itemHref, standing } from "./work.js";
 
 const FROM = { from: { view: "Roadmap" } };
@@ -83,7 +83,7 @@ export function goalStatus(g) {
   if (g.closed || g.stage === "done") return ["Finished", "pass"];
   if (g.steps > 0 && g.done === g.steps && !g.written) return ["Needs a plan", "back"]; // all we know of is closed, which isn't all there is
   if (g.steps > 0 && g.done === g.steps) return g.unmet ? ["Needs a look", "back"] : ["Looks finished", "pass"];
-  if (g.waits) return ["Waits for you", "ask"];
+  if (g.waits) return ["Waiting for you", "ask"];
   if (!g.steps) return ["No plan yet", "back"];
   if (g.working) return [`${g.working} working`, "run"];
   return g.moving ? ["In work", "run"] : ["Nobody on it", "soft"];
@@ -109,7 +109,7 @@ function crew(home, inter) {
   };
   const asks = (n) => waitingOf(inter, n.name).length > 0 || liveOf(n) === "waits";
   const piece = (refs) => pieces.find((p) => p.items.some((i) => refs.some((r) => r.toLowerCase() === i.ref.toLowerCase())));
-  return { nodes, on, asks, ready, info, piece, words: (n) => (asks(n) ? askWords(waitingOf(inter, n.name)) : doing(n)) };
+  return { nodes, on, asks, ready, info, piece, words: (n) => (asks(n) ? WAITING : doing(n)) };
 }
 
 // A goal as it reads now: the server's, with the draft's plan over it, and who is on each step.
@@ -295,7 +295,7 @@ function says(f) {
   if (f.allDone) return f.unmet ? `Every step is done. ${count(f.unmet, "sign")} under Done when ${f.unmet === 1 ? "isn't" : "aren't"} ticked, so I would have a look before calling it finished.` : "Every step is done. I would finish it.";
   if (f.allClosed) return "Every issue that belongs to it is closed, but no plan says if that was all of it.";
   const needs = steps.find((s) => s.waits);
-  if (needs) return `“${needs.title}” waits for you: ${needs.askWords.toLowerCase()}.`;
+  if (needs) return `“${needs.title}” ${needs.asking.length ? "waits for your answer" : "is ready to merge"}.`;
   if (!steps.length) return "This has no steps yet, so nobody could start on it.";
   const free = steps.find((s) => s.word === "Nobody on it");
   return free ? `“${free.title}” can start now, and nobody is on it.` : "The next step is in work.";
@@ -402,7 +402,7 @@ function Board({ project, ctx, hit }) {
         const on = f ? [...new Set([...f.own, ...f.steps.flatMap((s) => s.people)])] : ref ? ctx.who.on([ref]) : [];
         const rows = f && f.byRepo.length ? f.byRepo : i.progress || [];
         const order = (dir) => ctx.order(i.id, i.id, col.items.map((x) => x.id), dir, data.columns.flatMap((c) => c.items).sort((a, b) => a.at - b.at).map((x) => x.id));
-        return html`<article class="rm-tile" key=${i.id} data-waits=${f && f.waits ? "true" : "false"}>
+        return html`<article class="rm-tile" key=${i.id}>
           ${f ? html`<button class="of-title" onClick=${() => ctx.show(f.goal.ref)}>${i.title}</button>` : ref ? html`<a class="of-title" href=${itemHref({ kind, repo: i.repo, number: i.number })}>${i.title}</a>` : html`<b>${i.title}</b>`}
           <p class="rm-meta">${ref ? html`<a class="ow-mono" href=${hash("work", { tab: kind === "pr" ? "prs" : "issues", repo: i.repo, item: i.number, ...(kind === "issue" ? { road: 1 } : {}) })}>${ref}</a>` : html`<span>Draft on the board</span>`}${f && html`<span class="rm-pill" data-tone=${f.tone}>${f.status}</span>`}</p>
           ${i.note && html`<p class="ow-small ow-soft">${i.note}</p>`}
@@ -623,7 +623,7 @@ export function RoadmapPage({ home, inter, query }) {
           <select class="rm-select" aria-label="Repository" value=${repo} onChange=${(e) => setRepo(e.target.value)}><option value="">Every repository</option>${repos.map((r) => html`<option value=${r} key=${r}>${r}</option>`)}</select>
           <input class="ow-find" type="search" aria-label="Find a goal, a step or an issue" placeholder="Find" value=${find} onInput=${(e) => setFind(e.target.value)} /></div></div>
       ${goalsLoad.error && html`<${Err} text=${`This is what was last read. ${goalsLoad.error}`} />`}
-      ${setup && html`<section class="ow-group" data-rank="0"><h2>Needs you</h2><div class="rm-setup"><p><b>${setup.title}</b></p><p>${setup.text}</p>
+      ${setup && html`<section class="ow-group"><h2>Set up the board</h2><div class="rm-setup"><p><b>${setup.title}</b></p><p>${setup.text}</p>
         ${setup.command && html`<pre data-theme="white-night" tabindex="0">${setup.command}</pre>`}
         ${setup.all && html`<button class="ow-btn" data-main="true" disabled=${busy} onClick=${addAll}>${busy ? "Adding…" : `Add all ${offBoard.length}`}</button>`}<${Err} text=${errors["add-all"]} /></div></section>`}
       <section class="of-buddy rm-buddy" aria-label="Steward"><i class="ow-face" data-fam="steward" aria-hidden="true">St</i>

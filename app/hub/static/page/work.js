@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Work (spec 014): the organization at a glance, its pieces of work with who is on them, one piece, one session's conversation.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { count, hash, launch, post, useAct, useLoad, api, Md, SessionView, TerminalView, ScreenDialog, askWhy, STEWARD } from "../app.js";
-import { Face, askWords, doing, forWords, liveOf, pieceHref, sessionHref, titleOf, waitingOf, whoOf } from "./frame.js";
-import { AskCard } from "./ask.js";
+import { count, hash, launch, post, useAct, useLoad, api, Md, SessionView, TerminalView, ScreenDialog, askWhy, needsYou, STEWARD } from "../app.js";
+import { Face, WAITING, doing, forWords, liveOf, pieceHref, sessionHref, titleOf, waitingOf, whoOf } from "./frame.js";
+import { askedOf } from "./ask.js";
 
 const FROM = { from: { view: "Overview" } };
 export const itemHref = (i) => hash("work", { tab: i.kind === "pr" ? "prs" : "issues", at: i.repo, item: i.number });
@@ -31,10 +31,9 @@ function lead(names, nodes) {
 }
 const Tag = ({ item }) => { const [tone, words] = standing(item); return html`<span class="ow-tag" data-tone=${tone}>${words}</span>`; };
 
-const GROUPS = [["needs", "Needs you", 0], ["worked", "Being worked on", 1], ["nobody", "Nobody is on it", 2]];
+const GROUPS = [["ready", "Ready to merge", 3], ["worked", "Being worked on", 1], ["nobody", "Nobody is on it", 2]];
 
-function Piece({ p, nodes, inter, reload }) {
-  const cards = p.sessions.flatMap((n) => waitingOf(inter, n));
+function Piece({ p, nodes, inter }) {
   const team = lead(p.sessions, nodes);
   const covers = p.items.slice(0, 1).map((i) => ({ kind: i.kind, repo: i.repo, number: i.number }));
   return html`<article class="ow-w">
@@ -42,9 +41,8 @@ function Piece({ p, nodes, inter, reload }) {
       <ul class="ow-refs">${p.items.map((i) => html`<li key=${i.ref}><a class="ow-mono ow-ref" href=${itemHref(i)}>${i.ref}</a><${Tag} item=${i} /></li>`)}
         ${p.goals.map((g) => html`<li class="ow-soft">Part of <a href=${hash("roadmap", { goal: g })}>${g}</a></li>`)}</ul></div>
     <div class="ow-team">
-      ${team.map((n) => html`<a key=${n.name} class=${p.sessions.includes(n.parent) ? "ow-under" : ""} href=${sessionHref(n.name)}><${Face} node=${waitingOf(inter, n.name).length ? { ...n, cards: 1 } : n} /><span><b>${whoOf(n)}</b> · ${waitingOf(inter, n.name).length ? askWords(waitingOf(inter, n.name)) : doing(n)}</span></a>`)}
+      ${team.map((n) => html`<a key=${n.name} class=${p.sessions.includes(n.parent) ? "ow-under" : ""} href=${sessionHref(n.name)}><${Face} node=${waitingOf(inter, n.name).length ? { ...n, cards: 1 } : n} /><span><b>${whoOf(n)}</b> · ${waitingOf(inter, n.name).length ? WAITING : doing(n)}</span></a>`)}
       ${!team.length && html`<button class="ow-btn" style="align-self: start" onClick=${() => launch({ covers, ...FROM })}>Start a session</button>`}</div>
-    ${cards.map((c) => html`<div class="ow-asks" key=${c.id}><${AskCard} item=${c} size="line" where="Overview" reload=${reload} onOpen=${() => { location.hash = sessionHref(c.session); }} /></div>`)}
   </article>`;
 }
 
@@ -67,7 +65,7 @@ function DeviceLines() {
 }
 
 const LOOSE = 30;
-export function WorkHome({ home, error, inter, reload }) {
+export function WorkHome({ home, error, inter }) {
   const [repo, setRepo] = useState(null);
   const [find, setFind] = useState("");
   const [more, setMore] = useState(LOOSE);
@@ -76,12 +74,9 @@ export function WorkHome({ home, error, inter, reload }) {
   const inRepo = (p) => p.items.some((i) => i.repo === repo) || p.sessions.some((n) => ((nodes[n] || {}).items || []).some((i) => i.repo === repo));
   const says = (p) => [p.title, p.id, ...p.items.flatMap((i) => [i.ref, i.title, i.branch || ""]), ...p.sessions.flatMap((n) => [n, nodes[n] ? `${whoOf(nodes[n])} ${titleOf(nodes[n])}` : ""])].join(" ").toLowerCase();
   const pieces = home.pieces.filter((p) => (!repo || inRepo(p)) && (!words || says(p).includes(words)));
-  // a card the list hasn't caught up with still counts: what waits for you never sits under another heading
-  const group = (p) => (p.sessions.some((n) => waitingOf(inter, n).length) ? "needs" : p.group);
   const loose = home.loose.filter((i) => (!repo || i.repo === repo) && (!words || `${i.ref} ${i.title}`.toLowerCase().includes(words)));
   const layers = [...new Set(home.repos.map((r) => r.title))].map((name) => ({ name, repos: home.repos.filter((r) => r.title === name) }));
   const busy = (name) => home.pieces.reduce((n, p) => n + p.sessions.filter((s) => nodes[s] && ["working", "waits"].includes(liveOf(nodes[s])) && ((nodes[s].items || []).some((i) => i.repo === name) || p.items.some((i) => i.repo === name))).length, 0);
-  const waits = (name) => home.pieces.filter((p) => group(p) === "needs" && p.items.some((i) => i.repo === name)).length;
   const on = Object.values(nodes).filter((n) => n.persona && !n.steward && ["working", "waits"].includes(liveOf(n))).length;
   const total = home.repos.reduce((t, r) => [t[0] + r.issues, t[1] + r.prs], [0, 0]);
   const steward = (text) => { try { sessionStorage.setItem("steward-draft", text); } catch { /* it only helps */ } location.hash = "#/steward"; };
@@ -89,11 +84,11 @@ export function WorkHome({ home, error, inter, reload }) {
     <div class="ow-head"><div><h1>Work</h1><p class="ow-soft">${count(total[0], "open issue")} and ${count(total[1], "pull request")} in ${count(home.repos.length, "repository").replace("repositorys", "repositories")}. ${on ? `${count(on, "session")} on them.` : "No session is on them."}</p></div>
       <input class="ow-find" type="search" aria-label="Find work, an issue, a repository or a session" placeholder="Find" value=${find} onInput=${(e) => setFind(e.target.value)} /></div>
     <section class="ow-org" aria-label="Repositories">${layers.map((l) => html`<div key=${l.name}><h2>${l.name === "Unplaced" ? "In no layer yet" : l.name}</h2>${l.repos.map((r) => {
-      const n = busy(r.name), w = waits(r.name), counts = [r.issues ? count(r.issues, "issue") : "", r.prs ? count(r.prs, "PR") : ""].filter(Boolean);
-      return html`<button class="ow-r" key=${r.name} data-quiet=${counts.length || n ? "false" : "true"} aria-pressed=${repo === r.name ? "true" : "false"} onClick=${() => setRepo(repo === r.name ? null : r.name)}><span>${r.name}</span><em class="ow-count" data-both=${counts.length > 1 ? "true" : "false"}>${counts.join(", ")}</em>${r.ci === "failing" && html`<em class="ow-tag" data-tone="fail">fails</em>`}${w > 0 ? html`<em data-live="waits">${w} for you</em>` : n > 0 ? html`<em data-live="working">${n} on it</em>` : null}</button>`;
+      const n = busy(r.name), counts = [r.issues ? count(r.issues, "issue") : "", r.prs ? count(r.prs, "PR") : ""].filter(Boolean);
+      return html`<button class="ow-r" key=${r.name} data-quiet=${counts.length || n ? "false" : "true"} aria-pressed=${repo === r.name ? "true" : "false"} onClick=${() => setRepo(repo === r.name ? null : r.name)}><span>${r.name}</span><em class="ow-count" data-both=${counts.length > 1 ? "true" : "false"}>${counts.join(", ")}</em>${r.ci === "failing" && html`<em class="ow-tag" data-tone="fail">fails</em>`}${n > 0 ? html`<em data-live="working">${n} on it</em>` : null}</button>`;
     })}</div>`)}<${DeviceLines} /></section>
     ${(repo || words) && html`<p role="status">${count(pieces.length, "piece")} of work and ${loose.length} not linked${repo ? ` in ${repo}` : ""}${words ? ` with “${find.trim()}”` : ""}. <button class="ow-back" onClick=${() => { setRepo(null); setFind(""); }}>Show everything</button>${repo && html` <a href=${hash("work", { tab: "issues", repo })}>Open the lists of ${repo}</a>`}</p>`}
-    ${GROUPS.map(([key, name, rank]) => { const rows = pieces.filter((p) => group(p) === key); return rows.length > 0 && html`<section class="ow-group" key=${key} data-rank=${rank}><h2>${name}</h2>${rows.map((p) => html`<${Piece} key=${p.id} p=${p} nodes=${nodes} inter=${inter} reload=${reload} />`)}</section>`; })}
+    ${GROUPS.map(([key, name, rank]) => { const rows = pieces.filter((p) => p.group === key); return rows.length > 0 && html`<section class="ow-group" key=${key} data-rank=${rank}><h2>${name}</h2>${rows.map((p) => html`<${Piece} key=${p.id} p=${p} nodes=${nodes} inter=${inter} />`)}</section>`; })}
     ${!home.pieces.length && html`<section class="ow-group"><h2>Nothing is under way</h2><div class="ow-w"><p>Pick something below and start a session on it, or <button class="ow-back" onClick=${() => steward("What should we start with?")}>ask the Steward what to start with</button>.</p></div></section>`}
     ${home.bumps.length > 0 && !repo && !words && html`<details class="ow-loose"><summary>Dependency updates · ${home.bumps.length}</summary><p class="ow-soft">The same update in several repositories is one decision.</p>
       <ul>${home.bumps.map((b) => html`<li key=${b.bump}><span>${count(b.items.length, "pull request")}</span><span>${b.bump}</span><a href=${hash("work", { tab: "prs", q: b.bump.split(" to ")[0] })}>Open</a></li>`)}</ul></details>`}
@@ -151,6 +146,9 @@ export function Log({ messages, cut }) {
       : m.role === "user" ? html`<div class="ow-m" key=${i} data-from="you">${m.text}</div>` : html`<div class="ow-m" key=${i}><${Md} text=${m.text} /></div>`))}`;
 }
 
+// What waits, said where it was asked. It is answered in Needs you, like everything else.
+export const Held = ({ item }) => html`<p class="ow-held"><span>${WAITING}: ${askedOf(item)}</span><button class="ow-back" onClick=${() => needsYou({ id: item.id })}>Answer</button></p>`;
+
 const MAX_MESSAGE = 4000;
 const TYPED = new Map(); // by session: a question takes the field away until it is answered, not your words
 export function Write({ name, where = "Sessions", hint = "Message", off, first = "", after }) {
@@ -189,7 +187,7 @@ export function Chat({ node, session, inter, asks, reload, extra, terminal, wher
   const ended = node.live === "ended" || node.live === "stopped";
   return html`<section class="ow-chat" aria-label=${`${whoOf(node)}, ${titleOf(node)}`}>
     <div class="ow-chathead"><${Face} node=${cards.length ? { ...node, cards: 1 } : node} />
-      <div><h2>${whoOf(node)}</h2><p class="ow-small ow-soft">${[...refs, cards.length ? askWords(cards) : doing(node), forWords(node.seconds)].join(" · ")}</p></div>
+      <div><h2>${whoOf(node)}</h2><p class="ow-small ow-soft">${[...refs, cards.length ? WAITING : doing(node), forWords(node.seconds)].join(" · ")}</p></div>
       ${node.persona && html`<div class="ow-seg" role="group" aria-label="Show as"><button aria-pressed=${chat ? "true" : "false"} onClick=${() => setMode("chat")}>Chat</button><button aria-pressed=${chat ? "false" : "true"} onClick=${() => setMode("terminal")}>Terminal</button></div>`}</div>
     ${extra}
     ${chat ? html`<div class="ow-log">
@@ -197,9 +195,9 @@ export function Chat({ node, session, inter, asks, reload, extra, terminal, wher
         ${talk && !n && html`<p class="ow-soft">Nothing has been said yet.</p>`}
         ${error && html`<p class="fr-err" role="alert">The conversation can't be read: ${error}. <button class="ow-back" onClick=${() => setMode("terminal")}>Open the terminal</button></p>`}
         ${node.live === "working" && !cards.length && html`<p class="ow-small ow-soft" role="status">${doing(node)}…</p>`}
-        ${cards.map((c) => html`<div class="ow-asked" key=${c.id}><${AskCard} item=${c} size="full" where="SessionView" reload=${reload} /></div>`)}
+        ${cards.map((c) => html`<${Held} key=${c.id} item=${c} />`)}
         <div ref=${end}></div></div>
-      ${!cards.some((c) => c.kind === "question") && html`<${Write} key=${node.name} name=${node.name} where=${where} first=${first} hint=${hint} off=${ended ? "It has ended. Open the terminal to resume it." : null} after=${again} />`}`
+      ${html`<${Write} key=${node.name} name=${node.name} where=${where} first=${first} hint=${hint} off=${ended ? "It has ended. Open the terminal to resume it." : cards.some((c) => c.kind === "question") ? "Answer its question first" : null} after=${again} />`}`
     : html`<div class="hub-old">${terminal || session ? terminal || html`<${SessionView} key=${node.name} session=${session} mode="full" asks=${asks} onEnded=${reload} onGone=${reload} />`
         : html`<p>Its terminal isn't running. <a href=${hash("shells", { tab: "all", name: node.name })}>Open it under All sessions</a> to resume it.</p>`}</div>`}
   </section>`;
@@ -231,7 +229,7 @@ export function PiecePage({ id, name, home, error, inter, asks, reload }) {
   const covers = p.items.slice(0, 1).map((i) => ({ kind: i.kind, repo: i.repo, number: i.number }));
   const on = (i) => team.filter((n) => (n.items || []).some((x) => x.repo === i.repo && x.number === i.number));
   const placed = new Set(p.items.flatMap((i) => on(i).map((n) => n.name)));
-  const Row = (n) => html`<a class="ow-s" key=${n.name} href=${sessionHref(n.name)} aria-current=${n.name === current ? "true" : null}><${Face} node=${waitingOf(inter, n.name).length ? { ...n, cards: 1 } : n} /><span><b>${whoOf(n)}</b><span>${waitingOf(inter, n.name).length ? askWords(waitingOf(inter, n.name)) : doing(n)} · ${forWords(n.seconds)}</span></span></a>`;
+  const Row = (n) => html`<a class="ow-s" key=${n.name} href=${sessionHref(n.name)} aria-current=${n.name === current ? "true" : null}><${Face} node=${waitingOf(inter, n.name).length ? { ...n, cards: 1 } : n} /><span><b>${whoOf(n)}</b><span>${waitingOf(inter, n.name).length ? WAITING : doing(n)} · ${forWords(n.seconds)}</span></span></a>`;
   const rest = team.filter((n) => !placed.has(n.name));
   const session = asks.sessions.find((s) => s.name === current);
   return html`<div class="ow"><div class="ow-one">

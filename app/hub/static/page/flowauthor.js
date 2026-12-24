@@ -3,9 +3,8 @@
 // workflow-change workflow. With none running for a workflow, what you write starts one with those words.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { api, post, useAct, useLoad } from "../app.js";
-import { Face, doing, sessionHref, waitingOf } from "./frame.js";
-import { Log, useTalk } from "./work.js";
-import { AskCard } from "./ask.js";
+import { Face, WAITING, doing, sessionHref, waitingOf } from "./frame.js";
+import { Held, Log, useTalk } from "./work.js";
 
 const AUTHOR = { persona: { id: "workflow-author", initials: "Wa" } };
 const MAX = 3000;
@@ -62,7 +61,7 @@ export function AuthorBuddy({ authors, nodes, inter }) {
         <button class="ow-btn" data-main="true" type="submit" disabled=${!words.trim() || s.busy}>${s.busy ? "Starting…" : "Write it with me"}</button></form>
       ${(s.note || s.error) && html`<p class=${s.error ? "fr-err" : "ow-small"} role="status">${s.error || s.note}</p>`}
       ${running.length > 0 && html`<div class="of-ideas">${running.map((a) => { const n = nodes[a.name], waits = waitingOf(inter, a.name).length > 0;
-        return html`<a class="fl-author" key=${a.name} href=${a.workflow ? `#/workflows/${encodeURIComponent(a.workflow)}` : sessionHref(a.name)}>${a.workflow ? `Working on ${a.workflow}` : "Working on your request"}<small>${waits ? "Waits for you" : n ? doing(n) : "Starting"}${a.draft ? ", has a draft" : ""}</small></a>`; })}</div>`}</div></section>`;
+        return html`<a class="fl-author" key=${a.name} href=${a.workflow ? `#/workflows/${encodeURIComponent(a.workflow)}` : sessionHref(a.name)}>${a.workflow ? `Working on ${a.workflow}` : "Working on your request"}<small>${waits ? WAITING : n ? doing(n) : "Starting"}${a.draft ? ", has a draft" : ""}</small></a>`; })}</div>`}</div></section>`;
 }
 
 // What stands beside the editor. here: what the author's panel says about the workflow and the chosen row.
@@ -77,7 +76,7 @@ export function AuthorPanel({ name, scope, authors, nodes, inter, reload, here, 
   const n = talk ? talk.messages.length : 0;
   useEffect(() => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; }, [n, cards.length, dock]);
   const last = talk && [...talk.messages].reverse().find((m) => m.role === "assistant");
-  const state = !author ? "Not running" : cards.length ? "Waits for you" : node ? doing(node) : "Starting";
+  const state = !author ? "Not running" : cards.length ? WAITING : node ? doing(node) : "Starting";
   const go = () => { if (words.trim() && !s.busy) s.send(words, () => setWords("")); };
   return html`<aside class="oe-author" aria-label="Workflow author">
     <div class="oe-who"><${Face} node=${{ ...AUTHOR, live: cards.length ? "waits" : node ? node.live : "ended" }} />
@@ -93,7 +92,7 @@ export function AuthorPanel({ name, scope, authors, nodes, inter, reload, here, 
         ${talk && !talk.messages.length && html`<p class="ow-soft">It has said nothing yet.</p>`}
         ${talk && html`<${Log} messages=${talk.messages} cut=${talk.cut} />`}
         ${author && error && html`<p class="fr-err" role="alert">The conversation can’t be read: ${error}. <a href=${sessionHref(author.name)}>Open the session</a></p>`}
-        ${cards.map((c) => html`<div class="ow-asked" key=${c.id}><${AskCard} item=${c} where="Needs you" reload=${reload} /></div>`)}</div>
+        ${cards.map((c) => html`<${Held} key=${c.id} item=${c} />`)}</div>
       <div class="oe-now">
         <div aria-live="polite">
           ${offer && html`<div class="oe-notice"><span>${offer.text}</span>${offer.go && html`<div class="oe-sugg"><button type="button" onClick=${offer.go}>${offer.label}</button></div>`}</div>`}

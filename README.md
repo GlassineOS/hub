@@ -176,8 +176,8 @@ through once when it makes it again, and a no goes back to it with your words. T
 Claude Code decides most commands itself, so from those you'll mostly see questions.
 
 Needs you opens by itself when a new card arrives, or on load when cards wait that you haven't put off. "Later" puts the
-cards shown off until a new one comes (remembered in this browser), and the count in the top bar stays yellow while any
-wait. It never takes the keys from a terminal you are typing in: it waits until you leave it or stop typing for 10
+cards shown off until a new one comes (remembered in this browser), and the bell in the top bar stays yellow, with their number, while any
+wait. It is the only thing in the hub that calls for you: a page says at most, in plain words, that a session waits. It never takes the keys from a terminal you are typing in: it waits until you leave it or stop typing for 10
 seconds. The exception is a permission the Steward asks for: its card opens at once, with focus on the heading, so a key you
 were typing can't answer it. A pull request a session opened is on GitHub already, so its card is settled and only links it; a session
 started under a workflow hands its result to its owner, not to you. A workflow stalled for 10 minutes, with no exit that

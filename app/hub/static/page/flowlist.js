@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The workflows at a glance (spec 014, 012 FR-105): where work starts, the longer ones as lines of steps with the running
 // work standing at its step, and the Workflow author on top. Everything from hubd's list and the sessions' own machines.
-import { html, useState } from "../vendor/preact-htm.js";
+import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { api, hash, count, useLoad, costLine } from "../app.js";
 import { Face, liveOf, sessionHref, titleOf, waitingOf, whoOf } from "./frame.js";
-import { AskCard } from "./ask.js";
 import { AuthorBuddy, changeCards, useAuthors } from "./flowauthor.js";
 import { plural } from "./flowdef.js";
 
@@ -46,7 +45,7 @@ export const running = (nodes, name) => Object.values(nodes).filter((n) => n.mac
 function WorkAt({ n, inter }) {
   const waits = waitingOf(inter, n.name).length > 0;
   const node = waits ? { ...n, cards: 1 } : n;
-  return html`<a class="of-work" data-waits=${waits || liveOf(n) === "waits" ? "true" : "false"} href=${sessionHref(n.name)}><${Face} node=${node} /><span>${titleOf(n)}<span class="ow-sr">, ${whoOf(n)}${waits ? ", waits for you" : ""}</span></span></a>`;
+  return html`<a class="of-work" data-waits=${waits || liveOf(n) === "waits" ? "true" : "false"} href=${sessionHref(n.name)}><${Face} node=${node} /><span>${titleOf(n)}<span class="ow-sr">, ${whoOf(n)}${waits ? ", waiting for your answer" : ""}</span></span></a>`;
 }
 
 function Flow({ w, initial, work, inter, about }) {
@@ -69,6 +68,9 @@ export function FlowList({ home, inter, reload }) {
   const nodes = (home && home.tree && home.tree.nodes) || {};
   const costOf = Object.fromEntries(((costs.data && costs.data.workflows) || []).map((c) => [c.workflow, costLine(c)]));
   const changes = changeCards(inter);
+  // a change is saved in Needs you: the list is read again then
+  const nChanges = useRef(changes.length);
+  useEffect(() => { if (nChanges.current !== changes.length) { nChanges.current = changes.length; got.reload(); } }, [changes.length]);
   const q = find.trim().toLowerCase();
   const hit = (w, ...words) => !q || [w.name, w.about, ...w.shape.map((s) => s.id), ...running(nodes, w.name).map(titleOf), ...words].join(" ").toLowerCase().includes(q);
   const initialOf = (w) => { const top = w.shape.find((s) => !s.parent); return top && top.id; };
@@ -96,9 +98,6 @@ export function FlowList({ home, inter, reload }) {
     ${columns.length > 0 && html`<section class="of-starts" aria-label="Where a workflow starts">${columns.map((c) => html`<div key=${c.name}><h2>${c.name}</h2>
       ${c.rows.map(({ w, s, first }) => { const n = first ? running(nodes, w.name).length : 0, waits = first && changes.some((x) => x.detail.scope.workflow === w.name);
         return html`<a class="of-start" key=${s.id} href=${flowHref(w.name)}><span><b>${s.label}</b>${n > 0 && html`<em>${n} running</em>`}</span><small>${OUT[s.result] || s.result}${s.lead ? " · leads the work" : ""}</small>${waits && html`<span><em data-waits="true">change waits</em></span>`}</a>`; })}</div>`)}</section>`}
-    ${changes.length > 0 && !q && html`<section class="ow-group" data-rank="0"><h2>Needs you</h2>${changes.map((c) => html`<article class="ow-w fl-change" key=${c.id}>
-      <div><h3><a href=${flowHref(c.detail.scope.workflow, { proposal: c.id, scope: c.detail.scope.scope === "org" ? "" : c.detail.scope.scope })}>${c.detail.scope.workflow}</a></h3></div>
-      <div class="ow-asks"><${AskCard} item=${c} where="Workflows" reload=${() => { got.reload(); reload(); }} /></div></article>`)}</section>`}
     ${long.length > 0 && html`<section class="ow-group"><h2>Several steps</h2>${long.map((w) => html`<${Flow} key=${w.name} w=${w} initial=${initialOf(w)} work=${running(nodes, w.name)} inter=${inter} about=${extra(w)} />`)}</section>`}
     ${ones.length > 0 && html`<section class="ow-group"><h2>One step, running now</h2><div class="of-ones">${ones.map((w) => html`<div class="of-one" key=${w.name}><div><a class="of-title" href=${flowHref(w.name)}>${w.name}</a><span class="ow-small ow-soft">${OUT[w.result] || w.result}</span></div>
       ${running(nodes, w.name).map((n) => html`<${WorkAt} key=${n.name} n=${n} inter=${inter} />`)}</div>`)}</div></section>`}
