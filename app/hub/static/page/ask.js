@@ -14,6 +14,13 @@ const MAX_TEXT = 2000; // hubd's, for an answer, a note and a reason
 const DRAFTS = new Map(); // by ask id
 const SENT = new Set(); // what was answered from a card in this page: Needs you keeps it in view until it's closed
 export const forgetSent = () => SENT.clear();
+// Why a decision went without your answer, or null where you answered it, here or on another page.
+export function wentWhy(row, sent = SENT) {
+  const why = row && row.kind === "decision" && !row.handled && !sent.has(row.id) && row.status !== "pending" && row.detail.why_ended;
+  if (!why) return null;
+  const words = String(why).replace(/^withdrawn: /, "");
+  return words.slice(0, 1).toUpperCase() + words.slice(1);
+}
 export function useDraft(id) {
   const [, draw] = useState(0);
   const set = (change) => { const now = DRAFTS.get(id) || {}; DRAFTS.set(id, { ...now, ...(typeof change === "function" ? change(now) : change) }); draw((n) => n + 1); };

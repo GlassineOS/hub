@@ -1005,6 +1005,9 @@ worded to match a likely query can reach a run about something else. So:
   no `work_search`, because a draft may go into a public repository.
 - A session held to a list sees only that list in `tools/list`, so it doesn't spend turns being refused. This is
   a convenience: what enforces the list is the token check on each call and `--allowedTools`.
+- A shell's environment, with the tool server's token in it, never goes on a command line, which any account on the computer
+  can read, and which the tmux server would keep showing for as long as it runs. It goes by a file only the hub's account can
+  read, in the account's runtime folder where there is one, and the shell removes it as it starts.
 - The hub types into a session only for a login: a preset button's text with a checked item name, Esc, or the words you
   type in its message field (`agent.say`, any Claude session, the Steward included). No tool call and no session's token reaches
   this. It pastes only once the session's turn has ended with its prompt empty, as Enter could answer a question or send a draft.

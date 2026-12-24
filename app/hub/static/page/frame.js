@@ -33,6 +33,7 @@ const LIVE = { working: "Working", idle: "Idle", stopped: "Stopped", ended: "End
 export const WAITING = LIVE.waits;
 export const waitingOf = (inter, name) => inter.items.filter((r) => r.status === "pending" && r.session === name);
 export function doing(node) {
+  if (liveOf(node) === "idle" && node.idle_for) return `Waiting for ${node.idle_for}`;
   if (liveOf(node) !== "working") return LIVE[liveOf(node)] || node.live;
   const m = node.machine;
   return m && !m.one_state && m.state ? `Working, ${m.state.replaceAll(/[-_]/g, " ")}` : "Working";

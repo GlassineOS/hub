@@ -69,6 +69,8 @@
 .st-more > .dock-sees { padding: 0; border: 0; } .st-more > :is(.dock-model, .dock-plan) { flex-basis: 100%; }
 
 @media (max-width: 1100px) { .ow .fr-who { display: none; } }
+.ow-chatdo { display: flex; flex-wrap: wrap; gap: 8px; }
+.ow .ow-chatflow { padding: 14px 32px; border-bottom: 1px solid var(--rule); }
 @media (max-width: 760px) {
   .fr { padding-bottom: 64px; }
   .fr > .ow, .fr-body > .ow, .fr-content > .ow { padding-bottom: 0; }

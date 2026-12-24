@@ -517,6 +517,23 @@ def test_a_workflow_that_needs_more_than_its_owner_waits_for_an_approval_above_i
     asyncio.run(go())
 
 
+def test_a_report_about_a_start_that_is_asked_for_already_isnt_sent(hub):
+    """FR-135: the first trial showed the same request twice, and the second vanished when the first was answered."""
+    h, a, _judge = hub
+
+    async def go():
+        name = await owner(h, a)
+        said = await op(h, "managed.start", token(a, name), entry="greedy")
+        assert "starts by itself once given" in said["why"]
+        words = {"kind": "blocker", "proposal": "Approve it."}
+        got = await op(h, "managed.report", token(a, name), evidence="I can't start greedy: it holds more.", **words)
+        assert not got["ok"] and "waits for a yes already" in got["error"]
+        assert len(h.decisions.open_approvals(name)) == 1
+        other = await op(h, "managed.report", token(a, name), evidence="The issue contradicts itself.", **words)
+        assert other["ok"], "anything else still goes up"
+    asyncio.run(go())
+
+
 def test_a_starts_card_is_in_plain_words_and_names_what_has_none(hub):
     """FR-133: the first real one was a list of tool names nobody could weigh."""
     from hubd import rights

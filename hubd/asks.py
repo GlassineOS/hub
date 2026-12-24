@@ -78,6 +78,23 @@ def _same(arguments) -> str:
     return json.dumps(arguments, sort_keys=True)
 
 
+FILLER = frozenset(("", "continue", "dummy", "go on", "n/a", "na", "next", "none", "nothing", "ok", "placeholder", "proceed", "skip", "tbd", "test", "todo"))
+
+
+def asks_nothing(tool_input) -> str | None:
+    """Why a question isn't put to the person: its words are a stand-in, or it leaves only one thing to answer (003 FR-028).
+    Agents have used the question tool as a pause between two steps."""
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    for q in questions if isinstance(questions, list) else ():
+        if not isinstance(q, dict) or not isinstance(q.get("question"), str):
+            return None  # not one this can read: said as such where it is taken in
+        options = q.get("options")
+        if q["question"].strip().strip(".?!…").lower() in FILLER or (isinstance(options, list) and len(options) == 1):
+            return ("Not shown to the person: this asks them nothing they could decide. If you need their answer, ask a whole question with at "
+                    "least two answers to choose from. If you don't, carry on: no question is needed between steps.")
+    return None
+
+
 def _questions(tool_input) -> list[dict]:
     questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
     if not (isinstance(questions, list) and 0 < len(questions) <= MAX_QUESTIONS):

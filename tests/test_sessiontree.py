@@ -2,6 +2,7 @@
 """Sessions › Running as a tree (004 User Story 3, FR-012 to FR-015, FR-024; 001 FR-002): a real owner run through its
 states with Agents, Machines and Managed as test_managed sets them up, and the pure arranging on hand-made nodes."""
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -270,3 +271,20 @@ def test_an_entrys_note_names_the_owner_for_the_maintainer():
         "engineer's session for this round has ended."
     assert sessiontree.owner_note("fixer's start waits for an approval above you; it starts once that is given.", "impl") == \
         "fixer's start waits for an approval above impl; it starts once that is given."
+
+
+def test_an_idle_session_says_what_it_waits_for():
+    """004 FR-032: all four sessions of the first trial read "Idle" while GitHub's checks ran, as if they had stopped."""
+    from hubd.instances import Instance
+    from hubd.sessiontree import idle_for
+    inst = Instance.new((Path(__file__).resolve().parents[1] / "agents" / "workflows" / "implementor.toml").read_text(), 0)
+    pr = [{"kind": "pr", "repo": "pim", "number": 12, "state": "OPEN"}]
+    assert inst.state == "implement" and idle_for(inst, ["engineer"], pr) == "its engineer" and idle_for(inst, [], []) == "its engineer"
+    inst.entry("engineer")["returns"] = {"status": "done"}
+    assert idle_for(inst, [], []) == "a pull request" and idle_for(inst, [], pr) == "GitHub's checks on pim#12"
+    inst.state = "review"
+    assert idle_for(inst, [], pr) == "its reviewer"
+    inst.state = "merge-ready"
+    assert idle_for(inst, [], pr) == "pim#12 to be merged"
+    inst.state = "merged"
+    assert idle_for(inst, [], pr) == "" and idle_for(None, [], pr) == ""

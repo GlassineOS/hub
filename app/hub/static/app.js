@@ -2478,7 +2478,7 @@ function SessionSpec({ session, manifest: m, error }) {
 // here: the Work item it's embedded in. seen: what the Steward sees, for its preset buttons.
 // onView(mode): it was moved between embedded and background. onEnded(reply): Stop ended it. onResume: Claude ended, resume it.
 // after: run once a button, Esc or a move has gone through (the Steward panel reloads its state, so the queued count follows).
-function SessionView({ session, mode = "full", asks, here, seen, buttons, queued = 0, after, onView, onEnded, onResume, onGone, onClose, children }) {
+function SessionView({ session, mode = "full", outer = false, asks, here, seen, buttons, queued = 0, after, onView, onEnded, onResume, onGone, onClose, children }) {
   const a = session.agent;
   const name = session.name;
   const full = mode === "full", compact = mode === "compact";
@@ -2539,14 +2539,14 @@ function SessionView({ session, mode = "full", asks, here, seen, buttons, queued
       ${designing && html`<a class="button plain" href=${hash("design", { name })}>Design view</a>`}
       ${!full && html`<a class="button plain" href=${hash("shells", { name })}>Open in Sessions</a>`}
       ${full && onClose && html`<button class="plain" onClick=${onClose}>Detach</button>`}
-      <button class="plain" disabled=${act.busy} onClick=${stop}>${a ? "Stop…" : "End…"}</button></span></header>`;
+      ${!outer && html`<button class="plain" disabled=${act.busy} onClick=${stop}>${a ? "Stop…" : "End…"}</button>`}</span></header>`;
   const pills = !compact && !tile && (covers.length > 0 || prs.length > 0) && html`<div class="svitems">
     ${covers.length > 0 && html`<span class="row" style="gap: 6px"><span class="eyebrow">Covers</span><${ItemPill} ...${here ? covers.find((c) => `${c.repo}#${c.number}` === here) || covers[0] : covers[0]} /></span>`}
     ${others.length > 0 && html`<nav class="row" style="gap: 6px" aria-label="Also on these items"><span class="eyebrow">Also on these items</span>${others.map((c) => html`<${ItemPill} ...${c} />`)}</nav>`}
     ${prs.length > 0 && html`<span class="row" style="gap: 6px"><span class="eyebrow">Pull requests</span>${prs.map((p) => html`<${ItemPill} kind="pr" repo=${p.repo} number=${p.number} state=${p.state ? String(p.state).toLowerCase() : undefined} />`)}</span>`}</div>`;
   // 012 FR-081: the Workflow row, with the long chip, and the machine panel it opens in place.
   // A session from before workflow instances has none until its machine is first read: opening the panel makes it.
-  const wfrow = !compact && !tile && a && html`<div class="svwf">
+  const wfrow = !compact && !tile && !outer && a && html`<div class="svwf">
     <span class="eyebrow">Workflow</span>${chip && html`<${StateChip} machine=${a.machine} ended=${a.ended} size="lg" />`}
     <span class="small soft" style="flex: 1 1 200px">${!chip ? "no machine yet: open it to start one from its action" : a.machine.one_state ? `one-state workflow ${a.machine.workflow}, from its action` : `${a.machine.workflow}${a.machine.paused ? " · paused" : ""}`}</span>
     <button type="button" class=${`il-btn${chip && chip.kind === "waits" && !machineOpen ? " wfwaits" : ""}`} aria-expanded=${machineOpen ? "true" : "false"} aria-controls=${`mp-${hid}`}
@@ -5243,7 +5243,7 @@ function Hub({ host: first, route, onOut }) {
 
 // What the pages in ./page share with this file. They import it back, and use it only while they draw.
 export { pillState, seenFrom, api, post, hash, count, ago, launch, needsYou, useLoad, useAct, usePhone, hostProblems, UsageMeter, Md, STEWARD, SessionView,
-  useModal, KIND_LABEL, handledWords, resultTitle,
+  useModal, useConfirm, MachinePanel, KIND_LABEL, handledWords, resultTitle,
   TerminalView, ScreenDialog, BreakDialog, askWhy, InteractionCard, AskContent, answerAt, askResult, toolTitle, shownLabel,
   waitedWords, SaveDialog, ProposeDialog, MachineDiagram, replayWords, costLine, receivesPreview, whenAgo, ResultView, copyText, seenRepos, Transcript };
 

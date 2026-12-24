@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Work (spec 014): the organization at a glance, its pieces of work with who is on them, one piece, one session's conversation.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { count, hash, launch, post, useAct, useLoad, api, Md, SessionView, TerminalView, ScreenDialog, askWhy, needsYou, STEWARD } from "../app.js";
+import { count, hash, launch, post, useAct, useLoad, api, Md, SessionView, MachinePanel, useConfirm, TerminalView, ScreenDialog, askWhy, needsYou, STEWARD } from "../app.js";
 import { Face, WAITING, doing, forWords, liveOf, pieceHref, sessionHref, titleOf, waitingOf, whoOf } from "./frame.js";
 import { askedOf } from "./ask.js";
 import { eventWords } from "./flowdef.js";
@@ -189,10 +189,19 @@ export function Chat({ node, session, inter, asks, reload, extra, terminal, wher
   useEffect(() => { if (chat && stick.current && n) window.scrollTo(0, document.documentElement.scrollHeight); }, [talk, chat, cards.length]);
   const refs = (node.items || []).filter((i) => i.number).map((i) => `${i.repo}#${i.number}`);
   const ended = node.live === "ended" || node.live === "stopped";
-  return html`<section class="ow-chat" aria-label=${`${whoOf(node)}, ${titleOf(node)}`}>
+  // the Steward's page has its own controls, and a plain terminal ends in its own view
+  const own = Boolean(node.persona) && node.name !== STEWARD;
+  const [confirm, dialog] = useConfirm(), stopping = useAct(reload), [flow, setFlow] = useState(false);
+  const stop = () => confirm({ title: "Stop this session?", danger: true, label: "Stop session", text: `Stops ${titleOf(node)} (${node.name}) and everything running in its terminal. Its conversation can be resumed later.` },
+    () => stopping.run(() => api(`shells/${encodeURIComponent(node.name)}`, { method: "DELETE" })));
+  return html`${dialog}<section class="ow-chat" aria-label=${`${whoOf(node)}, ${titleOf(node)}`}>
     <div class="ow-chathead"><${Face} node=${cards.length ? { ...node, cards: 1 } : node} />
       <div><h2>${whoOf(node)}</h2><p class="ow-small ow-soft">${[...refs, cards.length ? WAITING : doing(node), forWords(node.seconds)].join(" · ")}${byTrigger(node) && html` · <a href=${hash(`workflows/${encodeURIComponent(node.origin.workflow)}`)}>${byTrigger(node)}</a>`}</p></div>
-      ${node.persona && html`<div class="ow-seg" role="group" aria-label="Show as"><button aria-pressed=${chat ? "true" : "false"} onClick=${() => setMode("chat")}>Chat</button><button aria-pressed=${chat ? "false" : "true"} onClick=${() => setMode("terminal")}>Terminal</button></div>`}</div>
+      ${node.persona && html`<div class="ow-seg" role="group" aria-label="Show as"><button aria-pressed=${chat ? "true" : "false"} onClick=${() => setMode("chat")}>Chat</button><button aria-pressed=${chat ? "false" : "true"} onClick=${() => setMode("terminal")}>Terminal</button></div>`}
+      ${own && html`<div class="ow-chatdo">${node.machine && html`<button class="ow-btn" data-plain="true" aria-expanded=${flow ? "true" : "false"} onClick=${() => setFlow(!flow)}>${flow ? "Hide the workflow" : "Show the workflow"}</button>`}
+        ${!ended && html`<button class="ow-btn" data-plain="true" disabled=${stopping.busy} onClick=${stop}>${stopping.busy ? "Stopping…" : "Stop…"}</button>`}</div>`}</div>
+    ${stopping.error && html`<p class="fr-err" role="alert">${stopping.error}</p>`}
+    ${own && flow && node.machine && html`<div class="hub-old ow-chatflow"><${MachinePanel} name=${node.name} onMoved=${reload} /></div>`}
     ${extra}
     ${chat ? html`<div class="ow-log">
         ${talk ? html`<${Log} messages=${talk.messages} cut=${talk.cut} />` : !error && html`<p class="ow-soft">Loading…</p>`}
@@ -202,7 +211,7 @@ export function Chat({ node, session, inter, asks, reload, extra, terminal, wher
         ${cards.map((c) => html`<${Held} key=${c.id} item=${c} />`)}
         <div ref=${end}></div></div>
       ${html`<${Write} key=${node.name} name=${node.name} where=${where} first=${first} hint=${hint} off=${ended ? "It has ended. Open the terminal to resume it." : cards.some((c) => c.kind === "question") ? "Answer its question first" : null} after=${again} />`}`
-    : html`<div class="hub-old">${terminal || session ? terminal || html`<${SessionView} key=${node.name} session=${session} mode="full" asks=${asks} onEnded=${reload} onGone=${reload} />`
+    : html`<div class="hub-old">${terminal || session ? terminal || html`<${SessionView} key=${node.name} session=${session} mode="full" outer=${own} asks=${asks} onEnded=${reload} onGone=${reload} />`
         : html`<p>Its terminal isn't running. <a href=${hash("shells", { tab: "all", name: node.name })}>Open it under All sessions</a> to resume it.</p>`}</div>`}
   </section>`;
 }
