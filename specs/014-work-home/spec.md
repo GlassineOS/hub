@@ -182,6 +182,17 @@ say, and tell the two apart.
   proposes MUST be marked in the rows, and kept or undone by the maintainer. Only the maintainer saves.
 - **FR-028**: Settings that are fixed for the hub's own workflows MUST be shown as such, with the reason.
 
+**Agents**
+
+- **FR-030**: One page MUST show every agent: who it is, what it is told about itself, the workflows it carries out, what it
+  runs on for each and whose choice that is, and who it is on GitHub.
+- **FR-031**: What an agent runs on MUST be the hub's own answer for a session started now, and MUST say when the agent's own
+  choice doesn't fit a workflow.
+- **FR-032**: The maintainer MUST be able to choose the model for each kind of work and for each agent, and to add, change and
+  remove the settings they choose from, on that page.
+- **FR-033**: An agent's GitHub App MUST be created, installed and replaced from its entry, which says what its workflows need
+  on GitHub and what it means to have none.
+
 ### Key Entities
 
 - **Piece of work**: open items and sessions that belong together, across repositories.

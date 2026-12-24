@@ -1403,7 +1403,25 @@ class Agents:
         view["personas_known"] = [{"id": p, "name": entry["name"]} for p, entry in self.library.families.items()]
         view["personas_known"] += [{"id": p, "name": p.capitalize()} for p in harness.HEADLESS]
         view["actions"] = {a["id"]: harness.levels_of(a) for a in self.library.actions.values()}
+        view["agents"] = [{"id": p, **entry, "text": self.library.text("personas", p), "runs": self._runs_on(p)}
+                          for p, entry in self.library.families.items()]
         return view
+
+    def _runs_on(self, persona: str) -> list[dict]:
+        """What a persona's sessions start with, for each action it carries out: the profile or Claude model `defaults` would
+        take, whose choice that is (the persona's own, its level's, or the action's), and why its own was passed over."""
+        rows = []
+        for a in self.library.actions.values():
+            if persona not in a["personas"]:
+                continue
+            profile, passed = self.profiles.choose(a, persona)
+            own = profile is not None and profile["name"] == self.profiles.load()["personas"].get(persona) and passed is None
+            rows.append({"action": a["id"], "workflow": a["workflow"], "title": a["title"], "managed_only": bool(a.get("managed_only")),
+                         "level": profile["level"] if profile else (harness.levels_of(a) or [None])[0],
+                         "from": "agent" if own else "level" if profile else "workflow", "passed": passed,
+                         **({k: profile[k] for k in ("harness", "model", "effort")} | {"profile": profile["name"]} if profile
+                            else {"harness": harness.CLAUDE, "model": self._usual_model(a), "effort": a["efforts"][0], "profile": None})})
+        return rows
 
     async def _check_harness(self, config: dict) -> None:
         if harness.of(config) != harness.PI:

@@ -366,7 +366,7 @@ def test_a_permission_the_steward_asks_for_doesnt_wait_for_quiet():
         return [stewardAsks(card({}), ["a"], "steward"), stewardAsks(card({}), [], "steward"), stewardAsks(card({ session: "x" }), ["a"], "steward"),
                 stewardAsks(card({ kind: "question" }), ["a"], "steward"), stewardAsks(card({ status: "denied" }), ["a"], "steward")];""")
     assert got == [True, False, False, False, False], "put off, another session's, a question and an answered one all wait as before"
-    assert "dialogOpen: MODALS.some(inTheWay), urgent }" in source and 'classList.contains("steward-sheet")' in source
+    assert "dialogOpen: MODALS.length > 0, urgent }" in source
 
 
 def test_closing_needs_you_puts_off_only_what_it_showed_when_it_opened():
@@ -523,21 +523,9 @@ def test_the_host_checks_come_from_hubd_and_fall_back_to_gh_and_tmux_for_an_olde
     assert got == [["tmux"], [["gh", "No GitHub access"]], [], ["tmux"]]
 
 
-def test_editing_a_profile_keeps_its_place_and_its_defaults():
-    """specs/013 FR-013: a rename carries the defaults; a new level drops the old level's default."""
-    got = run(["profileEdited"], """
-        const list = [{ name: "A", level: "standard" }, { name: "B", level: "deep" }];
-        const edit = (next) => profileEdited(list, { reviewer: "A", steward: "B" }, { standard: "A", deep: "B" }, "A", next);
-        return [edit({ name: "C", level: "standard" }), edit({ name: "A", level: "light" })];""")
-    renamed, moved = got
-    assert [p["name"] for p in renamed["profiles"]] == ["C", "B"]
-    assert renamed["personas"] == {"reviewer": "C", "steward": "B"} and renamed["levels"] == {"standard": "C", "deep": "B"}
-    assert moved["personas"] == {"reviewer": "A", "steward": "B"} and moved["levels"] == {"deep": "B"}
-
-
 def test_the_device_card_offers_its_buttons_with_words_and_a_dialog_that_keeps_nothing():
     source = APP.read_text()
-    card = source[source.index("const USB_WHY"):source.index("const GO_ACTIONS")]
+    card = source[source.index("const USB_WHY"):source.index("// --- the queue view")]
     for needle in ("Ask the device now", "Show its screen", "Take another", "Break the lock…", "aria-describedby", "alt=", "useModal(ref)",
                    "holder.ended", "It isn't on USB", "<${Err}"):
         assert needle in card, needle

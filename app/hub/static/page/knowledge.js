@@ -3,7 +3,7 @@
 // and the work items, the topics there are, one notes topic or docs page, and the Archivist beside them. Notes are only on this
 // computer and say so on every row; what you search for never goes into the address.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { api, post, hash, count, ago, launch, useLoad, useAct, ResultView, answerAt, copyText, needsYou, seenRepos } from "../app.js";
+import { pillState, api, post, hash, count, ago, launch, useLoad, useAct, ResultView, answerAt, copyText, needsYou, seenRepos } from "../app.js";
 import { Face, doing, sessionHref, whoOf } from "./frame.js";
 import { useTalk, itemHref } from "./work.js";
 
@@ -360,7 +360,7 @@ function WorkRow({ r, nodes, ui, pins, onPin }) {
   const pinned = pins.some((p) => p.label === pin.label);
   const item = docs ? null : { kind: r.kind, repo: r.repo, number: r.number };
   const on = item ? Object.values(nodes).filter((n) => n.live !== "ended" && (n.items || []).some((i) => i.repo === r.repo && i.number === r.number)) : [];
-  const how = docs ? ["¶", "Docs", "go"] : r.state && r.state.toLowerCase() !== "open" ? ["×", r.state.toLowerCase() === "merged" ? "Merged" : "Closed", "soft"] : ["○", r.kind === "pr" ? "Pull request" : "Issue", "run"];
+  const how = docs ? ["¶", "Docs", "go"] : r.state && r.state.toLowerCase() !== "open" ? ["×", r.state.toLowerCase() === "merged" ? "Merged" : "Closed", "soft"] : ["○", r.kind === "pr" ? { draft: "Draft pull request", failing: "Pull request, checks fail", running: "Pull request, checks run" }[pillState("pr", r)] || "Pull request" : "Issue", "run"];
   return html`<${Unit} id=${key} open=${!!ui.rows[key]} onToggle=${() => ui.toggle(key)} how=${how} pub=${true}
       claim=${html`<${Marked} text=${r.title} marks=${r.title_marks} />`}
       meta=${[docs ? "docs.glassine.org" : key, r.score == null ? `words ${Math.round((r.words || 0) * 100)}%` : `meaning ${r.score.toFixed(2)}`, on.length ? `${count(on.length, "session")} on it` : null].filter(Boolean).join(" · ")}>

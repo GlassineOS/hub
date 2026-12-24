@@ -242,14 +242,14 @@ which one is in use. Don't keep secrets in this file: its values are written to 
 start script.
 
 **Harnesses and profiles.** A session runs in Claude Code or in [pi](https://github.com/earendil-works/pi). Under
-Sessions › Profiles you make a profile (a harness, a model, an effort and a level: deep, standard or light) and set the
+**Agents** you make a model setting, called a profile (a harness, a model, an effort and a level: deep, standard or light) and set the
 default per persona and per level; the planner and drafter have one too. Launch starts with the persona's default if the
 action allows its level, else the level's, else the action's own Claude model, and you can pick another there. With no
 profile set, everything runs on Claude Code. pi offers the models its own setup has, so sign in or add a provider in pi
 first; name another binary with `HUBD_PI` in `agents.env`. Claude models run in Claude Code only. What differs is in
 `SECURITY.md`, Harnesses: a full pi session runs commands unasked.
 
-Personas can post as GitHub Apps of their own, not as you. Create one from the GitHub Apps page
+Personas can post as GitHub Apps of their own, not as you. Create one from its entry on the Agents page
 (More, GitHub Apps), or, without a running hub:
 
 ```sh

@@ -721,8 +721,8 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         page posts them, with the login, to apps_convert."""
         code, state = request.query_params.get("code", ""), request.query_params.get("state", "")
         if not (_GITHUB_TOKEN.fullmatch(code) and _GITHUB_TOKEN.fullmatch(state)):
-            return RedirectResponse("/#/apps?failed=1", 303, headers={"Cache-Control": "no-store"})
-        return RedirectResponse(f"/#/apps?{urlencode({'code': code, 'state': state})}", 303, headers={"Cache-Control": "no-store"})
+            return RedirectResponse("/#/agents?failed=1", 303, headers={"Cache-Control": "no-store"})
+        return RedirectResponse(f"/#/agents?{urlencode({'code': code, 'state': state})}", 303, headers={"Cache-Control": "no-store"})
 
     async def healthz(_request: Request) -> Response:
         """For deploy/update.sh and a container check: that the app answers, and which commit it was built from. No login, and

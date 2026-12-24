@@ -1128,14 +1128,14 @@ def test_the_header_has_its_views_needs_you_new_work_and_the_meter():
     """A static check: the page isn't run here. FR-082-FR-086a, 007 FR-003, and the old addresses still land somewhere."""
     script = _app_js()
     frame = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page" / "frame.js").read_text()
-    # 014 FR-001: four pages in the bar, and every other page behind More.
+    # 014 FR-001: five pages in the bar, and every other page behind More.
     nav = re.search(r"const NAV = \[(.*?)\];", frame)[1]
-    assert re.findall(r'\["(\w+)", "([^"]+)"\]', nav) == [("overview", "Work"), ("roadmap", "Roadmap"), ("knowledge", "Knowledge"), ("workflows", "Workflows")]
+    assert re.findall(r'\["(\w+)", "([^"]+)"\]', nav) == [("overview", "Work"), ("roadmap", "Roadmap"), ("knowledge", "Knowledge"), ("workflows", "Workflows"), ("agents", "Agents")]
     more = re.search(r"const MORE = \[(.*?)\];", frame, re.S)[1]
     views = re.search(r"const views = \{(.*?)\};", script)[1]
-    for key in ("work", "shells", "device", "apps", "status"):
+    for key in ("work", "shells", "device", "status"):
         assert f'["{key}", ' in more and re.search(rf"\b{key}: \w+", views), key
-    assert "docs" not in views
+    assert re.search(r"\bagents: \w+", views) and "docs" not in views and "apps" not in views
     for gone in ("function DeviceView(", "function DocsTabs(", "function Docs(", "function Budget(", "nav-count"):
         assert gone not in script, gone
     # Old addresses: the Work pages are tabs, Docs is Knowledge (its notes tab is Notes).
@@ -3137,10 +3137,10 @@ def test_github_sends_the_maintainer_back_to_the_page_with_no_login_needed(clien
     # The redirect from github.com is cross-site, so the strict cookie isn't sent: the callback asks for no login and only
     # moves code and state into the fragment, where no request carries them.
     r = client.get("/apps/callback?code=abcdefgh12&state=s_tate-123456", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/#/apps?code=abcdefgh12&state=s_tate-123456"
+    assert r.status_code == 303 and r.headers["location"] == "/#/agents?code=abcdefgh12&state=s_tate-123456"
     assert r.headers["cache-control"] == "no-store"
     for bad in ("/apps/callback", "/apps/callback?code=x&state=abcdefghij", "/apps/callback?code=abcdefgh12&state=a%22%3E%3Cb"):
-        assert client.get(bad, follow_redirects=False).headers["location"] == "/#/apps?failed=1"
+        assert client.get(bad, follow_redirects=False).headers["location"] == "/#/agents?failed=1"
 
 
 def test_the_code_reaches_hubd_only_with_a_login_and_the_key_never_comes_back(client, hubd):

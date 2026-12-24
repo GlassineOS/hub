@@ -403,7 +403,7 @@ function Board({ project, ctx, hit }) {
         const rows = f && f.byRepo.length ? f.byRepo : i.progress || [];
         const order = (dir) => ctx.order(i.id, i.id, col.items.map((x) => x.id), dir, data.columns.flatMap((c) => c.items).sort((a, b) => a.at - b.at).map((x) => x.id));
         return html`<article class="rm-tile" key=${i.id}>
-          ${f ? html`<button class="of-title" onClick=${() => ctx.show(f.goal.ref)}>${i.title}</button>` : ref ? html`<a class="of-title" href=${itemHref({ kind, repo: i.repo, number: i.number })}>${i.title}</a>` : html`<b>${i.title}</b>`}
+          ${f ? html`<button class="of-title" onClick=${() => ctx.show(f.goal.ref)}>${i.title}</button>` : ref ? html`<a class="of-title" href=${itemHref({ kind, repo: i.repo, number: i.number })}>${i.title}</a>` : data.url ? html`<a class="of-title" href=${data.url} target="_blank" rel="noopener noreferrer">${i.title}</a>` : html`<b>${i.title}</b>`}
           <p class="rm-meta">${ref ? html`<a class="ow-mono" href=${hash("work", { tab: kind === "pr" ? "prs" : "issues", repo: i.repo, item: i.number, ...(kind === "issue" ? { road: 1 } : {}) })}>${ref}</a>` : html`<span>Draft on the board</span>`}${f && html`<span class="rm-pill" data-tone=${f.tone}>${f.status}</span>`}</p>
           ${i.note && html`<p class="ow-small ow-soft">${i.note}</p>`}
           ${kind === "issue" && ref && (rows.length ? html`<div><${Progress} rows=${rows} /></div>` : html`<p class="ow-small ow-soft">No issues are part of it yet.</p>`)}

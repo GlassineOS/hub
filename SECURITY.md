@@ -231,7 +231,7 @@ A new restriction has to name the threat it stops, or be listed here as a guard.
   one. Its rights are checked again against its action's workflow as it is now (for a session that can move, its current
   state's grant), and it refuses if they don't
   fit. The conversation itself comes back as it was, including any outsider's text it had read.
-- **Personas on GitHub.** A persona with a GitHub App (`apps.toml`, made from the GitHub Apps page or by
+- **Personas on GitHub.** A persona with a GitHub App (`apps.toml`, made from the Agents page or by
   `deploy/create-app.py`; see "Creating a persona's App") makes its writes as that App: GitHub limits it to the App's
   permissions and the repositories it's installed on, and its name shows it's an agent. Its
   reads stay on the hub's login. hubd chooses the App from the session's tool token, and if it
@@ -270,7 +270,7 @@ A new restriction has to name the threat it stops, or be listed here as a guard.
 
 ## Creating a persona's App
 
-- **GitHub's manifest flow, with one confirm on GitHub.** The GitHub Apps page asks hubd for a persona's manifest and posts it,
+- **GitHub's manifest flow, with one confirm on GitHub.** The Agents page asks hubd for a persona's manifest and posts it,
   as a plain form from your browser, to GitHub's new-App form for the organization; you press Create there. The page's CSP lets a
   form go to `https://github.com` and nowhere else, and the page refuses a manifest URL that isn't GitHub's. The manifest is
   private, with no webhook and no events, and asks for what the persona's workflows need: the union, over every state its

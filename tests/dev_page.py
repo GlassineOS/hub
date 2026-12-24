@@ -30,7 +30,7 @@ from hub import web  # noqa: E402
 from hub.github import GitHub  # noqa: E402
 from hub.hubd_client import GhError, Hubd, HubdError  # noqa: E402
 from hub.workstore import WorkStore  # noqa: E402
-from hubd import interactions  # noqa: E402
+from hubd import apps, interactions  # noqa: E402
 from hubd.asks import AskError, Asks  # noqa: E402
 from hubd.sessiontree import arrange  # noqa: E402
 
@@ -310,6 +310,12 @@ def build(work: Path | None, empty: bool, port: int, with_board: str = "", folde
     real = dev_hubd.build(folder / "hubd.sock", {"DEV_PASSWORD": "example", "DEV_STATE": str(folder / "state"), "DEV_CLAUDE": "false", "DEV_WORKSPACE": str(folder / "ws")})
     real.authenticate = lambda *_a: True
     hubd = PageHubd(real, empty)
+    real.app_creation = apps.Creation(apps.Apps(folder / "apps.toml"), real.agents.library)
+    if not empty:  # what the Agents page shows: three Apps, whose keys don't exist, and a few models
+        (folder / "apps.toml").write_text("".join(f'[{p}]\napp_id = 1\nslug = "glassine-{p}"\nkey = "/nonexistent"\n\n' for p in ("reviewer", "steward", "repo-maintainer")))
+        real.agents.profiles.save({"profiles": [{"name": n, "harness": "claude", "model": m, "effort": e, "level": level}
+                                                for n, m, e, level in (("deep", "opus", "high", "deep"), ("usual", "sonnet", "medium", "standard"), ("quick", "haiku", "low", "light"))],
+                                   "personas": {"reviewer": "usual"}, "levels": {"deep": "deep", "standard": "usual"}})
     if os.environ.get("ARCHIVIST") and not empty:  # a running Archivist, for the field that then sends to it
         hubd.sessions = [*hubd.sessions, session("example-archivist", "archivist", "idle", 4, "Keeps the notes", action="notes-compact")]
     if os.environ.get("WORKFLOWS") and not empty:  # an author with a draft and a past run, for the workflow pages

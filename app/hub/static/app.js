@@ -9,6 +9,7 @@ import { PiecePage, StewardChat, WorkHome } from "./page/work.js";
 import { RoadmapPage } from "./page/roadmap.js";
 import { KnowledgePage } from "./page/knowledge.js";
 import { FlowsPage } from "./page/workflows.js";
+import { AgentsPage } from "./page/agents.js";
 
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -752,81 +753,6 @@ function RepoCopies() {
   </section>`;
 }
 
-// --- the personas' GitHub Apps (012 FR-032) ----------------------------------------------------------------------------
-// hubd writes the manifest and keeps the nonce, the code exchange and the key; this page posts the manifest form to GitHub
-// from your browser, as GitHub's manifest flow wants, and hands GitHub's code back to hubd.
-const PERMISSION_WORDS = { contents: "Contents", metadata: "Metadata", issues: "Issues", pull_requests: "Pull requests", actions: "Actions",
-  administration: "Administration", organization_projects: "Organization projects" };
-function permissionWords(permissions) {
-  return Object.entries(permissions || {}).map(([name, level]) => `${PERMISSION_WORDS[name] || name}: ${level}`).join(" · ");
-}
-function appState(row) {
-  if (!row.app) return "No App yet: its writes go out as you";
-  if (row.installed === true) return `Has an App, ${row.slug}, installed in the organization`;
-  return `Has an App, ${row.slug}; whether it's installed isn't checked here`;
-}
-
-// GitHub's manifest flow: a plain form post, from this page, to the URL hubd gave, never anywhere but github.com.
-function submitManifest(url, manifest) {
-  if (!String(url).startsWith("https://github.com/")) throw new Error("the manifest doesn't go to GitHub");
-  const form = document.createElement("form");
-  form.method = "post";
-  form.action = url;
-  const field = document.createElement("input");
-  field.type = "hidden";
-  field.name = "manifest";
-  field.value = JSON.stringify(manifest);
-  form.append(field);
-  document.body.append(form);
-  form.submit();
-}
-
-const convertedStates = new Set(); // a state goes to hubd once, even if the page draws again
-function AppsPage({ query }) {
-  const list = useLoad(() => api("apps"), []);
-  const [made, setMade] = useState(null);
-  const [replacing, setReplacing] = useState(null);
-  const finish = useAct(() => list.reload());
-  const create = useAct();
-  useEffect(() => {
-    const { code, state } = query;
-    if (!code && !state) return;
-    history.replaceState(null, "", hash("apps")); // the code works once, but it shouldn't stay in the address or the history
-    if (!code || !state || convertedStates.has(state)) return;
-    convertedStates.add(state);
-    finish.run(async () => setMade(await post("apps/convert", { code, state })));
-  }, []);
-  const start = (persona, replace) => create.run(async () => {
-    const reply = await post("apps/manifest", { persona, replace });
-    submitManifest(reply.url, reply.manifest);
-  });
-  const rows = list.data ? list.data.apps.filter((r) => r.persona) : [];
-  const tableError = list.data && list.data.apps.find((r) => r.error);
-  return html`<main class="page"><div class="stack tight"><${Eyebrow} soft>Settings<//><h1>GitHub Apps</h1></div>
-    <p class="small soft">Each persona posts on GitHub as its own App, so its work shows it came from an agent. Creating one opens GitHub's form with the App already described: you press Create there, and GitHub sends you back here. Its private key stays with hubd on this computer.</p>
-    ${query.failed && html`<div class="notice" role="status"><span>GitHub's answer didn't carry a code and a state, so nothing was created here. Start again below.</span></div>`}
-    ${finish.busy && html`<div class="notice quiet" role="status"><span>Finishing the App with GitHub…</span></div>`}
-    <${Err} text=${finish.error} />
-    ${made && html`<div class="notice" role="status"><span class="grow"><b>Created ${made.slug}</b> for ${made.persona}${made.replaced ? ", in place of its earlier App" : ""}. Next, install it on the organization: GitHub asks whether it gets all repositories or the ones you choose.</span>
-      <a class="button primary" href=${made.install_url} target="_blank" rel="noopener noreferrer">Install on the organization</a></div>`}
-    <${Err} text=${list.error || (tableError && tableError.error)} />
-    <${Err} text=${create.error} />
-    ${!list.data && !list.error && html`<p class="soft">Loading…</p>`}
-    <section class="stack tight" aria-label="Personas">
-      ${rows.map((r) => html`<div class="app-row" key=${r.persona}>
-        <span class="stack tight app-row-text"><span><b>${r.name}</b> <span class="mono small soft">${r.persona}</span></span>
-          <span class="small">${appState(r)}</span>
-          <span class="small soft">Asks GitHub for ${permissionWords(r.permissions)}</span></span>
-        <span class="row" style="gap: 8px">
-          ${!r.app && html`<button disabled=${create.busy} onClick=${() => start(r.persona, false)}>Create the App on GitHub</button>`}
-          ${r.app && r.install_url && html`<a class="button" href=${r.install_url} target="_blank" rel="noopener noreferrer">Install or change repositories</a>`}
-          ${r.app && replacing !== r.persona && html`<button class="plain" onClick=${() => setReplacing(r.persona)}>Replace…</button>`}</span>
-        ${replacing === r.persona && html`<div class="notice quiet" style="flex-basis: 100%"><span class="grow">A new App takes over from ${r.slug} once GitHub creates it. The old one stays on GitHub until you delete it there, and its name is taken: change the name on GitHub's form.</span>
-          <button class="primary" disabled=${create.busy} onClick=${() => start(r.persona, true)}>Create a new App on GitHub</button>
-          <button onClick=${() => setReplacing(null)}>Cancel</button></div>`}</div>`)}
-    </section></main>`;
-}
-
 function GitHubAppsCard() {
   const { data } = useLoad(() => api("apps").catch(() => null), [], 300000);
   if (!data) return null;
@@ -835,7 +761,7 @@ function GitHubAppsCard() {
   return html`<section aria-labelledby="h-apps" class="stack tight">
     <h2 id="h-apps" class="dotted" style="font-size: 21px; font-weight: 600">GitHub Apps</h2>
     <span class="small">${have} of ${count(rows.length, "persona")} ${have === 1 ? "has its" : "have their"} own App${have < rows.length ? "; the rest post and push as you, and their sessions get your login's token, which isn't limited to a session's repositories or capabilities" : ""}.</span>
-    <a class="small" href=${hash("apps")}>Create or install Apps</a></section>`;
+    <a class="small" href=${hash("agents")}>Create or install Apps</a></section>`;
 }
 
 // 007 FR-001: what waits for you, from the interactions' counts: how many, of which kinds, and the longest wait. It opens Needs you.
@@ -4258,75 +4184,12 @@ function SessionHistory({ asks }) {
 function SessionTabs({ tab }) {
   return html`<div role="tablist" aria-label="Sessions" class="tabs" style="margin-bottom: 18px">
     <a role="tab" aria-selected=${tab === "all" ? "true" : "false"} href=${hash("shells", { tab: "all" })}>All sessions</a>
-    <a role="tab" aria-selected=${tab === "history" ? "true" : "false"} href=${hash("shells", { tab: "history" })}>History & cleanup</a>
-    <a role="tab" aria-selected=${tab === "profiles" ? "true" : "false"} href=${hash("shells", { tab: "profiles" })}>Profiles</a></div>`;
+    <a role="tab" aria-selected=${tab === "history" ? "true" : "false"} href=${hash("shells", { tab: "history" })}>History & cleanup</a></div>`;
 }
 
 // specs/013: profiles, and which one each persona and level starts with.
-const NEW_PROFILE = { name: "", harness: "pi", model: "", effort: "medium", level: "standard" };
-const LEVELS = ["deep", "standard", "light"];
-// The settings with the profile `was` replaced by `next`, in place. Defaults follow a new name; a level's default is
-// dropped when the profile moved to another level.
-function profileEdited(profiles, personas, levels, was, next) {
-  const renamed = (table) => Object.fromEntries(Object.entries(table).map(([k, v]) => [k, v === was ? next.name : v]));
-  return { profiles: profiles.map((p) => (p.name === was ? next : p)), personas: renamed(personas),
-    levels: Object.fromEntries(Object.entries(renamed(levels)).filter(([level, v]) => v !== next.name || level === next.level)) };
-}
-
-function Profiles() {
-  const { data, error, reload } = useLoad(() => post("agents/profiles"), []);
-  const act = useAct(reload);
-  const [form, setForm] = useState(NEW_PROFILE);
-  const [editing, setEditing] = useState(null); // the saved name of the profile in the form, or null for a new one
-  if (!data) return html`<div class="stack"><h2>Profiles</h2>${error ? html`<${Err} text=${error} />` : html`<p class="soft" role="status">Loading…</p>`}</div>`;
-  const plain = data.profiles.map(({ unavailable, ...p }) => p);
-  const save = (change) => act.run(() => post("agents/profiles", { settings: { profiles: plain, personas: data.personas, levels: data.levels, ...change } }));
-  const without = (table, name) => Object.fromEntries(Object.entries(table).filter(([, v]) => v !== name));
-  const pick = (table, key, name) => Object.fromEntries([...Object.entries(table).filter(([k]) => k !== key), ...(name ? [[key, name]] : [])]);
-  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value, ...(field === "harness" ? { model: "" } : {}) });
-  const from = data.harnesses[form.harness];
-  // A profile whose model the harness no longer lists stays editable: its own model is still offered.
-  const models = !form.model || from.models.includes(form.model) ? from.models : [...from.models, form.model];
-  const clear = () => { setEditing(null); setForm(NEW_PROFILE); };
-  const taken = plain.some((p) => p.name === form.name && p.name !== editing);
-  const submit = async (e) => {
-    e.preventDefault();
-    if (await save(editing ? profileEdited(plain, data.personas, data.levels, editing, form) : { profiles: [...plain, form] })) clear();
-  };
-  const select = (label, value, onChange, options, none) => html`<label class="nw-field">${label}
-    <select value=${value} onChange=${onChange} disabled=${act.busy}>${none !== undefined && html`<option value="">${none}</option>`}${options.map((o) => html`<option value=${o}>${o}</option>`)}</select></label>`;
-  return html`<div class="stack" style="gap: 18px">
-    <h2>Profiles</h2>
-    <p class="small soft">A profile is a harness, a model and an effort, at a level. Launch starts with the persona's default profile, else its level's, else the action's own Claude model. A change applies to sessions started from now on.</p>
-    ${data.harnesses.pi.why && html`<p class="small" role="status">pi: ${data.harnesses.pi.why}.</p>`}
-    <ul class="stack" style="gap: 6px; padding: 0; list-style: none">${data.profiles.map((p) => html`<li key=${p.name} class="row" style="gap: 10px"><b>${p.name}</b>
-      <span class="mono small">${HARNESS_WORD[p.harness]} · ${p.model} · ${p.effort} · ${p.level}</span>${p.unavailable && html`<span class="small">unavailable: ${p.unavailable}</span>`}
-      <button class="plain" disabled=${act.busy} aria-label=${`Edit ${p.name}`} onClick=${() => { setEditing(p.name); setForm(plain.find((x) => x.name === p.name)); }}>Edit</button>
-      <button class="plain" disabled=${act.busy} aria-label=${`Remove ${p.name}`} onClick=${async () => { if (await save({ profiles: plain.filter((x) => x.name !== p.name), personas: without(data.personas, p.name), levels: without(data.levels, p.name) }) && editing === p.name) clear(); }}>Remove</button></li>`)}
-      ${data.profiles.length === 0 && html`<li class="soft">No profiles yet: every session starts on Claude Code as its action says.</li>`}</ul>
-    <h3>${editing ? `Edit ${editing}` : "New profile"}</h3>
-    <form class="row" style="gap: 10px; align-items: flex-end" onSubmit=${submit}>
-      <label class="nw-field">Name <input value=${form.name} required onInput=${set("name")} /></label>
-      ${select("Harness", form.harness, set("harness"), Object.keys(data.harnesses))}
-      ${select("Model", form.model, set("model"), models, "Choose…")}
-      ${select("Effort", form.effort, set("effort"), from.efforts)}
-      ${select("Level", form.level, set("level"), LEVELS)}
-      <button class="primary" type="submit" disabled=${act.busy || !form.name.trim() || !form.model || taken}>${editing ? "Save changes" : "Add profile"}</button>
-      ${editing && html`<button class="plain" type="button" disabled=${act.busy} onClick=${clear}>Cancel</button>`}</form>
-    ${taken && html`<p class="small" role="status">A profile is already called ${form.name}.</p>`}
-    <${Err} text=${act.error} />
-    <h3>Default per level</h3>
-    <div class="row" style="gap: 14px">${LEVELS.map((level) => select(level, data.levels[level] || "", (e) => save({ levels: pick(data.levels, level, e.target.value) }),
-      data.profiles.filter((p) => p.level === level).map((p) => p.name), "The action's own"))}</div>
-    <h3>Default per persona</h3>
-    <div class="row" style="gap: 14px">${data.personas_known.map((who) => select(who.name, data.personas[who.id] || "", (e) => save({ personas: pick(data.personas, who.id, e.target.value) }),
-      data.profiles.map((p) => p.name), "The level's default"))}</div>
-  </div>`;
-}
-
 function Sessions({ query, asks }) {
   const tab = query.tab || "all";
-  if (tab === "profiles") return html`<main class="page wide"><${SessionTabs} tab="profiles" asks=${asks} /><${Profiles} /></main>`;
   if (tab === "history") return html`<${SessionHistory} asks=${asks} />`;
   return html`<${Running} query=${query} asks=${asks} />`;
 }
@@ -5117,7 +4980,6 @@ function DeviceCard({ asks }) {
   </section>`;
 }
 
-const GO_ACTIONS = ["reboot", "suspend", "load-test", "close-apps", "eye-test"];
 
 // --- the queue view: it reads, and approving records your decision. It merges nothing ------------
 function QueueRow({ r, onChanged }) {
@@ -5193,6 +5055,8 @@ function movedRoute(route) {
   if (OLD_WORK_PAGES.has(route.path)) return { path: "work", query: { ...q, tab: route.path }, moved: false };
   if (route.path === "docs") return { path: q.tab === "notes" ? "notes" : "knowledge", query: {}, moved: true };
   // The advanced launch page is gone: Launch opens over the item.
+  if (route.path === "apps") return { path: "agents", query: q, moved: Object.keys(q).length === 0 };  // GitHub sends its code here
+  if (route.path === "shells" && q.tab === "profiles") return { path: "agents", query: {}, moved: true };
   if (route.path === "launch") {
     const tab = { pr: "prs", run: "actions" }[String(q.action || "").split("-")[0]] || "issues";
     return q.repo && q.number ? { path: "work", query: { tab, at: q.repo, item: q.number }, moved: true, to: hash("work", { tab, at: q.repo, item: q.number }) } : { path: "work", query: {}, moved: true };
@@ -5217,6 +5081,10 @@ function seenFrom(route) {
   const repos = path === "work" ? seenRepos(moved.query.repo) : path === "knowledge" ? seenRepos(moved.query.repos) : [];
   if (path === "work" && item(q.at || q.repo, q.item)) return { screen: "Work", kind: SEEN_KIND[tab] || null, selection: item(q.at || q.repo, q.item), repos };
   if (path === "work" && tab === "queue") return { screen: "Queue", kind: null, selection: null, repos };
+  // 014: a piece of work is named by its first item; which kind it is isn't in the address
+  const piece = path.startsWith("piece/") ? /^([^#]+)#([0-9]+)$/.exec(decodeURIComponent(path.slice(6))) : null;
+  if (piece && item(piece[1], piece[2])) return { screen: "Work", kind: null, selection: item(piece[1], piece[2]), repos };
+  if (path.startsWith("session/") || path.startsWith("piece/")) return { screen: "Sessions", kind: null, selection: null, repos };
   return { screen: SEEN_SCREEN[path] || "Overview", kind: null, selection: null, repos };
 }
 
@@ -5395,9 +5263,6 @@ function Hub({ host: first, route, onOut }) {
   asks.waiting = inter.counts.pending;
   const [needs, setNeeds] = useState(null); // the Needs you modal, and what had focus when it opened
   const pendingRef = useRef([]); // the waiting cards' ids, for an open from an event
-  const phone = usePhone();
-  const [menu, setMenu] = useSheet(route.path, phone); // the Menu sheet, at phone width
-
   const [launching, setLaunching] = useState(null);
   const [behind, setBehind] = useState(null); // a Launch sent to the background (005 FR-008)
   useEffect(() => {
@@ -5436,11 +5301,10 @@ function Hub({ host: first, route, onOut }) {
     if (needs || !unseen.length) return undefined;
     const shown = unseen.slice();
     const urgent = stewardAsks(inter.items, shown, STEWARD);
-      const inTheWay = (d) => !(urgent && d.classList.contains("steward-sheet"));
     // checked again until focus leaves the field or it goes quiet; nothing renders until it opens
     const tryOpen = () => {
       const at = document.activeElement;
-      if (!mayPrompt({ typing: typingIn(at), lastKey: lastKey.current, now: Date.now(), dialogOpen: MODALS.some(inTheWay), urgent })) return false;
+      if (!mayPrompt({ typing: typingIn(at), lastKey: lastKey.current, now: Date.now(), dialogOpen: MODALS.length > 0, urgent })) return false;
       setNeeds({ prompted: true, key: Date.now(), opener: at, shown });
       return true;
     };
@@ -5461,7 +5325,7 @@ function Hub({ host: first, route, onOut }) {
   // Links from before Work was one page, the Docs and Device pages, and the items a card points to.
   const { path, query, moved, to } = movedRoute(route);
   useEffect(() => { if (moved) history.replaceState(null, "", to || hash(path)); }, [route.path, route.query.tab]);
-  const views = { status: Overview, device: DevicePage, roadmap: RoadmapPage, work: Work, knowledge: KnowledgePage, notes: KnowledgePage, shells: Sessions, design: DesignView, apps: AppsPage, workflows: FlowsPage };
+  const views = { status: Overview, device: DevicePage, roadmap: RoadmapPage, work: Work, knowledge: KnowledgePage, notes: KnowledgePage, shells: Sessions, design: DesignView, agents: AgentsPage, workflows: FlowsPage };
   // #/workflows/<name>: the editor of one workflow (012 FR-061).
   const [top, sub] = path.split("/");
   const View = views[sub !== undefined && top === "workflows" ? top : path] || null;
@@ -5498,7 +5362,7 @@ function Hub({ host: first, route, onOut }) {
 }
 
 // What the pages in ./page share with this file. They import it back, and use it only while they draw.
-export { api, post, hash, count, ago, launch, needsYou, useLoad, useAct, usePhone, hostProblems, UsageMeter, Md, STEWARD, SessionView,
+export { pillState, seenFrom, api, post, hash, count, ago, launch, needsYou, useLoad, useAct, usePhone, hostProblems, UsageMeter, Md, STEWARD, SessionView,
   useModal, KIND_LABEL, handledWords, resultTitle,
   TerminalView, ScreenDialog, BreakDialog, askWhy, InteractionCard, AskContent, answerAt, askResult, toolTitle, shownLabel,
   waitedWords, SaveDialog, ProposeDialog, MachineDiagram, replayWords, costLine, receivesPreview, whenAgo, ResultView, copyText, seenRepos };

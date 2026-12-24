@@ -1,0 +1,64 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* OrgAgents: who the agents are, what they run on and who they are on GitHub. Load after orgwork.css; colours are orgwork.css's.
+   A hue is an agent's family, on its face and its group. What opens a row closes it, in the same place. */
+.ag-levels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 28px; padding: 16px 20px 18px; }
+.ag-level { display: flex; flex-direction: column; gap: 6px; }
+.ag-level b { font-size: 17px; font-weight: 600; }
+.ag-level p { font-size: 14px; color: var(--ink-soft); }
+.ag-select, .ag-input { width: 100%; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px; }
+.ag-field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; font-weight: 600; }
+.ag-field > * { font-weight: 400; }
+
+.ag-group > h2 { background: var(--hue-bg); color: var(--hue); }
+.ag-group > h2::before { border-color: var(--hue); background: var(--hue); }
+.ag-item { border-top: 1px solid var(--line); }
+.ag-item[data-open="true"] { margin: 0 -1px -1px; border: 2px solid var(--go); border-radius: 14px; }
+.ag-bar { display: grid; grid-template-columns: 40px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .8fr) 18px; align-items: center; gap: 4px 16px; width: 100%; min-height: 68px; padding: 10px 20px; border: 0; border-radius: 12px; background: none; text-align: left; }
+.ag-bar:hover { background: var(--ground); }
+.ag-bar .ow-face { width: 40px; height: 40px; font-size: 14px; }
+.ag-bar > span { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.ag-bar b { font-size: 17px; font-weight: 600; line-height: 1.35; }
+.ag-bar small { font-size: 14px; line-height: 1.4; color: var(--ink-soft); }
+.ag-bar[data-plain="true"] { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.8fr) 18px; }
+.ag-chev { width: 9px; height: 9px; border: solid var(--ink-soft); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+[aria-expanded="true"] > .ag-chev { border-color: var(--go); transform: translateY(2px) rotate(225deg); }
+.ag-own { color: var(--go); font-weight: 600; }
+.ag-as { color: var(--pass); font-weight: 600; }
+
+.ag-open { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 32px; padding: 14px 20px 20px; border-top: 1px solid var(--line); }
+.ag-open > section { display: flex; flex-direction: column; gap: 8px; }
+.ag-open > .ag-wide { grid-column: 1 / -1; }
+.ag-open h3 { font-size: 15px; font-weight: 600; }
+.ag-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ag-runs { margin: 0; padding: 0; list-style: none; }
+.ag-runs > li { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr); gap: 2px 20px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 15px; overflow-wrap: anywhere; }
+.ag-runs > li:first-child { border-top: 0; }
+.ag-runs a, .ag-runs button { display: inline-flex; align-items: center; min-height: 32px; padding: 0; border: 0; background: none; text-align: left; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ag-runs small { font-size: 13.5px; color: var(--ink-soft); }
+.ag-can { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ag-can li { padding: 1px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13.5px; }
+.ag-can li[data-write="true"] { border-color: transparent; background: var(--back-bg); color: var(--back); font-weight: 600; }
+.ag-text { max-height: 300px; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--ground); font: 400 14px/1.55 var(--font-mono); white-space: pre-wrap; overflow: auto; overflow-wrap: anywhere; }
+.ag-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px 16px; align-items: end; padding: 14px 20px 20px; border-top: 1px solid var(--line); }
+.ag-form > :is(.ag-acts, p) { grid-column: 1 / -1; }
+.ag-list { background: var(--ground); }
+.ag-list .ag-item[data-open="true"] { background: var(--card); }
+.ow .ag-foot { padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+.ag-error { color: var(--fail); font-weight: 600; }
+.ow .ag-told { padding: 10px 20px; border: 1px solid var(--pass); border-radius: 12px; background: var(--pass-bg); }
+.ow .ag-told[data-bad="true"] { border-color: var(--fail); background: var(--fail-bg); }
+
+@media (max-width: 1100px) { .ag-bar { grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1fr) 18px; } .ag-bar > .ag-git { grid-column: 2 / 4; } }
+@media (max-width: 760px) {
+  .ag-levels, .ag-open, .ag-runs > li { grid-template-columns: minmax(0, 1fr); }
+  .ag-levels { gap: 18px; padding-inline: 14px; }
+  .ag-bar, .ag-bar[data-plain="true"] { grid-template-columns: 40px minmax(0, 1fr) 18px; padding-inline: 14px; }
+  .ag-bar[data-plain="true"] { grid-template-columns: minmax(0, 1fr) 18px; }
+  .ag-bar > :is(.ag-on, .ag-git) { grid-column: 2; grid-row: auto; }
+  .ag-bar[data-plain="true"] > .ag-on { grid-column: 1; }
+  .ag-bar > .ag-chev { grid-column: -2; grid-row: 1; }
+  .ag-open, .ag-form, .ag-list { background: var(--ground); }
+.ag-list .ag-item[data-open="true"] { background: var(--card); }
+.ow .ag-foot { padding-inline: 14px; }
+  .ag-runs a, .ag-runs button { min-height: 44px; }
+}

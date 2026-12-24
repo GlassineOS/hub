@@ -164,7 +164,7 @@ body { margin: 0; }
 .dv-act b { display: block; font-weight: 600; } .dv-act span span { font-size: 13.5px; color: var(--ink-soft); }
 .dv-row { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .ow .dv-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; } .ow .dv-pick input { margin: 0; }
-.ow .dv-row select, .ow .dv-field :is(input, textarea) { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; max-width: 100%; }
+.ow .dv-row select, .ow .dv-many, .ow .dv-field :is(input, textarea) { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; max-width: 100%; }
 .ow .dv-field { display: block; padding: 8px 0; font-size: 14.5px; } .ow .dv-field :is(input, textarea) { display: block; width: 100%; margin-top: 4px; } .ow .dv-field textarea { padding: 10px 12px; }
 .ow .dv .ow-acts { align-items: center; }
 .ow .dv-proposed { border-style: dashed; border-color: var(--ink-soft); }
@@ -173,6 +173,7 @@ body { margin: 0; }
 .ow .ow-chat .st-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid var(--line); background: var(--ground); }
 .st-more > .st-open { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; }
 .st-open textarea { width: 100%; padding: 10px 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; }
+.ow .dv-many { width: 5em; }
 @media (max-width: 760px) { .ow .ow-chat .st-more { padding-inline: 16px; } }
 
 .ow-facts li { padding: 8px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }

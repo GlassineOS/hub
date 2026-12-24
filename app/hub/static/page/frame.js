@@ -3,12 +3,12 @@
 // The pages in this folder import what they share from here and from app.js. app.js imports them back, so nothing here may
 // use an import while the module loads: only inside functions.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { count, hash, launch, needsYou, post, hostProblems, UsageMeter, STEWARD } from "../app.js";
+import { count, hash, launch, needsYou, post, hostProblems, seenFrom, UsageMeter, STEWARD } from "../app.js";
 import { inTerminal } from "./needs.js";
 
-export const NAV = [["overview", "Work"], ["roadmap", "Roadmap"], ["knowledge", "Knowledge"], ["workflows", "Workflows"]];
+export const NAV = [["overview", "Work"], ["roadmap", "Roadmap"], ["knowledge", "Knowledge"], ["workflows", "Workflows"], ["agents", "Agents"]];
 export const MORE = [["work", {}, "Issues and pull requests"], ["work", { tab: "actions" }, "Runs"], ["work", { tab: "queue" }, "Merge queue"], ["shells", { tab: "all" }, "All sessions, side by side"],
-  ["shells", { tab: "history" }, "Ended sessions and cleanup"], ["shells", { tab: "profiles" }, "Profiles and models"], ["device", {}, "Devices"], ["apps", {}, "GitHub Apps"], ["status", {}, "Repositories and host checks"]];
+  ["shells", { tab: "history" }, "Ended sessions and cleanup"], ["device", {}, "Devices"], ["status", {}, "Repositories and host checks"]];
 
 export const sessionHref = (name) => (name === STEWARD ? "#/steward" : hash(`session/${encodeURIComponent(name)}`));
 export const pieceHref = (id) => (id.startsWith("session:") ? sessionHref(id.slice(8)) : hash(`piece/${encodeURIComponent(id)}`));
@@ -108,7 +108,7 @@ export function Rail({ home, inter, current, onPick }) {
 }
 
 // --- the bar on top ----------------------------------------------------------------------------------------------------
-function Menu({ here, query, host, onOut, onClose }) {
+function Menu({ route, here, query, host, onOut, onClose }) {
   const ref = useRef(null);
   useEffect(() => {
     const away = (e) => { if (ref.current && !ref.current.parentNode.contains(e.target)) onClose(); };
@@ -120,7 +120,7 @@ function Menu({ here, query, host, onOut, onClose }) {
   const problems = hostProblems(host).length;
   const on = (path, q) => here === path && (q.tab || "") === (query.tab || "");
   return html`<div class="fr-menu" ref=${ref} id="fr-menu">
-    <div role="navigation" aria-label="More pages"><button class="fr-main fr-new" onClick=${() => { onClose(); launch({ from: { view: "Overview" } }); }}>New work</button>${NAV.map(([key, label]) => html`<a class="fr-main" href=${`#/${key}`} aria-current=${here === key ? "page" : null} onClick=${onClose}>${label}</a>`)}<hr class="fr-main" />
+    <div role="navigation" aria-label="More pages"><button class="fr-main fr-new" onClick=${() => { onClose(); launch({ from: { view: seenFrom(route).screen } }); }}>New work</button>${NAV.map(([key, label]) => html`<a class="fr-main" href=${`#/${key}`} aria-current=${here === key ? "page" : null} onClick=${onClose}>${label}</a>`)}<hr class="fr-main" />
       ${MORE.map(([path, q, label]) => html`<a href=${hash(path, q)} aria-current=${on(path, q) ? "page" : null} onClick=${onClose}>${label}${path === "status" && problems > 0 ? html` <small>${count(problems, "problem")}</small>` : ""}</a>`)}</div>
     <hr /><div class="hub-old" style="padding: 4px 12px"><${UsageMeter} /></div>
     <p>Signed in as ${host.user}${host.hubd ? ` · hubd at ${host.hubd}` : ""}</p>
@@ -142,9 +142,9 @@ export function TopBar({ route, here, home, inter, host, onOut }) {
     <nav aria-label="Main">${NAV.map(([key, label]) => html`<a href=${`#/${key}`} aria-current=${here === key ? "page" : null}>${label}</a>`)}</nav>
     <div class="fr-end">
       <${Bell} n=${n} />
-      <button class="fr-plain fr-who" onClick=${() => launch({ from: { view: "Overview" } })}>New work</button>
+      <button class="fr-plain fr-who" onClick=${() => launch({ from: { view: seenFrom(route).screen } })}>New work</button>
       <div class="fr-more"><button class="fr-plain" aria-expanded=${menu ? "true" : "false"} aria-controls="fr-menu" onClick=${() => setMenu(!menu)}>More</button>
-        ${menu && html`<${Menu} here=${here} query=${route.query} host=${host} onOut=${onOut} onClose=${() => setMenu(false)} />`}</div></div></header></div>`;
+        ${menu && html`<${Menu} route=${route} here=${here} query=${route.query} host=${host} onOut=${onOut} onClose=${() => setMenu(false)} />`}</div></div></header></div>`;
 }
 
 export function PhoneBar({ tab, here, onTab }) {

@@ -12,7 +12,6 @@ const MAX_TEXT = 2000; // hubd's, for an answer, a note and a reason
 // --- drafts: what you've picked and typed outlives the card (polling, closing the window, chat or terminal) ----------
 const DRAFTS = new Map(); // by ask id
 const SENT = new Set(); // what was answered from a card in this page: Needs you keeps it in view until it's closed
-export const sentHere = (id) => SENT.has(id);
 export const forgetSent = () => SENT.clear();
 export function useDraft(id) {
   const [, draw] = useState(0);
