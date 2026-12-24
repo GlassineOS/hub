@@ -42,7 +42,6 @@ import tomllib
 import unicodedata
 import uuid
 from dataclasses import fields
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -58,6 +57,7 @@ from .instances import FILE as MACHINE_FILE, UNREADABLE, USAGE_KEY as MACHINE_US
 from .instances import _parse as instances_parse
 from .results import APPLY_TOOLS
 from .seeds import SeedError, Seeds, remove_tree
+from .storage import Storage, StorageError
 from .shells import ShellError, Shells
 
 log = logging.getLogger("hubd.agents")
@@ -324,7 +324,6 @@ def _session_scope(name: str, config: dict, full: bool, all_repos: bool = False,
             "design": config.get("action") == "design"}  # the design view's tools are its alone (011 FR-014, FR-015)
 
 
-REMOVE_AFTER_DAYS = 7
 PAST_OUTCOMES = ("interrupted", "ended", "finished")
 
 
@@ -1390,7 +1389,8 @@ class Agents:
                                  resolve=lambda action, record: self.library.resolved(action, (record.get("config") or {}).get("repo")),
                                  grant_of=self.workflow_grant)
         self.after_start = None  # (name): a session has just started, for the sessions its first state manages (managed.py)
-        self.cleanup_file = state_dir / "cleanup.json"
+        self.storage = Storage(self)
+        self.history.keeps = self._kept_names
         self.steward_file = state_dir / "steward.json"
         self.before_remove = None  # awaited with a session's name before its worktree goes: the design view stops its renderer
 
@@ -4307,9 +4307,15 @@ class Agents:
             if (await self.ignored_in(name))["size"] > IGNORED_LIMIT:
                 log.warning("keeping %s: it has ignored files", self.work / name)
                 return str(self.work / name)
+        if not discard and self._present(name) and self.storage.is_kept(name):
+            log.warning("keeping %s: you keep it", name)
+            return str(self.work / name)
         self._remember(name)
         await self._remove(name)
         return None
+
+    def _kept_names(self) -> set[str]:
+        return {r["name"] for r in self.history.records() if self.storage.is_kept(r.get("name"))}
 
     def session_id_of(self, name) -> str | None:
         """Which conversation a session name holds now. Names come back."""
@@ -4466,7 +4472,6 @@ class Agents:
     async def _resume_past(self, session_id) -> dict:
         """Back to where it was: the same conversation, the checkout restored at the same path if it's gone."""
         record = self._folder_record(session_id)
-        restored = False
         if record is None:
             record = self.history.get(session_id)
             if record is None:
@@ -4474,7 +4479,8 @@ class Agents:
             name = record["name"]
             if not (isinstance(name, str) and _NAME_RE.fullmatch(name)):
                 raise AgentError(f"not a session name: {name}")
-            if (self.sessions / name).exists() or any(s["name"] == name for s in await self.shells.list()):
+            # A folder with no record holds only a read-only checkout that was put back.
+            if (self.sessions / name / "session.json").exists() or any(s["name"] == name for s in await self.shells.list()):
                 raise AgentError(f"{name} is in use by another session: end it first")
             ended = record.get("ended", 0)
             if any(r["name"] == name and r["session_id"] != session_id and r.get("ended", 0) > ended for r in self.history.records()):
@@ -4487,16 +4493,33 @@ class Agents:
         if self._transcript(session_id) is None:
             raise AgentError(f"{name} can't resume: its transcript is gone")
         directory = self.sessions / name
-        if not directory.exists():
-            directory.mkdir(mode=0o700)
+        checkouts = self._checkouts(name, config, action)
+        had_checkouts = any(into.exists() for _repo, into in checkouts)
+        self._starting.add(name)  # from here, so the retention run leaves it alone while it's put together
+        try:
+            return await self._bring_back(session_id, record, config, action, directory, checkouts, had_checkouts)
+        finally:
+            self._starting.discard(name)
+
+    async def _bring_back(self, session_id, record: dict, config: dict, action: dict, directory: Path, checkouts: list, had_checkouts: bool) -> dict:
+        name, restored = record["name"], False
+        if not had_checkouts:  # removed by the retention policy or by you: what was saved comes back first
+            try:
+                had_checkouts = await self.storage.restore_for(name, [str(into) for _repo, into in checkouts])
+            except StorageError as e:
+                raise AgentError(f"{name} can't resume: what was saved of it couldn't be put back: {e}") from None
+        if not (directory / "session.json").exists():
+            directory.mkdir(mode=0o700, exist_ok=True)
             (directory / "session.json").write_text(json.dumps({k: record[k] for k in record if k not in ("how", "ended", "machine", UNREADABLE, MACHINE_USAGE)}))
             try:
                 self.machines.restore(directory, record)
             except MachineError as e:  # its record stays in the history
-                await self._remove(name)
+                if had_checkouts:
+                    shutil.rmtree(directory, ignore_errors=True)
+                else:
+                    await self._remove(name)
                 raise AgentError(f"{name} can't resume: {e}") from None
             restored = True
-        self._starting.add(name)
         try:
             for index, (repo, into) in enumerate(self._checkouts(name, config, action)):
                 if not (into / ".git").exists():
@@ -4509,25 +4532,15 @@ class Agents:
             started = await self.resume(name)
         except Exception:
             if restored:  # its record stays in the history, to try again
-                await self._remove(name)
+                if had_checkouts:  # they may hold work that was only just put back: _remove would force them away
+                    shutil.rmtree(directory, ignore_errors=True)
+                else:
+                    await self._remove(name)
             raise
-        finally:
-            self._starting.discard(name)
         self.history.drop(session_id)
         return started
 
-    # --- cleaning up ------------------------------------------------------------------
-    def cleanup_settings(self, after_merge=None) -> dict:
-        try:
-            saved = json.loads(self.cleanup_file.read_text())
-        except (OSError, ValueError):
-            saved = {}
-        if isinstance(after_merge, bool):
-            saved["after_merge"] = after_merge
-            self.cleanup_file.parent.mkdir(parents=True, exist_ok=True)
-            self.cleanup_file.write_text(json.dumps(saved))
-        return {"after_merge": saved.get("after_merge", True), "days": REMOVE_AFTER_DAYS}
-
+    # --- pull requests of a branch ----------------------------------------------------
     async def _pr_of(self, repo: str, branch: str, timeout: float | None = None) -> dict | None:
         """The branch's pull request in the organization's own repository: an open one if any, else the latest."""
         head = quote(f"{ORG}:{branch}", safe="/:")
@@ -4540,196 +4553,3 @@ class Agents:
         pr = max(found, key=lambda p: (p["state"] == "open", p["number"]))
         state = "OPEN" if pr["state"] == "open" else "MERGED" if pr.get("merged_at") else "CLOSED"
         return {"number": pr["number"], "state": state, "mergedAt": pr.get("merged_at"), "sha": pr["head"]["sha"]}
-
-    @staticmethod
-    def _size(path: Path) -> int:
-        total = 0
-        for folder, _dirs, files in os.walk(path):
-            for f in files:
-                try:
-                    total += os.lstat(os.path.join(folder, f)).st_size
-                except OSError:
-                    pass
-        return total
-
-    async def _scan_checkout(self, checkout: Path, name: str) -> dict:
-        ask = lambda *a: self._git("--no-optional-locks", *a, cwd=checkout)
-        main = Path((await self._git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=checkout)).strip())
-        lines = (await ask("status", "--porcelain", "--ignored")).splitlines()
-        # A read-only checkout comes from a clone with no remote refs, and nothing in it is ever pushed.
-        read_only = self.sessions in checkout.parents
-        submodules = any(not x.startswith("-") for x in (await ask("submodule", "status")).splitlines())
-        # The checkout's own status can't see commits made inside a submodule, and its folder goes with the worktree.
-        inside = (await ask("submodule", "--quiet", "foreach", "--recursive", "git status --porcelain --ignored; git log --oneline HEAD --not --remotes")) if submodules and not read_only else ""
-        try:
-            own = int((await ask("rev-list", "--count", "HEAD", "--not", _start_ref(name))).strip())
-        except (AgentError, ValueError):
-            own = None  # no starting point to compare with: count it as work
-        try:
-            origin = _ORIGIN_REPO_RE.search((await ask("config", "--get", "remote.origin.url")).strip())
-        except AgentError:
-            origin = None
-        return {"path": checkout, "main": main, "repo": origin.group(1) if origin else checkout.name, "branch": (await ask("rev-parse", "--abbrev-ref", "HEAD")).strip(),
-                "tip": (await ask("rev-parse", "HEAD")).strip(), "own": own, "submodules": submodules, "inside": len(inside.splitlines()),
-                "dirty": sum(not x.startswith("!!") for x in lines), "ignored": sum(x.startswith("!!") for x in lines),
-                "unpushed": 0 if read_only else len((await ask("log", "--oneline", "HEAD", "--not", "--remotes")).splitlines())}
-
-    def _cleanup_folders(self) -> dict[str, list[Path]]:
-        folders: dict[str, list[Path]] = {}
-        for base in (self.work, self.sessions):
-            for folder in (base.iterdir() if base.is_dir() else ()):
-                within = folder if base == self.work else folder / "checkout"
-                found = sorted(c for c in within.iterdir() if (c / ".git").exists()) if within.is_dir() else []
-                if found or base == self.work:
-                    folders.setdefault(folder.name, []).extend(found)
-        return folders
-
-    async def _still_on_github(self, scan: dict) -> bool:
-        """Remote refs here say what was pushed once. A branch deleted since then may be the only copy gone."""
-        return bool((await self._git(*_OVER_HTTPS, "ls-remote", "origin", f"refs/heads/{scan['branch']}", cwd=scan["main"])).strip())
-
-    async def _cleanup_row(self, name: str, checkouts: list[Path], live: set[str], open_in: dict[str, str] | None = None) -> dict:
-        """open_in: each other tmux session's name and its pane's folder, as tmux reports it."""
-        directory = self.sessions / name
-        running = name in self._starting or (name in live and not (directory / ENDED_FILE).exists())
-        row = {"id": name, "path": str(checkouts[0].parent if checkouts else self.work / name), "size": 0, "commands": [], "merged_at": None, "pr_settled": False}
-        row["size"] = sum([await asyncio.to_thread(self._size, c) for c in checkouts])
-        if running:
-            return {**row, "state": "inuse", "what": "A session is running here."}
-        # #36 review, 4: a plain shell started in a session's worktree is in use too, by the folder its pane is in now.
-        root = Path(os.path.realpath(row["path"]))
-        shells = sorted(n for n, cwd in (open_in or {}).items() if n != name and cwd and Path(os.path.realpath(cwd)).is_relative_to(root))
-        if shells:
-            return {**row, "state": "inuse", "what": f"A shell is open in it: {', '.join(shells)}."}
-        try:
-            scans = [await self._scan_checkout(c, name) for c in checkouts]
-        except (AgentError, OSError):
-            return {**row, "state": "review", "what": "Couldn't read its git state."}
-        # Only what the hub made. Anyone can keep their own worktrees next to these.
-        ours = directory.is_dir() or self.history.has_name(name) or any(s["branch"] == f"agent/{name}" for s in scans)
-        if not ours:
-            return {**row, "state": "other", "what": "Not started by the hub, so it stays."}
-        worries = [f"{count} {word} in {s['repo']}" for s in scans for count, word in
-                   ((s["dirty"], "uncommitted files"), (s["unpushed"], "commits not on GitHub"), (s["ignored"], "ignored files"),
-                    (s["inside"], "changes or unpushed commits inside a submodule")) if count]
-        if worries:
-            return {**row, "state": "review", "what": ", ".join(worries) + "."}
-        merged, what, more_work, settled = [], [], False, True
-        for s in scans:
-            if s["branch"] == "HEAD":  # a detached read-only checkout: nothing of its own
-                what.append(f"{s['repo']}: read-only checkout")
-                continue
-            try:
-                pr = await self._pr_of(s["repo"], s["branch"])
-                # The name comes back for a later run, so a pull request only speaks for the commit it was on.
-                done = bool(pr and pr["mergedAt"] and pr["sha"] == s["tip"])
-                if pr and pr["state"] == "OPEN":
-                    return {**row, "state": "keep", "what": f"{s['repo']} pull request #{pr['number']} is open."}
-                if not done and s["own"] != 0 and not await self._still_on_github(s):
-                    return {**row, "state": "review", "what": f"{s['repo']}: its branch isn't on GitHub any more."}
-            except (AgentError, Refused, ValueError, TypeError, KeyError) as e:
-                return {**row, "state": "review", "what": f"Couldn't check its pull request: {e}"}
-            # Its latest commits, not only its name: a branch pushed to after its pull request is in none (#36 review, 2).
-            settled = settled and bool(pr) and pr["state"] in ("MERGED", "CLOSED") and pr["sha"] == s["tip"]
-            if done:
-                merged.append(pr["mergedAt"])
-                what.append(f"{s['repo']}: pull request #{pr['number']} merged")
-            elif s["own"] == 0:
-                what.append(f"{s['repo']}: no commits of its own")
-            else:
-                more_work = True
-                what.append(f"{s['repo']}: commits after pull request #{pr['number']} merged" if pr and pr["mergedAt"] else
-                            f"{s['repo']}: pull request #{pr['number']} {pr['state'].lower()}" if pr else f"{s['repo']}: pushed to GitHub, no pull request")
-        commands = []
-        for s in scans:
-            # Git won't remove a checkout with a submodule unless forced. The scan above is what guards it.
-            commands.append(["git", "-C", str(s["main"]), "worktree", "remove", *(["--force"] if s["submodules"] else []), str(s["path"])])
-        shown = list(commands)
-        for s in scans:
-            if s["branch"] == f"agent/{name}":  # the scan found every commit on GitHub
-                shown.append(["git", "-C", str(s["main"]), "branch", "-D", s["branch"]])
-        # 004 FR-022: "Select safe" takes only these, where every branch's pull request is merged or closed. A safe row with
-        # no pull request can still be ticked by hand.
-        return {**row, "state": "safe", "what": "; ".join(what) + "." if what else "Nothing in it.", "pr_settled": settled,
-                "commands": [shlex.join(c) for c in shown] + ([f"tmux kill-session -t {shlex.quote(name)}"] if name in live else []),
-                "_argv": commands, "_mains": [s["main"] for s in scans], "merged_at": max(merged) if merged and not more_work else None}
-
-    async def cleanup_scan(self) -> list[dict]:
-        if self.gh is None:
-            raise AgentError("no gh to check pull requests")
-        shells = await self.shells.list()
-        live, open_in = {s["name"] for s in shells}, {s["name"]: s.get("cwd") for s in shells}
-        rows = [await self._cleanup_row(n, c, live, open_in) for n, c in sorted(self._cleanup_folders().items())]
-        return [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]
-
-    async def _remove_if_safe(self, name: str) -> str | None:
-        """What went wrong, or nothing. Holds off resumes: what it looks at has to stay true until it's done."""
-        async with self._resuming:
-            shells = await self.shells.list()
-            live, open_in = {s["name"] for s in shells}, {s["name"]: s.get("cwd") for s in shells}
-            folders = self._cleanup_folders()
-            row = await self._cleanup_row(name, folders[name], live, open_in) if name in folders else {"state": "gone"}
-            if row["state"] != "safe":
-                return row.get("what") or "It's gone already."
-            await self._before_remove(name)
-            try:
-                for argv in row["_argv"]:
-                    await self._git(*argv[1:])
-            except AgentError as e:  # git refused, and it's right to
-                return str(e)
-            for main in row["_mains"]:
-                try:
-                    await self._drop_leftovers(name, main)
-                except AgentError as e:  # the worktree is gone, which is what was asked
-                    log.warning("leaving the branch of %s: %s", name, e)
-            if name in live:
-                try:
-                    await self.shells.kill(name)
-                except ShellError as e:
-                    return f"Its checkout is gone, but its terminal wouldn't close: {e}"
-            if (self.sessions / name).is_dir():
-                self._remember(name, by_you=False)  # removing its worktree isn't how it ended
-                await self._remove(name)
-            folder = self.work / name
-            if folder.is_dir() and not any(folder.iterdir()):
-                folder.rmdir()
-        return None
-
-    async def cleanup_remove(self, ids) -> dict:
-        """Looked at again here: what the page showed may have changed, and it's only a suggestion anyway."""
-        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and _NAME_RE.fullmatch(i) for i in ids):
-            raise AgentError("choose what to remove")
-        removed, failed = [], []
-        for name in ids:
-            self._removing.add(name)  # a restore or a new session would rebuild what this takes away
-            try:
-                error = await self._remove_if_safe(name)
-            finally:
-                self._removing.discard(name)
-            if error:
-                failed.append({"id": name, "error": error})
-            else:
-                removed.append(name)
-        return {"removed": removed, "failed": failed}
-
-    async def cleanup_after_merge(self) -> list[str]:
-        """On its own, only what's safe and merged long enough ago. Anything else waits for you."""
-        if not self.cleanup_settings()["after_merge"] or self.gh is None:
-            return []
-        cutoff = time.time() - REMOVE_AFTER_DAYS * 86400
-        due = []
-        for row in await self.cleanup_scan():
-            if row["state"] == "safe" and row["merged_at"]:
-                try:
-                    if datetime.fromisoformat(row["merged_at"].replace("Z", "+00:00")).timestamp() < cutoff:
-                        due.append(row["id"])
-                except ValueError:
-                    continue
-        if not due:
-            return []
-        result = await self.cleanup_remove(due)
-        for failure in result["failed"]:
-            log.warning("cleanup left %s: %s", failure["id"], failure["error"])
-        if result["removed"]:
-            log.info("cleanup removed %s", ", ".join(result["removed"]))
-        return result["removed"]

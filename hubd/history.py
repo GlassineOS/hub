@@ -87,6 +87,7 @@ def _clip(text: str, limit: int) -> str:
 class History:
     def __init__(self, folder: Path):
         self.folder = Path(folder)
+        self.keeps = set  # () -> the names whose records are never pruned
         self._facts: dict[str, tuple] = {}  # transcript path -> (mtime, size, facts): listing reads every transcript
 
     def add(self, record: dict, how: str) -> None:
@@ -103,7 +104,16 @@ class History:
 
     def _prune(self) -> None:
         records = sorted(self.folder.glob("*.json"), key=lambda p: p.stat().st_mtime)
-        for path in records[:max(0, len(records) - MAX_RECORDS)]:
+        over = len(records) - MAX_RECORDS
+        if over <= 0:
+            return
+        kept = self.keeps()
+        for path in records[:over]:
+            try:
+                if json.loads(path.read_text()).get("name") in kept:
+                    continue
+            except (OSError, ValueError, AttributeError):
+                pass
             path.unlink(missing_ok=True)
 
     def records(self) -> list[dict]:

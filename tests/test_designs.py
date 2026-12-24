@@ -578,13 +578,14 @@ def test_the_renderer_stops_before_the_worktree_goes(setup):
 
 
 def test_agents_stop_the_view_before_removing_a_worktree(tmp_path):
-    """The hook in hubd.agents: _remove and the cleanup both call it before git touches the worktree."""
+    """The hook in hubd.agents: _remove and the storage removal both call it before git touches the worktree."""
     from hubd.agents import Agents
     import inspect
     source = inspect.getsource(Agents._remove)
     assert source.index("_before_remove") < source.index('"worktree", "remove"')
-    source = inspect.getsource(Agents._remove_if_safe)
-    assert source.index("_before_remove") < source.index('row["_argv"]')
+    from hubd.storage import Storage
+    source = inspect.getsource(Storage._removing_it)
+    assert source.index("_before_remove") < source.index("self._delete(")
 
 
 # --- the tools checkout --------------------------------------------------------------------------------------

@@ -62,7 +62,7 @@ The table above lists limits: each one stops a threat named at the top. Guards a
 - **The device lock and goes** (`workspace#6`) stop two sessions using a device at once, and device actions you didn't agree to.
 - **Merge decisions for full sessions and hub shells** stop a merge nobody asked you about. For sessions held to a tool list they're a limit.
 - **`art rm` retention** (`workspace#2`) stops a kept file being deleted by mistake.
-- **Ignored-file checks on removal** stop files being lost with a worktree.
+- **Ignored-file checks on removal**, and the copies saved before a worktree goes, stop files being lost with it.
 - **The prompt rule in `agents/private.md`** helps against a session posting private text by mistake. It isn't a limit on a steered one.
 - **The saved versions' files.** They sit in hubd's state folder (`workflows/`), read-only, written once. Anything running as your
   user, a full session included, could add or edit one there as it could edit `agents/workflows`: hubd checks every version it
@@ -918,14 +918,15 @@ A tab under Work, over the work store and your decisions. It merges, reviews and
   only thing that makes one, and only those who can triage set labels.
 - **What a current approval allows.** One from this page is for any session: a session with `merge_pr` can then merge that head, once. "Take it back" ends it. Approving a head again while one stands keeps the one you have, so there's only ever one to take back.
 
-## Past sessions and cleanup
+## Past sessions, worktrees and retention
 
 - The history tab shows transcripts to whoever is logged in, for sessions the hub ran only. A transcript can hold
   anything the session read, an outsider's text included, and it's shown as plain text.
 - A session's page shows its conversation while it runs, the same way: to a login only, as text. Tool calls show as one line each, what they
   were about and never their output. A turn the hub or another session typed is marked as theirs, by the words hubd puts before it.
 - A resume reads the session's rights from its action's workflow as they are now (its current state's, for one that can move). A restored checkout comes from GitHub:
-  uncommitted files from a removed worktree don't come back, so the hub doesn't remove one that has them. Ignored files
+  what the storage removal saved of a worktree comes back with it (below). When a session ends, uncommitted files would be
+  lost, so the hub doesn't remove a worktree that has them. Ignored files
   count too: a full session holding more than 1 MiB of them stays when it ends, and discarding it has to name them on a second card.
   A checkout's `.venv` (what `make test-env` builds, and can build again) isn't counted.
 - At a session's start the hub runs `make test-env` in a checkout that has the target, on the host, outside the sandbox: that runs the
@@ -934,11 +935,33 @@ A tab under Work, over the work store and your decisions. It merges, reviews and
   time limit. A fork's pull request, or one GitHub can't answer for, gets none, and the session is told. A failure never stops a start.
 - `agent.worktrees` (a login op) lists the folders a plain shell can start in for a repository: its workspace checkout and
   the session worktrees of it. Paths only; a login could already start a shell in any folder the user can.
-- Cleanup looks at each row again when you confirm, whatever the page sent. It removes only what the hub started,
-  with no uncommitted, ignored or unpushed files, no open pull request, no running session and no tmux shell whose pane is in it. It doesn't use
-  `--force`, so git has the last word. If GitHub can't say, the row stays. Worktrees the hub didn't start are listed
-  and never removed. This check can't see files added between it and git's own, which git's refusal covers for
-  anything but ignored files.
+- Removing worktrees and sessions is the maintainer's alone: the `storage.*` login ops, which no session token and no tool
+  reaches, and the retention policy, which is off until the maintainer turns it on. A first run comes a minute after it's
+  turned on or changed, then every six hours, at most 1,000 items each. Turning it off stops a run at the next item.
+- What can be removed: a task folder in `work/`, a session's read-only checkout, any linked worktree of a workspace
+  checkout elsewhere (by the policy only when `elsewhere` is set), and past sessions. Never a main checkout, never through a
+  symlink, only paths `git worktree list` names as linked worktrees, looked at again right before they go.
+- What never goes by itself: anything kept, in use (a running session, a shell or one of your processes with its folder
+  inside, a locked worktree), used in the last two days, with more than 50 MB of ignored or loose files (unless the maintainer sets days for those, `files_days`, which loses what is past the 50 MB), with something
+  that can't be saved (a repository of its own inside, another worktree inside, work inside a submodule), or that git or
+  GitHub couldn't be asked about. A kept item isn't removed by hand either. Unreadable settings mean off, and an
+  unreadable list of kept items means nothing is removed.
+- Saved before removed: uncommitted and untracked changes, and what was staged, as commits under `refs/hub/removed/` in
+  the repository itself; files git ignores (`.env` included) and loose files, up to 50 MB per item, in a tar in hubd's state
+  folder (`storage/saved/`, 0600). If any of that fails, nothing is removed. A local branch is deleted only when the saved
+  commit holds it. Not saved: ignored folders a build makes again (`node_modules`, `.venv`, `target`, `build`, `dist`,
+  `out`, `__pycache__`, `.cache`, `.pytest_cache`, `venv`; outside a worktree only the unambiguous ones), and files past the
+  limit when a removal by hand says they may be lost. Modification times of tracked files and empty untracked folders don't
+  come back.
+- Both are kept 90 days, then dropped, and can be restored to the same path until then. A saved commit can hold a secret
+  from an untracked file that was never meant to be committed: it stays in the repository on this computer (a plain push,
+  `--all` and `--tags` don't send `refs/hub/`; `--mirror` would).
+- Deleting a session for good (asked for by hand, or the policy's rule for past sessions) removes its history record and
+  its transcripts, Claude Code's and pi's, for its own conversation ids, inside those programs' folders only. It can't be
+  undone.
+- Limits: a process that only has files open there, not its folder, isn't seen; a file written in the instant between the
+  last look and git's removal is lost; containers and other users' processes aren't looked at. A full session has your
+  rights and could change the saved copies, the list of kept items or the policy.
 
 ## The design view
 

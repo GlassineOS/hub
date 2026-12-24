@@ -26,6 +26,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "app"), str(ROOT / "tests")]
 import uvicorn  # noqa: E402
 
 import dev_hubd  # noqa: E402
+import example_storage  # noqa: E402
 from hub import web  # noqa: E402
 from hub.github import GitHub  # noqa: E402
 from hub.hubd_client import GhError, Hubd, HubdError  # noqa: E402
@@ -109,6 +110,18 @@ class PageHubd(Hubd):
         known = any(s["name"] == name for s in self.sessions)
         if op.startswith("gh"):
             raise GhError("this is the example page: it asks GitHub nothing")
+        if op == "storage.view" and self.sessions:
+            self.storage = getattr(self, "storage", None) or (json.loads(Path(os.environ["STORAGE"]).read_text()) if os.environ.get("STORAGE") else example_storage.view())
+            return {"ok": True, **self.storage}
+        if op == "storage.keep" and self.sessions:
+            for x in self.storage["items"]:
+                if x["id"] in req["ids"]:
+                    x["kept"] = {"at": time.time(), "why": None} if req["keep"] else None
+            return {"ok": True}
+        if op == "storage.policy" and self.sessions:
+            self.storage["policy"] = {k: req.get(k, v) for k, v in self.storage["policy"].items()}
+            self.storage["next_run"] = time.time() + 60 if req.get("on") else None
+            return {"ok": True}
         if op == "shell.tree":
             return {"ok": True, "tree": self._tree(), "sessions": await self._shells()}
         if op == "shell.list":

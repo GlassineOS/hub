@@ -10,9 +10,8 @@
 A session is an agent session (or a plain shell) with a persona, covered items and a
 terminal. Each runs on the host in its own git worktree. This spec defines the
 **session view** (the full chat with a session, in three sizes), what a session knows about
-itself (the items and pull requests it covers, where it is shown, where it came from),
-**Sessions › Running**, and **Sessions › History & cleanup**, which resumes past sessions
-and keeps the host tidy.
+itself (the items and pull requests it covers, where it is shown, where it came from)
+and **Sessions › Running**. Worktrees (015) resumes past sessions and keeps the host tidy.
 
 It uses App frame (001), the persona badge, item pill and session chip (Building blocks,
 002) and inline interactions (Needs you, 003). Launch (005) starts sessions and records
@@ -25,28 +24,13 @@ session view.
   compact (Steward panel), as a chat with its live terminal.
 - **Sessions › Running**: a tree of the running workflows and their sessions beside tabbed,
   tiled session views.
-- **Sessions › History & cleanup**: resumes or reads past sessions and removes the
-  worktrees they left behind.
+- **Worktrees** (015): past sessions and what they left behind.
 
 ## User Scenarios & Testing
 
-### User Story 1 - Clean up old worktrees (Priority: P2)
+### User Story 1 - Clean up old worktrees
 
-The maintainer removes the worktrees that are safe to remove, and only those.
-
-**Why this priority**: Worktrees pile up with every session; removing the wrong one
-loses work.
-
-**Independent Test**: With a mix of worktrees (merged, open, with uncommitted changes,
-with a running session), use "Select safe" and remove.
-
-**Acceptance Scenarios**:
-
-1. **Given** twenty worktrees in the hub's worktree folder, some for merged pull
-   requests, **When** the maintainer opens History & cleanup, presses "Select safe" and
-   removes them, **Then** only the worktrees with no uncommitted work and a merged or
-   closed pull request are removed; each row showed the exact command first; the rest
-   stay.
+Replaced by Worktrees (015).
 
 ---
 
@@ -61,7 +45,7 @@ The maintainer picks up a finished session where it stopped.
 **Acceptance Scenarios**:
 
 1. **Given** a finished session whose worktree was removed, **When** the maintainer finds
-   it by searching transcripts in History and presses "Restore & resume", **Then** the
+   it by words said in it under Worktrees (015) and presses "Resume", **Then** the
    worktree is recreated on the session's branch and the session resumes with its earlier
    conversation.
 
@@ -97,8 +81,6 @@ the item badges and liveness, and that the open tiles follow without a reload.
 
 - A past session is already running again: Resume says so instead of starting a second
   copy.
-- A worktree has uncommitted changes or a running session: "Select safe" never selects
-  it.
 - Someone other than the signed-in maintainer tries to type into a session: it is
   refused.
 - An owner's session has ended while a session it managed still runs (kept on exit): the
@@ -183,27 +165,13 @@ that spec's name and number, as in "App frame (001) FR-011".
 - **FR-028**: Choosing a row focuses its tile, or opens it in the focused tile's place unless
   that tile is pinned; focusing a tile selects its row and opens the rows above it.
 - **FR-029**: Running offers "＋ Plain shell" (a shell in a chosen repository's worktree) and
-  "Resume a past session" (opens History).
+  "Resume a past session" (opens Worktrees (015)).
 - **FR-030**: On a phone, the tree is a list that drills into an owner; a session opens alone,
   with switches to its owner, the sessions under it and its siblings.
 
-#### Sessions › History & cleanup
+#### Past sessions and cleanup
 
-- **FR-016**: History lists past sessions with persona, items, outcome, start and end,
-  and can be filtered by persona, repository and outcome.
-- **FR-017**: History searches the transcripts of past sessions by words.
-- **FR-018**: A past session offers "Resume" when its worktree exists and "Restore &
-  resume" when it was removed; both show a busy state, and a session already running
-  again says so instead.
-- **FR-019**: A past session offers "Transcript", which opens its full transcript
-  read-only.
-- **FR-020**: Cleanup lists every worktree in the hub's worktree folder with its
-  repository, branch, pull request state, uncommitted changes and age.
-- **FR-021**: Each cleanup row shows the exact command that removing it will run.
-- **FR-022**: "Select safe" selects only worktrees with no uncommitted changes, no running
-  session and a merged or closed pull request.
-- **FR-023**: A setting "Remove automatically 7 days after the PR merges" can be turned on
-  and off.
+- **FR-016** to **FR-023**: replaced by Worktrees (015).
 
 ### Key Entities
 
@@ -221,8 +189,7 @@ that spec's name and number, as in "App frame (001) FR-011".
 
 ### Measurable Outcomes
 
-- **SC-001**: Cleanup's "Select safe" selects 0 worktrees that have uncommitted changes
-  or a running session.
+- **SC-001**: Replaced by Worktrees (015 SC-002).
 
 ## Assumptions
 

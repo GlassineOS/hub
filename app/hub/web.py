@@ -509,11 +509,28 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
     async def agents_stopped(_r, _b, token):
         return (await hubd.call(op="agent.stopped", token=token))["sessions"]
 
+    async def storage_view(_r, _b, token):
+        reply = await hubd.call(op="storage.view", token=token)
+        reply.pop("ok", None)
+        return reply
+
+    async def storage_step(r, b, token):
+        step = p(r, "step")
+        fields = {"keep": ("ids", "keep", "why"), "remove": ("ids", "stop", "forget", "lose_files"), "restore": ("id",), "scan": (),
+                  "policy": ("on", "done_days", "pushed_days", "open_days", "work_days", "files_days", "session_days", "max_gb", "elsewhere")}.get(step)
+        if fields is None:
+            raise BadRequest(f"unknown step: {step}")
+        if set(b) - set(fields):
+            raise BadRequest(f"{step} takes {', '.join(fields) or 'nothing'}")
+        reply = await hubd.call(op=f"storage.{step}", token=token, **b)
+        reply.pop("ok", None)
+        return reply
+
     async def agent_step(r, b, token):
         op = p(r, "step")
-        if op not in ("starts", "ask_owner", "action", "defaults", "plan", "run", "start", "preview", "manifest", "resume", "draft", "state", "press", "interrupt", "context", "view", "say", "buttons", "steward", "past", "past_transcript", "talk", "past_search", "resume_past", "cleanup", "cleanup_remove", "worktrees", "profiles"):
+        if op not in ("starts", "ask_owner", "action", "defaults", "plan", "run", "start", "preview", "manifest", "resume", "draft", "state", "press", "interrupt", "context", "view", "say", "buttons", "steward", "past", "past_transcript", "talk", "past_search", "resume_past", "worktrees", "profiles"):
             raise BadRequest(f"unknown step: {op}")
-        fields = ("id", "words", "ids", "after_merge", "model", "planner_model", "action", "repo", "number", "config", "name", "notes", "pins", "kind", "object", "button", "screen", "selection", "repos", "thread", "mode", "where", "ref", "persona", "outcome", "to", "settings", "since")
+        fields = ("id", "words", "model", "planner_model", "action", "repo", "number", "config", "name", "notes", "pins", "kind", "object", "button", "screen", "selection", "repos", "thread", "mode", "where", "ref", "persona", "outcome", "to", "settings", "since")
         # Typed words go only to say (004 FR-008): press stays a preset button's own text, with no free text beside it.
         if op == "say":
             fields = ("name", "text", "where")
@@ -827,6 +844,8 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/asks", api(asks)),
         Route("/api/asks/{id}/answer", api(ask_answer), methods=["POST"]),
         Route("/api/agents/{step}", api(agent_step), methods=["POST"]),
+        Route("/api/storage", api(storage_view)),
+        Route("/api/storage/{step}", api(storage_step), methods=["POST"]),
         Route("/api/hub-workflows", api(wf_list)),
         Route("/api/workflow-authors", api(wf_authors)),
         Route("/api/problems", api(problem_view)),
