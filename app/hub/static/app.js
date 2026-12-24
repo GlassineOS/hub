@@ -11,6 +11,7 @@ import { KnowledgePage } from "./page/knowledge.js";
 import { FlowsPage } from "./page/workflows.js";
 import { AgentsPage } from "./page/agents.js";
 import { eventWords } from "./page/flowdef.js";
+import { Problems, problemsLabel, useProblems } from "./page/problems.js";
 
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -5159,6 +5160,7 @@ function StewardModel({ running, current, open }) {
 function Steward({ route, asks, shown, node, inter, refresh }) {
   const seen = seenFrom(route);
   const [modelOpen, setModelOpen] = useState(false);
+  const [problemsOpen, setProblemsOpen] = useState(false), problems = useProblems();
   const [planning, setPlanning] = useState(false);
   const [confirm, dialog] = useConfirm();
   const { data: loaded, reload } = useLoad(() => post("agents/state", { name: STEWARD }), [], shown ? 3000 : 15000);
@@ -5201,17 +5203,18 @@ function Steward({ route, asks, shown, node, inter, refresh }) {
     () => stopping.run(() => api(`shells/${encodeURIComponent(STEWARD)}`, { method: "DELETE" })),
   );
   if (!shown) return null;
-  // what the Steward has beyond any other session: what it sees, its model, planning new work, Stop
+  // what the Steward has beyond any other session: what it sees, its model, planning new work, what sessions reported to it, Stop
   const controls = html`${dialog}<div class="st-more hub-old">
     <div class="dock-sees"><${Eyebrow} soft>Sees<//>${chips ? chips.map((c) => html`<span class="label ${c.kind === "view" ? "" : "mono"}" style="padding-right: 8px">${c.label}</span>`)
       : told ? html`<span class="small soft">hubd didn't answer: the Steward may not know where you are.</span>` : html`<span class="label" style="padding-right: 8px">${seen.screen}</span>`}</div>
     <div class="row" style="gap: 8px"><button class="plain" aria-expanded=${planning ? "true" : "false"} onClick=${() => setPlanning(!planning)}>Plan new work</button>
       <button class="plain" aria-expanded=${modelOpen ? "true" : "false"} aria-label=${`Steward model${state && state.model ? `: ${state.model}` : ""}. Change`} onClick=${() => setModelOpen(!modelOpen)}>Model: ${(state && state.model) || "not known"}</button>
+      <button class="plain" aria-expanded=${problemsOpen ? "true" : "false"} onClick=${() => setProblemsOpen(!problemsOpen)}>${problemsLabel(problems.data)}</button>
       ${state && state.machine && html`<${StateChip} machine=${state.machine} ended=${!running} />`}
       ${running && html`<button class="plain" disabled=${stopping.busy} onClick=${stop}>Stop…</button>`}</div>
     <${StewardModel} running=${running} current=${state && state.model} open=${modelOpen} />
     <${Err} text=${stopping.error} />
-    ${planning && html`<${PlanWithSteward} chips=${chips || [{ kind: "view", label: seen.screen }]} running=${running} where=${seen.screen} onClose=${() => setPlanning(false)} />`}</div>`;
+    ${planning && html`<${PlanWithSteward} chips=${chips || [{ kind: "view", label: seen.screen }]} running=${running} where=${seen.screen} onClose=${() => setPlanning(false)} />`}</div>${problemsOpen && html`<div class="st-more"><${Problems} got=${problems} /></div>`}`;
   const session = html`<${StewardSession} state=${state || { state: "Not started", queued: 0 }} seen=${seen} buttons=${buttons} reload=${reload} asks=${asks} />`;
   return html`<div class="ow"><${StewardChat} node=${node} running=${running} state=${state} controls=${controls} terminal=${session} inter=${inter} asks=${asks} reload=${() => { reload(); refresh(); }} /></div>`;
 }

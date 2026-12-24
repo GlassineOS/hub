@@ -66,6 +66,8 @@ class FakeHubd(Hubd):
         if op == "auth.check_agent":
             if request.get("token") == "scoped":
                 return {"ok": True, "scope": {"session": "s", "tools": ["overview"], "persona": "reviewer"}}
+            if request.get("token") == "reporter":
+                return {"ok": True, "scope": {"session": "s", "tools": ["overview", "report_problem"], "persona": "reviewer"}}
             return {"ok": request.get("token") == "agent", "scope": {"session": None, "tools": None, "persona": None}}
         if op == "ping":
             return {"ok": True, "user": "u", "gh": True, "tmux": False, "socket": "/run/user/1000/glassine-hub/hubd.sock",
@@ -77,6 +79,9 @@ class FakeHubd(Hubd):
                 {"kind": "issue", "repo": "boot", "number": 1, "role": "covers"}, {"kind": "pr", "repo": "boot", "number": 2, "role": "holds", "state": "OPEN"},
                 {"kind": "pr", "repo": "boot", "number": 9, "role": "holds", "state": "MERGED"}, {"kind": "repo", "repo": "hub", "number": None, "role": "covers"}]}},
                 "roots": ["a"], "quick": [], "shells": [], "verdicts": {"boot#2": "fail"}}}
+        if op.startswith("problem."):
+            self.commands.append((op, request))
+            return {"ok": True, "id": "p-00000001", "words": "Reported as p-00000001."}
         if op.startswith("decision."):
             self.commands.append((op, request))
             if op == "decision.list":
@@ -467,6 +472,18 @@ def _tool_call(client, name, token="scoped"):
                        headers={"authorization": f"Bearer {token}", "accept": "application/json, text/event-stream"})
 
 
+def test_a_session_reports_a_problem_and_a_refusal_says_that_it_can(hubd, github):
+    with TestClient(main.agent_app(hubd, github, FakeDocs(), 9095), base_url="http://127.0.0.1:9095") as client:
+        said = {"kind": "permission", "title": "t", "tried": "a", "said": "b", "needs": "c", "blocking": True}
+        got = client.post("/mcp", json={"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "report_problem", "arguments": said}},
+                          headers={"authorization": "Bearer reporter", "accept": "application/json, text/event-stream"})
+        assert "p-00000001" in got.text and not got.json()["result"].get("isError"), got.text
+        [(op, request)] = [c for c in hubd.commands if c[0].startswith("problem.")]
+        assert op == "problem.report" and request["agent_token"] == "reporter" and {k: request[k] for k in said} == said
+        assert "say so with report_problem" in _tool_call(client, "merge_pr", token="reporter").json()["error"]["message"]
+        assert "report_problem" not in _tool_call(client, "merge_pr").json()["error"]["message"]
+
+
 def test_a_session_token_only_reaches_its_tools(hubd, github):
     with TestClient(main.agent_app(hubd, github, FakeDocs(), 9095), base_url="http://127.0.0.1:9095") as client:
         refused = _tool_call(client, "merge_pr")
@@ -611,7 +628,9 @@ def test_the_stewards_tools_only_read(hubd, github):
     action = Library(Path(__file__).parents[1] / "agents").action("project-steward")
     listed = {t.name: t for t in asyncio.run(tools.build(github, FakeDocs()).list_tools())}
     # These write only a suggestion, or a message to a session of its own that can't write. hubd checks that part.
-    for name in set(action["grant"].hub_tools) - {"plan_work", "suggest_session", "message_started_session"}:
+    # Answering a problem report and putting it to you write only in the hub; a Workflow author only drafts (hubd/problems.py).
+    for name in set(action["grant"].hub_tools) - {"plan_work", "suggest_session", "message_started_session",
+                                                  "answer_problem", "escalate_problem", "ask_workflow_author"}:
         assert listed[name].annotations.read_only_hint is True, name
     for name in action["grant"].asks_first:
         assert listed[name].annotations.read_only_hint is False and name not in action["grant"].hub_tools, name

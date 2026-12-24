@@ -719,7 +719,7 @@ def test_resume_takes_rights_from_the_action_as_it_is_now(tmp_path, remote):
     asyncio.run(a.resume(name))
     assert "merge_pr" not in (directory / "resume.sh").read_text()
     assert json.loads((directory / "session.json").read_text())["config"]["hub_tools"] == [kept]
-    assert a.scope(token)["tools"] == [kept]
+    assert a.scope(token)["tools"] == [kept, "report_problem"]
     # An action that's become a different kind of session.
     (directory / "session.json").write_text(json.dumps({**record, "full": True}))
     with pytest.raises(AgentError, match="access has changed"):
@@ -1383,7 +1383,7 @@ def test_a_session_token_is_its_own_and_ends_with_it(tmp_path, remote):
     assert token != "SECRET" and token not in (directory / "run.sh").read_text()
     assert f'cat {directory / "tool-token"}' in (directory / "run.sh").read_text()
     instance = a.session_id_of(name)
-    assert instance and a.scope(token) == {"session": name, "instance": instance, "tools": good()["hub_tools"], "persona": good()["persona"], "all_repos": False, "asks_first": [], "reports": [], "design": False}
+    assert instance and a.scope(token) == {"session": name, "instance": instance, "tools": [*good()["hub_tools"], "report_problem"], "persona": good()["persona"], "all_repos": False, "asks_first": [], "reports": [], "design": False}
     assert a.scope("nope") is None and a.scope(None) is None
     # a restarted hubd knows it again
     again = agents(tmp_path, clone_base=remote)
@@ -2755,7 +2755,7 @@ def test_a_session_that_can_write_needs_the_card_even_if_the_steward_started_it(
 
 def test_only_reading_tools_count_as_reading():
     tools = (Path(__file__).parents[1] / "app/hub/tools.py").read_text()
-    for name in agents_module.READS_ONLY - {"plan_work", "submit_result"}:  # these only suggest or hand in, and that waits for you
+    for name in agents_module.READS_ONLY - {"plan_work", "submit_result", "report_problem"}:  # these only suggest, hand in or tell the Steward
         assert re.search(rf"annotations=READ\)\n\s+@_says_why\n\s+async def {name}\(", tools), name
     # The actions that can be messaged with no card, and only those.
     free = {a["id"] for a in LIBRARY.actions.values() if a["grant"].access != "full" and a["object"] != "repo"

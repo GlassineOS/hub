@@ -132,7 +132,8 @@ def _outside(body: bytes, tools: list[str]) -> JSONResponse | None:
         name = params.get("name") if isinstance(params, dict) else None
         if name not in tools:
             return JSONResponse({"jsonrpc": "2.0", "id": message.get("id"), "error": {
-                "code": -32601, "message": f"this session doesn't have the tool {name}"}})
+                "code": -32601, "message": f"this session doesn't have the tool {name}" + (
+                    ". If your task needs it, say so with report_problem; don't work around it." if "report_problem" in tools else "")}})
     return None
 
 

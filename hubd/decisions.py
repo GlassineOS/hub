@@ -9,7 +9,8 @@ and end a go, as that only narrows. Nothing a token can do makes one current.
 Each move is on disk before anything acts on it. Answers come in words, with a plain yes or no for a script to act on.
 
 A widening confirm (`machine.widen`), a workflow approval (`machine.approve`), a workflow change (`workflow.change`, a
-proposed version, hubd/machinestore.py), a triggered start that needs a yes (`workflow.trigger`, hubd/triggers.py) and a tool call a state asks about first (`machine.ask`, 012 FR-054) are made by
+proposed version, hubd/machinestore.py), a triggered start that needs a yes (`workflow.trigger`, hubd/triggers.py), a reported problem (`problem`, hubd/problems.py, whose answer carries
+out nothing) and a tool call a state asks about first (`machine.ask`, 012 FR-054) are made by
 hubd alone, never by a request or a token: approving one confirms or makes the move it names, saves the version it carries,
 starts the workflow it names, or lets that one call through once, and nothing else, so it never becomes current. It goes from requested straight to
 ended. A tool call's card lasts until it is answered or withdrawn: it has no REQUEST_LIFE.
@@ -38,7 +39,8 @@ APPROVE = "machine.approve"  # a workflow exit that holds and whose `approve` as
 CHANGE = "workflow.change"  # a proposed new version of a workflow: approving it saves it (012 FR-060, FR-063)
 ASK = "machine.ask"  # a call of a tool on a state's asks_first, from a locked session: a yes lets that call through once (012 FR-054)
 TRIGGER = "workflow.trigger"  # a trigger that doesn't start by itself (012 FR-114): approving it starts the workflow (hubd/triggers.py)
-HUB_KINDS = (WIDEN, APPROVE, CHANGE, ASK, TRIGGER)  # made by hubd itself: `add` and `request` refuse them
+PROBLEM = "problem"  # a reported problem put to the maintainer (hubd/problems.py): the answer carries out nothing
+HUB_KINDS = (WIDEN, APPROVE, CHANGE, ASK, TRIGGER, PROBLEM)  # made by hubd itself: `add` and `request` refuse them
 STATES = ("requested", "current", "using", "ended")  # using: its merge is running
 EYE_TEST = "eye-test"  # you hold the device while a session holds the lock: "I've got the device" leaves it alone
 ANY = "any"
@@ -166,6 +168,8 @@ def describe(record: dict) -> str:
         return f"Tool call for {scope['session']}: {scope['tool']} {call_words(scope['tool'], scope['arguments'])}"
     if record["kind"] == TRIGGER:  # the hub's own words
         return scope["says"]
+    if record["kind"] == PROBLEM:
+        return f"Problem report from {scope['session']} ({scope['title']}): {scope['question']}"
     if record["kind"] == CHANGE:
         where = "the organisation" if scope["scope"] == "org" else scope["repo"]
         return f"Workflow change: a new version of {scope['workflow']} for {where}, from v{scope['base_version']}"
@@ -355,6 +359,10 @@ class Decisions:
         """hubd's card for a triggered start that asks first. The scope is the hub's own: the workflow, the item, the event,
         why it asks and the line that says it."""
         return self._new(TRIGGER, scope, {}, "requested", None, asked_by=scope.get("asked_by"), why=why)
+
+    def problem_request(self, scope: dict, why: str, asked_by) -> dict:
+        """hubd's card about a reported problem: the Steward's question, or the hub's own (asked_by None)."""
+        return self._new(PROBLEM, scope, {}, "requested", None, asked_by=asked_by, why=why)
 
     def update_trigger(self, record: dict, scope: dict) -> dict:
         """A newer event changes what an open trigger card says, so there is one card per trigger and item."""

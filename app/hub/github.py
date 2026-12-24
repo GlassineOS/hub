@@ -485,6 +485,27 @@ class GitHub:
         reply = await self.hubd.call(op="session.start_workflow", agent_token=CALLER.get(), workflow=workflow, repo=repo, number=number)
         return {k: reply[k] for k in ("started", "queued", "waits", "card", "words") if k in reply}
 
+    # --- problem reports: a session says what stops it, and the Steward sorts them out ------
+    async def _problem(self, op, **args) -> dict:
+        reply = await self.hubd.call(op=op, agent_token=CALLER.get(), **args)
+        reply.pop("ok", None)
+        return reply
+
+    async def report_problem(self, kind, title, tried, said, needs, tool=None, blocking=False) -> dict:
+        return await self._problem("problem.report", kind=kind, title=title, tried=tried, said=said, needs=needs, tool=tool, blocking=blocking)
+
+    async def list_problems(self, problem_id=None, closed=False) -> dict:
+        return await self._problem("problem.list", id=problem_id, closed=closed)
+
+    async def answer_problem(self, problem_id, outcome, note, ref=None) -> dict:
+        return await self._problem("problem.answer", id=problem_id, outcome=outcome, note=note, ref=ref)
+
+    async def escalate_problem(self, problem_id, question, proposal) -> dict:
+        return await self._problem("problem.escalate", id=problem_id, question=question, proposal=proposal)
+
+    async def ask_workflow_author(self, problem, workflow, change) -> dict:
+        return await self._problem("problem.author", id=problem, workflow=workflow, change=change)
+
     # --- the chain of owners: managed sessions, their results and reports -------------------
     async def start_managed(self, entry, item=None) -> dict:
         reply = await self.hubd.call(op="managed.start", agent_token=CALLER.get(), entry=entry, item=item)

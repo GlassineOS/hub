@@ -140,8 +140,10 @@ DESIGN_ACTION = "design"  # the design sessions of 011, whose pull request is in
 MAX_MANAGED = 20
 # The chain of owners' tools (012 FR-040 to FR-053). A session gets them from where it stands, not from a grant: a managed
 # session returns and reports to its owner, a session whose workflow manages sessions starts them on request and answers
-# their reports and sees how they stand, one whose workflow can move reports up. They reach only the hub, never GitHub.
-CHAIN_TOOLS = ("start_managed", "return_result", "report_up", "withdraw_report", "answer_report", "managed_status", "start_workflow")
+# their reports and sees how they stand, one whose workflow can move reports up. Every session but the Steward, which sorts
+# them out, can report a problem (hubd/problems.py). They reach only the hub, never GitHub.
+CHAIN_TOOLS = ("start_managed", "return_result", "report_up", "withdraw_report", "answer_report", "managed_status", "start_workflow",
+               "report_problem")
 IDLE_FILE = "idle"  # its turn ended, and it's waiting for nothing but a person's next word
 ASKING_FILE = "asks-open"  # hubd holds a prompt of this session's
 MACHINE_HOOK_TIME = 5  # seconds; it sends one line and goes
@@ -162,7 +164,8 @@ HUB_SENDER = "@hub"  # who the hub's own words are from: not a valid session nam
 # asks first until someone has looked at it.
 READS_ONLY = {"overview", "rate_limit", "run_history", "roadmap", "list_issues", "get_issue", "list_prs", "get_pr", "get_pr_threads",
               "get_pr_diff", "get_pr_diff_summary", "list_runs", "get_run", "get_run_log", "list_workflows", "work_search", "work_status",
-              "docs_search", "docs_index_status", "plan_work", "submit_result", "read_report", "notes_find", "my_suggestions", *REPO_TOOLS}  # submit_result: a result waits for you too
+              "docs_search", "docs_index_status", "plan_work", "submit_result", "read_report", "notes_find", "my_suggestions", "report_problem",
+              *REPO_TOOLS}  # submit_result: a result waits for you too
 READING_TOOLS = {"Read", "Grep", "Glob", "Skill", "AskUserQuestion"}
 # Marks and fillers that draw nothing but aren't format characters: variation selectors can carry a hidden byte each.
 _BLANKS = {0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x2800, 0x3164, 0xFFA0}
@@ -1754,6 +1757,8 @@ class Agents:
                 tools.append("request_move")
         if self._agent_triggers():
             tools.append("start_workflow")
+        if name != "steward":  # the Steward is who reports go to
+            tools.append("report_problem")
         return list(dict.fromkeys(tools))
 
     def _agent_triggers(self) -> bool:

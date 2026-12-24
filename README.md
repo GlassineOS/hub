@@ -233,6 +233,12 @@ and a merge, a close, failing checks, a review or a new comment on an item it na
 and kept in `steward-events.json` in the state folder until then. `/api/changes` serves the same feed to you without moving a Steward's cursor
 (`repo`, `item` and `digest=1` narrow it the same way).
 
+A session that something stops needlessly (a missing permission, a broken tool, a workflow step that can't be met) says so with
+`report_problem`, and goes on with what it can. That wakes the Steward, which checks whether the limit is there for a reason and then
+answers the session, files an issue, has a Workflow author draft a change, or puts it to you on a card. A report gives nobody a right:
+you still save the workflow and allow the issue. The Steward's page lists them under "Reported problems", where you can close one yourself. With no
+Steward running, one that holds a session up reaches you after 15 minutes.
+
 ```sh
 systemctl --user restart glassine-hubd
 ```
