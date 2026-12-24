@@ -345,3 +345,12 @@ def test_a_step_takes_the_workflow_first_and_a_new_workflows_launch_can_change()
     assert (added.workflow, added.persona, added.name) == ("pr-review", "", "pr-review")
     launch = machine.parse(got["launch"]).launch
     assert (launch.personas, launch.result) == (("reviewer",), "comment")
+
+
+def test_the_authors_panel_says_an_error_before_any_hint():
+    source = (PAGE / "flowauthor.js").read_text()
+    line = next(x for x in source.splitlines() if "fr-writenote" in x)
+    said = line[line.index("${s.error ||") + 2:line.index("}</p>")]
+    js = "const out = []; for (const isNew of [true, false]) for (const s of [{error: 'E', note: ''}, {error: '', note: 'N'}, {error: '', note: ''}]) out.push(%s); return out;" % said
+    got = node(js, {})
+    assert got[:2] == ["E", "N"] and got[3:5] == ["E", "N"] and "create" in got[2] and "saved version" in got[5]

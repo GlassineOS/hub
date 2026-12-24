@@ -105,6 +105,6 @@ export function AuthorPanel({ name, scope, authors, nodes, inter, reload, here, 
       <textarea class="oe-input" rows="2" aria-label="Message the Workflow author" maxlength=${MAX} placeholder=${author ? "Say what to change" : "Say what should change"} value=${words} onInput=${(e) => { setWords(e.target.value); s.clear(); }}
         onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } }}></textarea>
       <button class="ow-btn" data-main="true" type="submit" disabled=${!words.trim() || s.busy}>${s.busy ? "Sending…" : "Ask"}</button></form>
-    ${(s.note || s.error || (dirty && words)) && html`<p class="fr-writenote" role="status">${s.error || s.note || isNew ? "The author can’t see your edits here until you create the workflow." : "The author reads the saved version. Your unsaved edits aren’t part of it."}</p>`}
+    ${(s.note || s.error || (dirty && words)) && html`<p class="fr-writenote" role="status">${s.error || s.note || (isNew ? "The author can’t see your edits here until you create the workflow." : "The author reads the saved version. Your unsaved edits aren’t part of it.")}</p>`}
   </aside>`;
 }
