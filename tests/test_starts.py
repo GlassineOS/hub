@@ -455,7 +455,7 @@ def test_a_managed_start_is_refused_on_an_item_held_by_a_session_outside_its_cha
         got = await h.managed.start(beside, "fixer")
         assert not got["started"]
         [card] = [c for c in h.decisions.open_approvals(beside) if c["scope"].get("type") == "managed"]
-        assert f"{holder} holds that item now" in card["why"]
+        assert card["scope"]["start"]["waits_for"].startswith(f"{holder} is working on ")
         await h.effects.answer_approval(card["id"], True, "me")
         await settle(h)
         assert kids(h, a, beside, "fixer") == []

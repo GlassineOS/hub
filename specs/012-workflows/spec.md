@@ -530,6 +530,11 @@ number, as in "Launch (005) FR-012".
   about its items. They end with its workflow.
 - **FR-132**: A limit on a state that holds others (a budget or a number of rounds) is tried before the exits of the
   state inside it, so it always ends the work when it is reached.
+- **FR-133**: A card that asks for a start is written for a person who doesn't know how the hub works: what starts and on
+  what, why it asks, what the agent does, what it may do, what it does only after a yes each time, what it can't do,
+  and how far the yes goes. The rights by name and the sessions' own words are there on request. A right without plain words is shown by
+  its name, never left out.
+- **FR-134**: What an approval added for one item stays with the session started for it as it moves between states.
 
 #### Cost
 

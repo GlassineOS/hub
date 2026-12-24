@@ -443,7 +443,20 @@ def test_the_steward_starts_one_maintainer_per_repository_and_answers_what_comes
         await settle(h)
         # an implementor holds more than the maintainer and the Steward: its first start waits for you
         assert not first.get("started") and "waits for an approval" in first["why"]
-        assert [c["scope"]["entry"] for c in h.decisions.open_approvals(maintainer)] == ["implementor"]
+        [card] = h.decisions.open_approvals(maintainer)
+        assert card["scope"]["entry"] == "implementor" and card["scope"]["says"] == "Start an implementor for boot#7"
+        # FR-134: your yes for the item stays with it when it moves on, so its reviewer needs no second one
+        await h.effects.answer_approval(card["id"], True, "me")
+        await settle(h)
+        [carrying] = [n for n in h.managed._names() if (a.owner_record(n) or {}).get("name") == maintainer]
+        before = a.in_force_grant(carrying)
+        assert "Bash" in before.tools and "push" in before.github
+        a.machines.move(carrying, "review", by="machine")
+        a.narrow_to_state(carrying)
+        after = a.in_force_grant(carrying)
+        assert "Bash" in after.tools and "mark_ready" in after.hub_tools and "pr.write" in after.github
+        assert "push" not in after.github, "what the state itself doesn't grant still goes"
+        assert not machine.beyond(a.workflow_grant("pr-review", "boot"), after).keys() - {"checkout"}
         return steward
     asyncio.run(go())
 
@@ -592,7 +605,7 @@ def test_an_approved_start_starts_the_item_it_was_asked_for_and_holds_for_that_i
         await h.request({"op": "managed.start", "agent_token": mtok, "entry": "implementor", "item": "boot#7"})
         await settle(h)
         [card] = h.decisions.open_approvals(m)
-        assert card["scope"]["item"] == "boot#7" and "GlassineOS/boot#7" in card["scope"]["says"]
+        assert card["scope"]["item"] == "boot#7" and card["scope"]["says"] == "Start an implementor for boot#7"
         assert any("start implementor for GlassineOS/boot#7" in q for q in judge.asked)  # the judge was asked about that issue
         assert (await h.request({"op": "decision.approve", "token": h.sessions.create(), "id": card["id"]}))["ok"]
         await settle(h)

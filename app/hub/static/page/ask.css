@@ -17,6 +17,14 @@
 .ow.oa .ow-btn { min-width: 44px; }
 .ow.oa .oa-link { cursor: pointer; }
 
+/* what an agent may do, and what it can't */
+.oa-rights { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px 28px; }
+.oa-rights h3 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+.oa-rights ul { margin: 0 0 10px; padding-left: 20px; list-style: disc; }
+.oa-rights li { margin: 2px 0; }
+.oa-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.oa-more p { font-size: 13px; color: var(--ink-soft); white-space: pre-line; overflow-wrap: anywhere; margin: 0 0 8px; }
+
 /* Needs you: the one window for everything that waits for you. The bell opens it; it opens by itself when something new comes.
    On the left what waits, on the right one of them, whole. */
 .ny-head { display: flex; align-items: center; gap: 8px 14px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }

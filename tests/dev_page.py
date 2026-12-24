@@ -383,6 +383,21 @@ def build(work: Path | None, empty: bool, port: int, with_board: str = "", folde
                                     "arguments": {"name": "repo-maintainer-pim", "text": "Please take pim#8 to the point where the person can merge it."},
                                     "always": {"to": None, "below": True, "covers": "messages to sessions it started"}},
                                    "steward's workflow state asks you before it calls message_session. Allow lets this one call through once.")
+    if os.environ.get("STARTCARD"):  # a start that waits for you, as the hub words it, and a report sent up
+        from hubd import rights
+        from hubd.machine import Grant
+        grant = Grant(tools=("Read", "Grep", "Glob", "Skill", "Bash"), hub_tools=("get_issue", "code_search", "plan_work", "submit_result", "mark_ready"),
+                      asks_first=("merge_pr",), checkout="new-branch", github=("read", "issues.comment", "pr.write", "push"))
+        real.decisions.approve_request({"type": "managed", "session": "repo-maintainer-pim", "session_id": "example", "report": "rp-1", "entry": "implementor", "item": "pim#8",
+            "says": "Start an implementor for pim#8", "chain": ["repo-maintainer-pim"], "start": {"says": "Start an implementor for pim#8",
+                "why": "An implementor can do more than the repo maintainer that wants to start it, so the hub asks you first.", "asker": "repo maintainer", "who": "implementor", "repo": "pim", "number": 8,
+                "summary": "An implementor that has an engineer make the change, a code reviewer read it and, if it is user-facing, a QA engineer run it; it asks you to merge once all pass.",
+                "covers": "Your yes covers pim#8 only.", "waits_for": None, **rights.in_words(grant)},
+            "reports": [{"from": "repo-maintainer-pim", "kind": "approval", "proposal": "", "evidence": "implementor on implementor holds more: tools Read, Grep, Glob, Skill, Bash; github push, pr.write"}]},
+            "An implementor can do more than the repo maintainer that wants to start it, so the hub asks you first.")
+        said = {"from": "repo-maintainer-pim", "kind": "blocker", "evidence": "1 open issue, 0 open pull requests, no implementor running.", "proposal": "Start the implementor for pim#8, so the fix can begin."}
+        real.decisions.approve_request({"type": "report", "session": "repo-maintainer-pim", "session_id": "example", "report": "rp-2", "says": "Report from repo-maintainer-pim", "chain": ["repo-maintainer-pim", "steward"],
+            "reports": [said, said], "does": "start repo-maintainer-pim's implementor on pim#8", "proposal_type": "begin", "target": "repo-maintainer-pim"}, "The reporters' own words.")
     if os.environ.get("DECISIONS") and not empty:
         real.decisions.request("merge", {"repo": "ui", "number": 96, "head": "4be19a0c2d77" + "0" * 28}, "All checks pass, and the review found nothing open.", "ui-96-review")
         real.decisions.request("go", {"actions": ["reboot", "eye-test"], "session": "any", "device": "tablet"}, "Cold boot with a kernel that can't start, then a normal boot. About 8 minutes.", "images-147", {"runs": 2})

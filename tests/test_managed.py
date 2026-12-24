@@ -505,7 +505,7 @@ def test_a_workflow_that_needs_more_than_its_owner_waits_for_an_approval_above_i
         got = await op(h, "managed.start", token(a, name), entry="greedy")
         assert got["ok"] and not got["started"] and "list_prs" in got["why"]
         [card] = [c for c in h.decisions.open_approvals(name) if c["scope"].get("type") == "managed"]
-        assert card["scope"]["entry"] == "greedy" and "there is no session above" in card["why"]
+        assert card["scope"]["entry"] == "greedy" and "asks you first" in card["why"]
         again = await op(h, "managed.start", token(a, name), entry="greedy")
         assert not again["started"] and len(h.decisions.open_approvals(name)) == 1  # asked once
         await h.effects.answer_approval(card["id"], True, "me")
@@ -515,6 +515,43 @@ def test_a_workflow_that_needs_more_than_its_owner_waits_for_an_approval_above_i
         # the approval stands for the instance: a later start doesn't ask again
         assert a.machines.load(name)[1].managed["greedy"]["allowed"] == {"hub_tools": ["list_prs"]}
     asyncio.run(go())
+
+
+def test_a_starts_card_is_in_plain_words_and_names_what_has_none(hub):
+    """FR-133: the first real one was a list of tool names nobody could weigh."""
+    from hubd import rights
+    h, a, _judge = hub
+
+    async def go():
+        name = await owner(h, a)
+        await op(h, "managed.start", token(a, name), entry="greedy")
+        [card] = [c for c in h.decisions.open_approvals(name) if c["scope"].get("type") == "managed"]
+        start = card["scope"]["start"]
+        shown = " ".join([start["says"], start["why"], start["covers"], *start["may"], *start["asks"], *start["never"]])
+        assert start["says"] == card["scope"]["says"] and start["says"].startswith("Start a ")
+        assert "list_prs" not in shown and "grant" not in shown and "›" not in shown
+        assert "list_prs" in card["scope"]["reports"][0]["evidence"], "the exact rights stay with the card"
+    asyncio.run(go())
+    full = rights.in_words(machine.Grant(access="full"))
+    assert full["never"] == [] and "isn't limited" in full["may"][0]
+    g = machine.Grant(tools=("Read", "Grep", "Bash", "NewTool"), hub_tools=("get_pr", "strange_tool", "merge_pr"), asks_first=("merge_pr",),
+                      github=("read", "push", "new.right"), checkout="new-branch")
+    got = rights.in_words(g)
+    assert got["may"] == ["Run commands in a sandbox", "Use NewTool", "Push code to a new branch of its own", "Use GitHub for new.right",
+                          "Use the hub's strange_tool", "Read the code and look up issues, pull requests and documentation"]
+    assert got["asks"] == ["merge a pull request"] and got["never"] == []
+    assert rights.in_words(machine.Grant(tools=("Read",)))["never"] == ["push code", "merge"]
+
+
+def test_every_right_the_workflows_grant_has_plain_words():
+    import tomllib
+    from hubd import rights
+    for f in sorted((REPO / "agents" / "workflows").glob("*.toml")):
+        for state in tomllib.loads(f.read_text()).get("state", {}).values():
+            g = state.get("grant", {})
+            assert not [t for t in g.get("tools", []) if t not in rights.CLAUDE], f.name
+            assert not [t for t in (*g.get("hub_tools", []), *g.get("asks_first", [])) if t not in rights.LOOKS and t not in rights.DOES and t not in rights.QUIET], f.name
+            assert not [c for c in g.get("github", []) if c not in rights.GITHUB and c not in rights.LOOKS_GITHUB and c != "push"], f.name
 
 
 def test_reports_go_up_to_the_owner_and_its_answer_comes_back(hub):
@@ -800,7 +837,7 @@ def test_the_cap_is_what_the_owner_holds_in_force_not_its_states_grant(hub):
         assert kids(h, a, name) == []
         cards = [c for c in h.decisions.open_approvals(name) if c["scope"].get("type") == "managed"]
         assert sorted(c["scope"]["entry"] for c in cards) == ["keeper", "passer", "scout"]
-        assert all("hub_tools notes_find" in c["why"] for c in cards)
+        assert all("hub_tools notes_find" in c["scope"]["reports"][0]["evidence"] for c in cards)
     asyncio.run(go())
 
 
@@ -817,7 +854,7 @@ def test_a_session_above_approves_only_what_it_holds_itself(hub):
         # not a report to `above`, which couldn't grant it: a card for you
         assert a.machines.log.reports(to_sid=a.session_id_of(above), state="open") == []
         [card] = [c for c in h.decisions.open_approvals(o) if c["scope"].get("type") == "managed"]
-        assert f"{above}, above it, doesn't hold that much itself" in card["why"]
+        assert card["scope"]["entry"] == "greedy"
         # and an approval report it is sent anyway can't be approved by it: it goes on to you
         await h.effects.answer_approval(card["id"], False, "me")
         report = a.machines.log.report("approval", o, a.session_id_of(o), above, a.session_id_of(above), "e", "p", [o],

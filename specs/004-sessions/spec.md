@@ -166,6 +166,8 @@ that spec's name and number, as in "App frame (001) FR-011".
   that tile is pinned; focusing a tile selects its row and opens the rows above it.
 - **FR-029**: Running offers "＋ Plain shell" (a shell in a chosen repository's worktree) and
   "Resume a past session" (opens Worktrees (015)).
+- **FR-031**: A session without an item of its own is listed by where it works and as what ("pim maintainer"), never by
+  the words of the button that started it.
 - **FR-030**: On a phone, the tree is a list that drills into an owner; a session opens alone,
   with switches to its owner, the sessions under it and its siblings.
 

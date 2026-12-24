@@ -674,10 +674,15 @@ def _asked(ev: dict, old: Definition | None) -> set[tuple[str, str]]:
     """The (target, question) pairs the judge was asked at this evaluation, when the definition of the time is known."""
     if old is None or ev["state"] not in old.states:
         return set()
-    rows = (ev.get("checks") or {}).get("exits") or []
+    rows = _checks_of(ev).get("exits") or []
     places = {r.get("exit") for r in rows if r.get("decided_by") == "judge"}
     exits = machine.exits_of(old, ev["state"])
     return {(exits[i].to, exits[i].when) for i in places if isinstance(i, int) and 0 <= i < len(exits)}
+
+
+def _checks_of(ev: dict) -> dict:
+    """What an evaluation logged of the exits it tried. A relaunch that failed logs a plain list, which says nothing of them."""
+    return ev["checks"] if isinstance(ev.get("checks"), dict) else {}
 
 
 NO_VALUE = object()  # a fact the log shows the hub had no value for then (a managed entry that hadn't returned, say)
@@ -685,7 +690,7 @@ NO_VALUE = object()  # a fact the log shows the hub had no value for then (a man
 
 def _logged_facts(ev: dict) -> dict:
     facts = {}
-    for row in (ev.get("checks") or {}).get("exits") or []:
+    for row in _checks_of(ev).get("exits") or []:
         for c in row.get("checks") or []:
             for t in c.get("terms") or []:
                 if isinstance(t, dict) and isinstance(t.get("fact"), str) and "value" in t:
@@ -697,7 +702,7 @@ def _logged_facts(ev: dict) -> dict:
 
 
 def _logged_target(ev: dict) -> str | None:
-    move = (ev.get("checks") or {}).get("move") or {}
+    move = _checks_of(ev).get("move") or {}
     return move.get("to") if move.get("moved") else None
 
 
@@ -762,7 +767,7 @@ def replay(d: Definition, history: dict, known: dict[str, Definition] | None = N
         old = known.get(ev.get("version"))
         logged_to = _logged_target(ev)
         step = {"at": at, "kind": "evaluation", "signal": ev["signal"],
-                "logged": {"from": ev["state"], "to": logged_to, "failed": bool(ev.get("failed")), "blocked": (ev.get("checks") or {}).get("blocked")},
+                "logged": {"from": ev["state"], "to": logged_to, "failed": bool(ev.get("failed")), "blocked": _checks_of(ev).get("blocked")},
                 "replay": {"from": state}, "uncertain": diverged}
         tried = _tried(d, state, signals, ev)
         outcome, why, exit_ = "stays", "no exit of this state is tried on that signal", None
@@ -819,7 +824,7 @@ def _tried(d: Definition, state: str, signals: list[str], ev: dict) -> list[tupl
     """The exits a pass on these signals tries: as the runner does, or for a session's request (`request`) the on-request exits
     to where it asked, or for an approved card (`hub:approved`) the exit to where it was approved."""
     exits = machine.in_turn(d, state)
-    asked_to = {r.get("to") for r in ((ev.get("checks") or {}).get("exits") or [])}
+    asked_to = {r.get("to") for r in (_checks_of(ev).get("exits") or [])}
     if signals == ["request"]:
         return [(i, e) for i, e in exits if e.move == "on-request" and e.decided_by != "hand" and e.to in asked_to]
     if signals == ["hub:approved"]:
@@ -857,7 +862,7 @@ def _shape(d: Definition) -> list[dict]:
 
 def _ran(ev: dict) -> dict:
     """One logged evaluation for the page: what each exit required and whether it held. No evidence, no words of a session."""
-    checks = ev.get("checks") or {}
+    checks = _checks_of(ev)
     exits = [{"exit": r.get("exit"), "to": r.get("to"), "decided_by": r.get("decided_by"), "holds": r.get("holds"),
               "checks": [{"requires": c.get("requires"), "holds": c.get("holds")} for c in r.get("checks") or []]}
              for r in checks.get("exits") or []]
