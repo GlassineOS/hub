@@ -763,7 +763,7 @@ def test_a_refused_call_counts_as_a_failed_draft_and_a_replay_that_cant_run_fail
         name = (await a.run("workflow-change", None, None, notes="The workflow: implementor."))["name"]
         await settle(h)
         tok = token_of(a, name)
-        bad = await h.request({"op": "wfdraft.make", "agent_token": tok, "name": "nosuch", "text": "x", "note": "x"})
+        bad = await h.request({"op": "wfdraft.make", "agent_token": tok, "name": "No Such", "text": "x", "note": "x"})
         assert not bad["ok"]
         facts = await h.machine_run.facts_now(name, *a.machines.load(name))
         assert facts["drafts.failed"] == 1 and facts["draft.ok"] is False
@@ -826,4 +826,23 @@ def test_a_re_review_needs_a_new_draft_and_a_stale_draft_goes_back_to_drafting(t
         assert state_of(a, name) == "draft" and "v1 was saved since" in base.told(a, name)
         facts = await h.machine_run.facts_now(name, *a.machines.load(name))
         assert facts["draft.ok"] is False
+    asyncio.run(go())
+
+
+def test_an_author_drafts_a_workflow_there_isnt_yet_and_approval_creates_it(team):
+    h, a, _gh, _apps, _judge = team
+
+    async def go():
+        name = (await a.run("workflow-change", None, None, notes="The workflow: my-flow. A new one."))["name"]
+        await settle(h)
+        tok = token_of(a, name)
+        text = machinestore.blank("my-flow")
+        got = await h.request({"op": "wfdraft.make", "agent_token": tok, "name": "my-flow", "text": text, "note": "New."})
+        assert got["ok"] and got["passes"], got
+        read = await h.request({"op": "wfdraft.read", "agent_token": tok})
+        assert read["ok"] and read["text_diff"] is None
+        card = h.workflows.request("workflow.propose", {"name": "my-flow", "scope": "org", "text": text, "note": "New."}, name)
+        assert card["ok"] and card["decision"]["scope"]["new"]
+        assert h.workflows.answer(card["decision"]["id"], True, "me")
+        assert a.library.mine("my-flow")
     asyncio.run(go())

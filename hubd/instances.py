@@ -170,10 +170,10 @@ def _tried_exit(owner: str, place: int, e: machine.Exit, facts: dict) -> dict:
             "result": "fails" if "fails" in results else "unknown" if "unknown" in results else "holds"}
 
 
-def _state_json(s: machine.State) -> dict:
+def _state_json(s: machine.State, action_of=lambda _id: None) -> dict:
     return {"id": s.id, "parent": s.parent, "initial": s.initial, "final": s.final, "personas": list(s.personas),
             "context": s.context, "exits": [_exit_json(e) for e in s.exits],
-            "manages": [{"name": m.name, "persona": m.persona, "workflow": m.workflow, "start": m.start, "max": m.max, "reuse": m.reuse,
+            "manages": [{"name": m.name, "persona": machine.persona_of(m, action_of), "workflow": m.workflow, "start": m.start, "max": m.max, "reuse": m.reuse,
                          "on_exit": m.on_exit, "with": list(m.with_), "returns": {k: v if isinstance(v, str) else list(v) for k, v in m.returns.items()}}
                         for m in s.manages]}
 
@@ -811,7 +811,7 @@ class Machines:
                 "exits": [_tried_exit(owner, place, e, facts) for owner in machine.ancestors(d, inst.state)
                           for place, e in enumerate(d.states[owner].exits, 1)],
                 "path": list(reversed(machine.ancestors(d, inst.state))), "initial": d.initial,
-                "states": [_state_json(s) for s in d.states.values()],
+                "states": [_state_json(s, self.action_of) for s in d.states.values()],
                 "sensitive": {"github": machine.SENSITIVE, "hub_tools": machine.SENSITIVE_HUB_TOOLS},
                 "facts": facts, "newer": newer, "managed": self._children(record), "stalled": self._stalled(record),
                 "returns": {entry: dict(kept["returns"]) for entry, kept in inst.managed.items() if kept["returns"]}}

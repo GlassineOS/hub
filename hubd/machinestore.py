@@ -10,6 +10,10 @@ repository takes that repository's newest override, else the organisation's newe
 editor started from, and writes the next number with a link, which fails if the name is taken: two saves can't share a
 number, and nothing overwrites a version. A session takes the new version at its next move (instances.move's `latest`).
 
+**Workflows the maintainer created** (FR-125 to FR-127) have no file: they live under `workflows/created/<name>/<scope>/`,
+v1 of the organisation's the first, and every version has its own [launch]. Removing one moves its folder to
+`workflows/removed/`, never deleting it. A file of the same name shipped later wins, and the created one is left as it is.
+
 **Who changes one.** Only the maintainer, with a login: `workflow.save` in the editor, or approving a `workflow.change`
 card in Needs you, which `workflow.propose` makes. The tool server has no op here (a Workflow author's drafts, in drafts.py, save nothing). A sensitive item (FR-034) or full access
 is marked on the card and in the editor; the mark adds no rule.
@@ -46,7 +50,9 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _REPO = re.compile(r"\.?[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 _FILE = re.compile(r"v([1-9][0-9]{0,6})\.toml")
 OPS = ("workflow.list", "workflow.get", "workflow.check", "workflow.diff", "workflow.replay", "workflow.save",
-       "workflow.propose", "workflow.reorder", "workflow.start", "workflow.entry", "workflow.authors", "workflow.run")
+       "workflow.propose", "workflow.reorder", "workflow.start", "workflow.entry", "workflow.authors", "workflow.run",
+       "workflow.create", "workflow.remove", "workflow.blank")
+CREATED, REMOVED = "created", "removed"  # the store's folders for the maintainer's own workflows, beside its scopes
 CHANGE_ACTION = "workflow-change"  # the start that asks the Workflow author (agents/workflows/workflow-change.toml)
 _NOTED = re.compile(r"^The workflow: ([a-z0-9][a-z0-9_-]{0,63})", re.M)  # how the page's request names the workflow
 
@@ -80,7 +86,8 @@ def _name(name) -> str:
 
 
 class Store:
-    """`defaults`: workflow name -> the text of its file, which is the organisation's version 0."""
+    """`defaults`: workflow name -> the text of its file, which is the organisation's version 0. A workflow without a file is
+    one the maintainer created (`created`)."""
 
     def __init__(self, root: Path, defaults: dict[str, str], clock=time.time):
         self.root = Path(root)
@@ -91,7 +98,36 @@ class Store:
 
     def _dir(self, name: str, scope: str) -> Path:
         repo_of(scope)
-        return self.root / scope / _name(name)
+        if _name(name) not in self.defaults and (self.root / CREATED / name).is_dir():
+            return self.root / CREATED / name / scope
+        return self.root / scope / name
+
+    def created(self) -> list[str]:
+        """The workflows the maintainer made, one the hub ships a file for since among them (its file wins)."""
+        try:
+            return sorted(p.name for p in (self.root / CREATED).iterdir() if _NAME.fullmatch(p.name) and (p / ORG / "v1.toml").is_file())
+        except FileNotFoundError:
+            return []
+
+    def has(self, name: str) -> bool:
+        return name in self.defaults or name in self.created()
+
+    def create(self, name: str, text: str, who: str | None, note: str | None = None, decision: str | None = None) -> dict:
+        """v1 of a new workflow. The caller has checked the text and that the name is free."""
+        if self.has(_name(name)):
+            raise StoreError(f"there is a workflow {name!r} already")
+        folder = self.root / CREATED / name / ORG
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        (folder / "v1.json").unlink(missing_ok=True)  # left by a create that never got to its text
+        return self._write(folder, 1, name, ORG, text, 0, who, note, decision)
+
+    def remove(self, name: str) -> None:
+        """A created workflow's folder, overrides and all, moved aside: its versions are kept, and never read again as it."""
+        (self.root / REMOVED).mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.rename(self.root / CREATED / _name(name), self.root / REMOVED / f"{name}.{secrets.token_hex(4)}")
+
+    def was_removed(self, name: str) -> bool:
+        return any((self.root / REMOVED).glob(f"{_name(name)}.*"))
 
     def numbers(self, name: str, scope: str) -> list[int]:
         folder = self._dir(name, scope)
@@ -102,13 +138,13 @@ class Store:
         return sorted(found)
 
     def text(self, name: str, scope: str, number: int) -> str:
-        if name not in self.defaults:
+        if not self.has(name):
             raise StoreError(f"there is no workflow {name!r}")
         if not isinstance(number, int) or isinstance(number, bool) or number < 0:
             raise StoreError("a version is a whole number")
         if number == 0:
-            if scope != ORG:
-                raise StoreError("a repository's overrides start at v1")
+            if scope != ORG or name not in self.defaults:
+                raise StoreError("a repository's overrides start at v1" if scope != ORG else f"{name} has no file: its versions start at v1")
             return self.defaults[name]
         try:
             return (self._dir(name, scope) / f"v{number}.toml").read_text()
@@ -141,7 +177,7 @@ class Store:
         """A repository's newest override of each workflow that has one."""
         scope = scope_of(repo)
         out = {}
-        for name in self.defaults:
+        for name in {*self.defaults, *self.created()}:
             found = self.latest(name, scope)
             if found:
                 out[name] = found[1]
@@ -150,8 +186,9 @@ class Store:
     def scopes(self, name: str) -> list[str]:
         """The organisation, and each repository with an override of this workflow."""
         out = [ORG]
+        base = self.root if name in self.defaults or not (self.root / CREATED / _name(name)).is_dir() else self.root / CREATED / name
         try:
-            folders = sorted(p.name for p in self.root.iterdir() if p.is_dir() and p.name != ORG)
+            folders = sorted(p.name for p in base.iterdir() if p.is_dir() and p.name != ORG)
         except FileNotFoundError:
             folders = []
         for scope in folders:
@@ -167,7 +204,10 @@ class Store:
         """Which version a session on `repo` runs: its override, else the organisation's newest, else the file."""
         if repo is not None and (found := self.latest(name, scope_of(repo))):
             return {"scope": scope_of(repo), "v": found[0], "text": found[1]}
-        n, text = self.latest(name, ORG)
+        found = self.latest(name, ORG)
+        if found is None:
+            raise StoreError(f"there is no workflow {name!r}")
+        n, text = found
         return {"scope": ORG, "v": n, "text": text}
 
     def known_versions(self, name: str) -> dict[str, tuple[str, int]]:
@@ -180,7 +220,7 @@ class Store:
 
     def save(self, name: str, scope: str, text: str, base, who: str | None, note: str | None = None, decision: str | None = None) -> dict:
         """Writes v<base+1>, if base is the newest version in the scope. The caller has checked the text."""
-        if name not in self.defaults:
+        if not self.has(name):
             raise StoreError(f"there is no workflow {name!r}")
         if not isinstance(base, int) or isinstance(base, bool):
             raise StoreError("base_version is the version the change starts from")
@@ -189,7 +229,9 @@ class Store:
             raise StoreError(f"v{newest} was saved since v{base}, which this change starts from: open v{newest} and make it again")
         folder = self._dir(name, scope)
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-        number = newest + 1
+        return self._write(folder, newest + 1, name, scope, text, base, who, note, decision)
+
+    def _write(self, folder: Path, number: int, name: str, scope: str, text: str, base: int, who, note, decision) -> dict:
         meta = {"who": who, "at": self.clock(), "note": note, "base": base, "decision": decision, "version": version_of(text)}
         self._create(folder / f"v{number}.json", json.dumps(meta))  # first, so a version is never there without who saved it
         try:
@@ -261,7 +303,18 @@ def _leaf(d: Definition, sid: str) -> str:
     return _enter(d, sid, {}, "first")
 
 
-def outline(d: Definition, inherited=None) -> dict:
+def triggers_outline(d: Definition, inherited=None) -> list[dict]:
+    """Each trigger with the start it uses, resolved, and that start's label ("" where none fits)."""
+    starts = machine.effective_starts(d, inherited)
+    out = []
+    for place, t in enumerate(d.triggers, 1):
+        st = machine.trigger_start(d, t, starts)
+        out.append({"place": place, "on": list(t.on), "start": machine.start_id(d, st) if st else t.start, "label": st.label if st else "",
+                    "repos": list(t.repos), "labels": list(t.labels)})
+    return out
+
+
+def outline(d: Definition, inherited=None, library=None) -> dict:
     """The definition as the editor's outline and inspector read it: states in the order the text lists them, each entry
     it manages with what a session it starts would receive (FR-048)."""
     from .managed import entry_preview  # managed imports agents, which imports this module
@@ -282,9 +335,11 @@ def outline(d: Definition, inherited=None) -> dict:
                                      for i, e in enumerate(d.states[owner].exits, 1)],
                        "manages": [{**{k: (list(v) if isinstance(v, tuple) else v) for k, v in dataclasses.asdict(m).items() if k != "with_"},
                                     "with": list(m.with_), "returns": {k: list(v) for k, v in m.returns.items()},
+                                    "persona": library.persona_of(m) if library is not None else m.persona,
                                     "place": i, "receives": entry_preview(m)} for i, m in enumerate(s.manages, 1)]})
     return {"name": d.name, "initial": d.initial, "judge": d.judge, "status": d.status, "states": states,
-            "launch": _launch_json(d.launch), "starts": starts_outline(d, inherited), "starts_named": d.starts is not None}
+            "launch": _launch_json(d.launch), "starts": starts_outline(d, inherited), "starts_named": d.starts is not None,
+            "triggers": triggers_outline(d, inherited)}
 
 
 def _launch_json(launch) -> dict | None:
@@ -359,7 +414,7 @@ def examine(text, name: str | None = None, library=None, repo: str | None = None
     except DefinitionError as e:
         return {"findings": [{"kind": "problem", "where": p.where, "text": p.text} for p in e.problems], "outline": None}
     inherited = _file_starts(library, name)
-    findings = [_finding(f) for f in machine.check(d)]
+    findings = [_finding(f) for f in machine.check(d, inherited=inherited)]
     if d.starts is None and inherited:  # the file's starts are in force: they are checked against this text's states
         findings += [_finding(f) for f in machine.check_starts(d, inherited)]
     if name is not None and d.name != name:
@@ -370,7 +425,7 @@ def examine(text, name: str | None = None, library=None, repo: str | None = None
             library.trial(name, text, repo)
         except LibraryError as e:
             findings.insert(0, {"kind": "problem", "where": "library", "text": str(e)})
-    return {"findings": findings, "outline": outline(d, inherited)}
+    return {"findings": findings, "outline": outline(d, inherited, library)}
 
 
 def _file_starts(library, name):
@@ -381,6 +436,56 @@ def _file_starts(library, name):
 
 def problems_of(findings: list[dict]) -> list[dict]:
     return [f for f in findings if f["kind"] == "problem"]
+
+
+# ---- a new workflow's first text (FR-125) ----
+
+_BLANK = """schema = 1
+name = "NAME"
+initial = "session"
+
+[launch]
+personas = ["researcher"]
+result = "none"
+
+[[start]]
+on = "issue"
+label = "NAME"
+summary = "Say what it does."
+ceiling = "Read only."
+models = ["sonnet", "opus"]
+efforts = ["low", "medium", "high"]
+prompt = '''
+Look at issue {number} of GlassineOS/{repo} and report here, in this session. You change nothing.
+'''
+
+[state.session]
+final = true
+[state.session.grant]
+tools = ["AskUserQuestion"]
+hub_tools = ["get_issue", "docs_search", "work_search", "notes_find"]
+checkout = false
+"""
+
+
+def blank(name: str) -> str:
+    return _BLANK.replace("NAME", name)
+
+
+def copied(d: Definition, name: str, file: Definition | None) -> str:
+    """A copy under `name`: its launch and starts written out (the file's where the version leaves them out), and what only one
+    workflow may have renamed or dropped: start ids and labels, the lead, verbs, a singleton's name."""
+    launch = d.launch or (file.launch if file else None)
+    ids, starts = {}, []
+    for place, st in enumerate(machine.effective_starts(d, file.starts if file else None), 1):
+        new = dataclasses.replace(st, id=None if place == 1 else f"{name[:60]}-{place}", label=f"{st.label} ({name})", lead=False, verb=None)
+        ids[machine.start_id(d, st)] = new.id or name
+        starts.append(new)
+    triggers = tuple(dataclasses.replace(t, start=ids.get(t.start, t.start)) for t in d.triggers)
+    launch = dataclasses.replace(launch, singleton=None) if launch else None
+    if launch is not None and not starts:
+        launch = dataclasses.replace(launch, label=f"{launch.label} ({name})")
+    return machine.emit(dataclasses.replace(d, name=name, launch=launch, starts=tuple(starts) if starts else None, triggers=triggers))
 
 
 # ---- the diff ----
@@ -435,22 +540,23 @@ def text_diff(a: str, b: str) -> list[dict]:
     return out
 
 
-def diff(a_text: str, b_text: str, inherited=None) -> dict:
+def diff(a_text: str | None, b_text: str, inherited=None) -> dict:
     """The outline diff (machine.outline_diff, with each side's summary), the starts' (a prompt's edit among them) and the
-    text diff. Rows need both to parse."""
-    lines = text_diff(a_text, b_text)
+    text diff. Rows need both to parse. a_text None: a new workflow, so everything is added."""
+    lines = text_diff(a_text or "", b_text)
     stat = {"added": sum(1 for x in lines if x["kind"] == "add"), "removed": sum(1 for x in lines if x["kind"] == "del")}
     try:
-        a, b = machine.parse(a_text), machine.parse(b_text)
+        b = machine.parse(b_text)
+        a = machine.parse(a_text) if a_text is not None else Definition(name=b.name, initial=b.initial, states={}, starts=())
     except DefinitionError:
-        return {"rows": None, "starts": None, "text": lines, "stat": stat}
+        return {"rows": None, "starts": None, "triggers": None, "text": lines, "stat": stat}
     return {"rows": [_row_json(a, b, r) for r in machine.outline_diff(a, b)], "starts": machine.starts_diff(a, b, inherited),
-            "text": lines, "stat": stat}
+            "triggers": machine.triggers_diff(a, b), "text": lines, "stat": stat}
 
 
-def sensitive_marks(a_text: str | None, findings: list[dict], b_text: str | None = None, inherited=None) -> list[dict]:
+def sensitive_marks(a_text: str | None, findings: list[dict], b_text: str | None = None, inherited=None, repo=None) -> list[dict]:
     """The marks of the new text, each saying whether the old text had it already (`new`), and with the new text, what its
-    starts change that a reviewer should see (start_marks)."""
+    starts change that a reviewer should see (start_marks) and what they will start by themselves (trigger_marks)."""
     old = set()
     if a_text is not None:
         try:
@@ -458,7 +564,7 @@ def sensitive_marks(a_text: str | None, findings: list[dict], b_text: str | None
         except DefinitionError:
             old = set()
     out = [{**f, "new": (f["where"], f["text"]) not in old} for f in findings if f["kind"] == "mark"]
-    return out + (start_marks(a_text, b_text, inherited) if b_text is not None else [])
+    return out + (start_marks(a_text, b_text, inherited) + trigger_marks(a_text, b_text, inherited, repo) if b_text is not None else [])
 
 
 def _an(kind: str) -> str:
@@ -501,6 +607,41 @@ def start_marks(a_text: str | None, b_text: str, inherited=None) -> list[dict]:
         if a is not None and writes and old.ceiling == st.ceiling and (old.state is None or old.state in a.states) \
                 and writes != machine.writes_on_item(machine.effective(a, machine.start_state(a, old))):
             mark(sid, f"ceiling unchanged: {st.label} writes on its item ({', '.join(writes[:4])}), and its ceiling words are as before")
+    return out
+
+
+def _covers(old: machine.Trigger, new: machine.Trigger) -> bool:
+    """Whether `old` already started on every item `new` would, for an event both name."""
+    return (not old.repos or bool(new.repos) and set(new.repos) <= set(old.repos)) \
+        and (not old.labels or bool(new.labels) and set(new.labels) <= set(old.labels))
+
+
+def trigger_marks(a_text: str | None, b_text: str, inherited=None, repo: str | None = None) -> list[dict]:
+    """FR-112: what a version would start by itself that the one before didn't, in plain words, one mark per trigger that adds
+    or widens: a new event, another start, or a limit of repositories or labels removed or widened."""
+    try:
+        b = machine.parse(b_text)
+    except DefinitionError:
+        return []
+    try:
+        a = machine.parse(a_text) if a_text is not None else None
+    except DefinitionError:
+        a = None
+
+    def uses(d, t):
+        st = machine.trigger_start(d, t, machine.effective_starts(d, inherited))
+        return (machine.start_id(d, st), st.label) if st else (t.start, t.start or "a start")
+    out = []
+    for place, t in enumerate(b.triggers, 1):
+        sid, label = uses(b, t)
+        fresh = [e for e in t.on if not any(e in old.on and uses(a, old)[0] == sid and _covers(old, t)
+                                            for old in (a.triggers if a is not None else ()))]
+        if not fresh:
+            continue
+        where = ", ".join(t.repos) if t.repos else repo or "any repository"
+        words = f"will start by itself: {label}, when {' or '.join(machine.EVENT_WORDS.get(e, e) for e in fresh)}, in {where}" \
+            + (f", on an item labelled {' or '.join(t.labels)}" if t.labels else "")
+        out.append({"kind": "mark", "where": f"trigger.{place}", "text": words, "new": True})
     return out
 
 
@@ -695,9 +836,11 @@ def vocabulary(library) -> dict:
             for k in granted:
                 granted[k] |= set(getattr(s.grant, k)) | (set(s.grant.asks_first) if k == "hub_tools" else set())
     personas = sorted(p.stem for p in (library.root / "personas").glob("*.md"))
+    every = {**library.files, **{n: d for n, d in library.workflows.items() if n not in library.files}}  # and the maintainer's own
     return {"personas": [{"id": p, **{k: library.family(p)[k] for k in ("name", "initials", "family")}} for p in personas],
-            "workflows": sorted(library.files), "runs": {n: list(d.launch.personas) for n, d in library.files.items() if d.launch}, "tools": sorted(granted["tools"]),
-            "hub_tools": sorted(granted["hub_tools"] | machine.QUIET_HUB_TOOLS | machine.BUILD_HUB_TOOLS), "github": list(machine.GITHUB),
+            "workflows": sorted(every), "runs": {n: list(d.launch.personas) for n, d in every.items() if d.launch}, "tools": sorted(granted["tools"]),
+            "events": [{"id": e, "kind": k} for e, (k, _what, _new) in machine.EVENTS.items()],
+            "hub_tools": sorted(granted["hub_tools"] | machine.QUIET_HUB_TOOLS | machine.BUILD_HUB_TOOLS | {"start_workflow"}), "github": list(machine.GITHUB),
             "checkouts": [c for c in machine.CHECKOUTS if c], "access": machine.ACCESS, "permission_modes": machine.PERMISSION_MODES,
             "contexts": machine.CONTEXTS, "enters": machine.ENTERS, "deciders": machine.DECIDERS, "moves": machine.MOVES,
             "approvers": machine.APPROVERS, "starts": machine.STARTS, "reuses": machine.REUSES, "on_exit": machine.ON_EXIT,
@@ -744,9 +887,28 @@ class Workflows:
 
     def _known(self, name) -> str:
         _name(name)
-        if name not in self.store.defaults:
+        if not self.store.has(name):
             raise StoreError(f"there is no workflow {name!r}")
         return name
+
+    def _free(self, name) -> str:
+        """A name a new workflow can have (FR-125)."""
+        _name(name)
+        if name in self.store.defaults:
+            raise StoreError(f"the hub ships a workflow {name!r}")
+        if name in self.store.created():
+            raise StoreError(f"you have a workflow {name!r} already")
+        if dict.__contains__(self.library.actions, name):
+            raise StoreError(f"a start has the id {name!r}")
+        return name
+
+    def _editable(self, name) -> str:
+        """One there is, or the name of one being made."""
+        return name if self.store.has(_name(name)) else self._free(name)
+
+    def _in_force(self, name: str, scope: str) -> str | None:
+        """The text that runs for a scope now, which what a new version starts by itself is measured against."""
+        return self.library.view(repo_of(scope)).workflow_texts.get(name)
 
     def request(self, op: str, req: dict, who: str | None) -> dict:
         if op not in OPS:
@@ -759,12 +921,13 @@ class Workflows:
 
     def _list(self, _req, _who) -> dict:
         rows = []
-        for name in sorted(self.store.defaults):
+        for name in sorted({*self.store.defaults, *self.store.created()}):
             org = self.store.latest_number(name, ORG)
             d = self.library.workflows.get(name)
             starts = [a for a in self.library.actions.values() if a.get("workflow") == name and not a.get("managed_only")]
-            launch = self.library.files[name].launch
-            rows.append({"name": name, "org": org, "states": len(d.states) if d else None,
+            launch = (self.library.files.get(name) or d).launch if name in self.library.files or d else None
+            rows.append({"mine": self.library.mine(name), "triggers": triggers_outline(d, _file_starts(self.library, name)) if d else [],
+                         "name": name, "org": org, "states": len(d.states) if d else None,
                          "about": next((a["summary"] for a in sorted(starts, key=lambda a: a.get("start", 0)) if a.get("summary")),
                                        (launch.summary or launch.label) if launch else ""),
                          "result": launch.result if launch else "", "shape": _shape(d) if d else [],
@@ -784,7 +947,7 @@ class Workflows:
     def _get(self, req, _who) -> dict:
         name = self._known(req.get("name"))
         scope, repo = self._scope(req)
-        numbers = ([0] if scope == ORG else []) + self.store.numbers(name, scope)
+        numbers = ([0] if scope == ORG and name in self.store.defaults else []) + self.store.numbers(name, scope)
         version = req.get("version")
         if version is None:
             version = numbers[-1] if numbers else None
@@ -797,8 +960,9 @@ class Workflows:
         return {**self._proposal(req.get("proposal"), name, scope), "name": name, "scope": scope, "repo": repo, "text": text, "shown": shown,
                 "latest": self.store.latest_number(name, scope), "in_use": {"scope": in_use["scope"], "v": in_use["v"]},
                 "versions": [self.store.about(name, scope, n) for n in numbers], "scopes": self.store.scopes(name),
-                **examine(text, name, self.library, repo), "sessions": self._sessions(name), "vocab": vocabulary(self.library),
-                "running": self._running(name)}
+                **(found := examine(text, name, self.library, repo)), "sessions": self._sessions(name), "vocab": vocabulary(self.library),
+                "running": self._running(name), "mine": self.library.mine(name),
+                "triggers": found["outline"]["triggers"] if found["outline"] else []}
 
     def _proposal(self, decision_id, name: str, scope: str) -> dict:
         """A workflow.change card's text, to open in the editor: only one for this workflow and scope."""
@@ -849,7 +1013,7 @@ class Workflows:
             kept = next((d for d in reversed(rows) if isinstance(d.get("text"), str)), None)
             noted = _NOTED.search(str(config.get("notes") or ""))
             out.append({"name": directory.name, "workflow": kept["workflow"] if kept else noted.group(1) if noted else None,
-                        "draft": {k: kept.get(k) for k in ("id", "at", "scope", "base_version", "text", "note", "ok", "problems", "sensitive")} if kept else None})
+                        "draft": {k: kept.get(k) for k in ("id", "at", "scope", "base_version", "text", "note", "ok", "problems", "sensitive", "new")} if kept else None})
         return {"authors": out}
 
     def _run(self, req, _who) -> dict:
@@ -865,9 +1029,13 @@ class Workflows:
     def _check(self, req, _who) -> dict:
         name = req.get("name")
         if name is not None:
-            self._known(name)
-        _scope, repo = self._scope(req)
-        return examine(req.get("text"), name, self.library if name else None, repo)
+            self._editable(name)
+        scope, repo = self._scope(req)
+        found = examine(req.get("text"), name, self.library if name else None, repo)
+        if name is not None and found["outline"] is not None:  # FR-112: the editor's confirm says what will start by itself
+            found["findings"] += [{k: m[k] for k in ("kind", "where", "text")} for m in trigger_marks(
+                self._in_force(name, scope), req["text"], _file_starts(self.library, name), repo)]
+        return found
 
     def _from_text(self, name: str, scope: str, version) -> str:
         if version is None:
@@ -945,6 +1113,92 @@ class Workflows:
         self.library.saved()
         return saved
 
+    def create(self, name, text, who, note=None, decision=None) -> dict:
+        """A new workflow's v1 (FR-125), checked as any version is."""
+        self._free(name)
+        found = self._checked(name, ORG, text)
+        if problems := problems_of(found["findings"]):
+            raise StoreError("the checks find a problem: " + "; ".join(f"{p['where']}: {p['text']}" for p in problems[:5]))
+        if note is not None and (not isinstance(note, str) or len(note) > MAX_NOTE):
+            raise StoreError("the note is text, at most 2000 characters")
+        reused = self.store.was_removed(name)
+        saved = self.store.create(name, text, who, note, decision)
+        self.library.saved()
+        return {**saved, "reused_name": reused}  # FR-127: a removed workflow's name, given again, says so
+
+    def _create(self, req, who) -> dict:
+        return {"saved": self.create(req.get("name"), req.get("text"), who, req.get("note"))}
+
+    def _remove(self, req, _who) -> dict:
+        """FR-127: a workflow the maintainer created, moved aside unless a session of it runs or another workflow runs it."""
+        name = _name(req.get("name"))
+        if name not in self.store.created():
+            raise StoreError("only a workflow you created can be removed")
+        if name not in self.store.defaults:  # one a shipped file has taken over runs nothing: the sessions are the file's
+            if running := self._sessions_of(name):
+                raise StoreError(f"{', '.join(running[:5])} still runs it: end it first")
+            if users := self._run_by(name):
+                raise StoreError(f"{', '.join(users)} runs it: take that out first")
+        self.store.remove(name)
+        self.library.saved()
+        return {"removed": name}
+
+    def _ids_of(self, name: str) -> set[str]:
+        views = [self.library, *(self.library.view(repo_of(s)) for s in self.store.scopes(name) if s != ORG)]
+        return {name} | {a["id"] for v in views for a in v.actions.values() if a.get("workflow") == name}
+
+    def _sessions_of(self, name: str) -> list[str]:
+        """The sessions of a workflow that haven't ended."""
+        from .agents import ENDED_FILE  # agents imports this module
+        ids, out = self._ids_of(name), []
+        for directory in sorted(self.agents.sessions.iterdir()) if self.agents.sessions.is_dir() else ():
+            if (directory / ENDED_FILE).exists():
+                continue
+            try:
+                action = json.loads((directory / "session.json").read_text())["config"].get("action")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            summary = self.agents.machines.summary(directory.name)
+            if action in ids or summary and summary["workflow"] == name:
+                out.append(directory.name)
+        return out
+
+    def _run_by(self, name: str) -> list[str]:
+        """The other workflows with an entry that runs this one, in any scope's newest version or the one in force."""
+        ids, out = self._ids_of(name), []
+        for other in sorted({*self.store.defaults, *self.store.created()} - {name}):
+            texts = [self.library.workflow_texts.get(other), *((self.store.latest(other, s) or (0, None))[1] for s in self.store.scopes(other))]
+            for text in filter(None, texts):
+                try:
+                    d = machine.parse(text)
+                except DefinitionError:
+                    continue
+                if any(m.workflow in ids or m.on_pr in ids for st in d.states.values() for m in st.manages):
+                    out.append(other)
+                    break
+        return out
+
+    def _blank(self, req, _who) -> dict:
+        """What the editor opens for a workflow there isn't yet: its first text, from nothing, from a copy of another that the
+        library's checks take beside it, or from a proposal for it; and the same view of it a workflow there is has."""
+        name = self._free(req.get("name"))
+        copy, proposed = req.get("copy"), self._proposal(req.get("proposal"), name, ORG)
+        if proposed:
+            text = proposed["proposal"]["text"]
+        elif copy is None:
+            text = blank(name)
+        else:
+            source = self._known(copy)
+            try:
+                text = copied(machine.parse(self.library.workflow_texts.get(source) or self.store.resolve(source)["text"]), name,
+                              self.library.files.get(source))
+            except DefinitionError as e:
+                raise StoreError(f"{source} can't be read: {e}") from None
+        found = examine(text, name, self.library, None)
+        return {**proposed, "new": True, "name": name, "scope": ORG, "repo": None, "text": text, "shown": {"v": 0, "of": "new"}, "latest": 0,
+                "in_use": {"scope": ORG, "v": 0}, "versions": [], "scopes": [ORG], **found, "sessions": [], "vocab": vocabulary(self.library),
+                "running": 0, "mine": True, "triggers": found["outline"]["triggers"] if found["outline"] else []}
+
     def _save(self, req, who) -> dict:
         name = self._known(req.get("name"))
         scope, _repo = self._scope(req)
@@ -962,7 +1216,7 @@ class Workflows:
     def _start(self, req, _who) -> dict:
         """One start of the text changed, added or removed (FR-105), for the editor to show and check: nothing is saved. The
         saved version still goes through workflow.save or workflow.propose, and a prompt's edit is in their diff and replay."""
-        name = self._known(req.get("name"))
+        name = self._editable(req.get("name"))
         text = req.get("text")
         if not isinstance(text, str) or len(text) > MAX_TEXT:
             raise StoreError("text is the definition, at most 128 KiB")
@@ -979,7 +1233,7 @@ class Workflows:
     def _entry(self, req, _who) -> dict:
         """One `manages` entry's prompt changed in the text (FR-048), for the editor to show and check: nothing is saved, as
         for a start (workflow.start)."""
-        name = self._known(req.get("name"))
+        name = self._editable(req.get("name"))
         text = req.get("text")
         if not isinstance(text, str) or len(text) > MAX_TEXT:
             raise StoreError("text is the definition, at most 128 KiB")
@@ -994,20 +1248,27 @@ class Workflows:
         from .decisions import DecisionError  # decisions imports agents, which imports this module
         if self.decisions is None:
             raise StoreError("decisions aren't set up")
-        name = self._known(req.get("name"))
+        name = req.get("name")
+        new = not self.store.has(_name(name))
         scope, repo = self._scope(req)
+        if new:
+            self._free(name)
+            if scope != ORG:
+                raise StoreError("a new workflow is the organisation's")
         text, note = req.get("text"), req.get("note")
         if not isinstance(note, str) or not note.strip() or len(note) > MAX_NOTE:
             raise StoreError("say what the change is for, in at most 2000 characters")
         found = self._checked(name, scope, text)
         base = self.store.latest_number(name, scope)
-        before = self._from_text(name, scope, base)
+        before = None if new else self._from_text(name, scope, base)
         if before == text:
             raise StoreError("it's the same as the version it starts from")
         changed = diff(before, text, _file_starts(self.library, name))
         card = {"workflow": name, "scope": scope, "repo": repo, "base_version": base, "text": text, "note": note.strip(),
                 "proposed_by": who, "rows": changed["rows"], "starts": changed["starts"], "text_diff": changed["text"], "stat": changed["stat"],
-                "findings": found["findings"], "sensitive": sensitive_marks(before, found["findings"], text, _file_starts(self.library, name))}
+                "triggers": changed["triggers"], "new": new, "findings": found["findings"],
+                "sensitive": sensitive_marks(before if new else self._in_force(name, scope), found["findings"], text,
+                                             _file_starts(self.library, name), repo)}
         session = req.get("session")
         if session is not None:
             try:
@@ -1015,7 +1276,8 @@ class Workflows:
             except StoreError as e:
                 card["replay"] = {"error": str(e)}
         where = "the organisation" if scope == ORG else repo
-        why = f"A new version of {name} for {where}, from v{base}: {note.strip()[:300]}"
+        why = f"A new workflow {name}: {note.strip()[:300]}" if new else \
+            f"A new version of {name} for {where}, from v{base}: {note.strip()[:300]}"
         try:
             record = self.decisions.change_request(card, why)
         except DecisionError as e:
@@ -1038,8 +1300,11 @@ class Workflows:
                 return self.decisions.settle(decision_id, False, f"you asked for changes: {words}" if words else "you asked for changes")
             return self.decisions.settle(decision_id, False, f"discarded: {words}" if words else "discarded")
         try:
-            saved = self.save(scope["workflow"], scope["scope"], scope["text"], scope["base_version"], who,
-                              scope.get("note"), decision_id)
+            if scope.get("new"):
+                saved = self.create(scope["workflow"], scope["text"], who, scope.get("note"), decision_id)
+            else:
+                saved = self.save(scope["workflow"], scope["scope"], scope["text"], scope["base_version"], who,
+                                  scope.get("note"), decision_id)
         except StoreError as e:
             raise DecisionError(f"not saved: {e}") from None
         return self.decisions.settle(decision_id, True, f"saved as v{saved['v']}: sessions take it at their next move", words)

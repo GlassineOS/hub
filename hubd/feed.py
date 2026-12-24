@@ -4,7 +4,8 @@
 The app's work sync sees an issue, a pull request or a run change and records the facts here: which item, what
 changed, the old and new state and head commit, when, who, and a link. Never a title, a body, review text or a log
 line: those can be an outsider's, and the Steward reads them through its own tools, which treat them as data. Anything
-that doesn't fit this shape is dropped, so the app can't smuggle text through.
+that doesn't fit this shape is dropped, so the app can't smuggle text through. For the workflow triggers (FR-114, hubd/triggers.py)
+it also keeps whose the item is and whether that is someone inside the organization, as true, false or nothing for unknown.
 
 Nothing here wakes a Steward on a timer or with counts (spec 012 FR-056): what changes in an item it named is passed to
 stewardwake.py as it is recorded, and the rest waits until the Steward reads it (FR-057): from its cursor, by item or
@@ -69,7 +70,8 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL UNIQUE, at TEXT NOT NULL, recorded REAL NOT NULL,
     kind TEXT NOT NULL, repo TEXT NOT NULL, number INTEGER NOT NULL, what TEXT NOT NULL,
-    old TEXT NOT NULL, new TEXT NOT NULL, old_head TEXT NOT NULL, new_head TEXT NOT NULL, actor TEXT, own TEXT NOT NULL);
+    old TEXT NOT NULL, new TEXT NOT NULL, old_head TEXT NOT NULL, new_head TEXT NOT NULL, actor TEXT, own TEXT NOT NULL,
+    author TEXT, ours INTEGER, actor_ours INTEGER);
 -- pinged_seq and pinged_at are kept for feeds made before the Steward stopped being pinged: nothing reads them.
 CREATE TABLE IF NOT EXISTS cursors (
     session TEXT PRIMARY KEY, read_seq INTEGER NOT NULL, pinged_seq INTEGER NOT NULL, pinged_at REAL NOT NULL);
@@ -91,7 +93,8 @@ def clean(event) -> dict | None:
         at, event_id = event["at"], event["id"]
         old, new = event.get("old") or "", event.get("new") or ""
         old_head, new_head = event.get("old_head") or "", event.get("new_head") or ""
-        actor = event.get("actor")
+        actor, author = event.get("actor"), event.get("author")
+        ours, actor_ours = event.get("ours"), event.get("actor_ours")
     except KeyError:
         return None
     if kind not in _LINKS or what not in WHATS or not isinstance(repo, str) or not _REPO_RE.fullmatch(repo):
@@ -110,10 +113,13 @@ def clean(event) -> dict | None:
     for head in (old_head, new_head):
         if not isinstance(head, str) or not _HEAD_RE.fullmatch(head):
             return None
-    if actor is not None and (not isinstance(actor, str) or not _LOGIN_RE.fullmatch(actor)):
+    for login in (actor, author):
+        if login is not None and (not isinstance(login, str) or not _LOGIN_RE.fullmatch(login)):
+            return None
+    if any(flag is not None and not isinstance(flag, bool) for flag in (ours, actor_ours)):
         return None
     return {"id": event_id, "kind": kind, "repo": repo, "number": number, "what": what, "at": at, "old": old, "new": new,
-            "old_head": old_head, "new_head": new_head, "actor": actor}
+            "old_head": old_head, "new_head": new_head, "actor": actor, "author": author, "ours": ours, "actor_ours": actor_ours}
 
 
 def link(kind: str, repo: str, number: int) -> str:
@@ -168,6 +174,11 @@ class Feed:
         self.db.row_factory = sqlite3.Row
         self.db.executescript(_SCHEMA)
         self.db.execute("PRAGMA journal_mode=WAL")
+        had = {r["name"] for r in self.db.execute("PRAGMA table_info(events)")}
+        with self.db:  # a feed made before these were kept: its rows stay, and say nothing about whose they are
+            for column, kind in (("author", "TEXT"), ("ours", "INTEGER"), ("actor_ours", "INTEGER")):
+                if column not in had:
+                    self.db.execute(f"ALTER TABLE events ADD COLUMN {column} {kind}")
         self.lock = threading.RLock()
         self._clock = clock
 
@@ -196,10 +207,10 @@ class Feed:
                     own = [r["session"] for r in self.db.execute(
                         "SELECT DISTINCT session FROM marks WHERE repo = ? AND number = ? AND at >= ?", (e["repo"], e["number"], now - OWN_WINDOW))]
                     cursor = self.db.execute(
-                        "INSERT OR IGNORE INTO events (key, at, recorded, kind, repo, number, what, old, new, old_head, new_head, actor, own) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT OR IGNORE INTO events (key, at, recorded, kind, repo, number, what, old, new, old_head, new_head, actor, own, "
+                        "author, ours, actor_ours) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (e["id"], e["at"], now, e["kind"], e["repo"], e["number"], e["what"], e["old"], e["new"],
-                         e["old_head"], e["new_head"], e["actor"], json.dumps(sorted(own))))
+                         e["old_head"], e["new_head"], e["actor"], json.dumps(sorted(own)), e.get("author"), e.get("ours"), e.get("actor_ours")))
                 except (OverflowError, sqlite3.DataError, sqlite3.InterfaceError):
                     # One event SQLite can't take is that event's loss. If it failed the batch, the app would send the same oldest
                     # events again on every tick and nothing behind them would ever get in.
@@ -267,7 +278,9 @@ class Feed:
     def _view(self, row: sqlite3.Row, session: str | None) -> dict:
         return {"id": row["seq"], "at": row["at"], "kind": row["kind"], "repo": row["repo"], "number": row["number"],
                 "what": row["what"], "old": row["old"] or None, "new": row["new"] or None,
-                "old_head": row["old_head"] or None, "new_head": row["new_head"] or None, "actor": row["actor"],
+                "old_head": row["old_head"] or None, "new_head": row["new_head"] or None, "actor": row["actor"], "author": row["author"],
+                "ours": None if row["ours"] is None else bool(row["ours"]),
+                "actor_ours": None if row["actor_ours"] is None else bool(row["actor_ours"]),
                 "own": session is not None and session in json.loads(row["own"]),
                 "link": link(row["kind"], row["repo"], row["number"]), "importance": importance(row)}
 
@@ -348,6 +361,12 @@ class Feed:
         with self.lock:
             rows = self.db.execute("SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?", (seq, MAX_BATCH)).fetchall()
         return [self._view(r, session) for r in rows]
+
+    def arrivals(self, seq: int) -> list[dict]:
+        """What was recorded after seq, in that order, each with the sessions whose own doing it is, for the triggers."""
+        with self.lock:
+            rows = self.db.execute("SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT ?", (seq, MAX_BATCH)).fetchall()
+        return [{**self._view(r, None), "own_by": json.loads(r["own"])} for r in rows]
 
     def _keep_cursor(self, session: str, seq: int) -> None:
         self.db.execute(

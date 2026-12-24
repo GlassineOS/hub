@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from hub.github import BadRequest, GitHub  # noqa: E402
 from hub.hubd_client import ALL_REPOS, GhError, Hubd, HubdError  # noqa: E402
-from hub.workstore import WorkStore, chunks, normalize, part_of, run_row  # noqa: E402
+from hub.workstore import WorkStore, chunks, item_events, normalize, part_of, run_events, run_row  # noqa: E402
 from hub.worksync import WorkSync  # noqa: E402
 from hubd.ghrun import Gh  # noqa: E402
 from hubd.ghpolicy import Refused  # noqa: E402
@@ -908,3 +908,60 @@ def test_the_workflow_list_isnt_kept_while_a_file_couldnt_be_read(world, hubd, m
     count = len(reads)
     answers["fail"] = True
     assert asyncio.run(github.workflows("boot"))[0]["dispatchable"] is True and len(reads) == count  # the good one is kept
+
+
+# --- whose it is, for the feed's triggers (012 FR-114) ----------------------------------------------------
+def who(login, association="MEMBER", kind="User"):
+    return {"author": {"__typename": kind, "login": login}, "authorAssociation": association}
+
+
+def said(at, login, association="MEMBER", kind="User"):
+    return {"id": at, "createdAt": at, **who(login, association, kind)}
+
+
+def changed(old_extra, new_extra, comments=(), total=None):
+    old = {**normalize(pr())[1], **who("octo"), **old_extra}
+    new = {**old, **new_extra}
+    return item_events("pr", old, new, ("c0", "2026-01-01T00:00:00Z"), list(comments), len(comments) if total is None else total)
+
+
+def test_an_event_says_whose_the_item_is_and_an_unknown_author_is_never_inside():
+    for extra, expected in ((who("octo", "OWNER"), ("octo", True)), (who("stranger", "CONTRIBUTOR"), ("stranger", False)),
+                            (who("dependabot", "NONE", "Bot"), ("dependabot[bot]", False)), ({"author": None}, (None, None))):
+        row = {**normalize(pr())[1], **extra}
+        [event] = item_events("pr", None, row, None, [])
+        assert (event["author"], event["ours"]) == expected and (event["actor"], event["actor_ours"]) == expected
+    [event] = item_events("pr", None, normalize(pr())[1], None, [])  # no association at all
+    assert event["ours"] is None
+
+
+def test_an_outsiders_comment_cant_hide_behind_a_members_later_one():
+    [event] = changed({}, {}, [said("2026-02-01", "stranger", "NONE"), said("2026-02-02", "octo")])
+    assert (event["what"], event["actor"], event["actor_ours"]) == ("comments", "stranger", False)
+    [event] = changed({}, {}, [said("2026-02-02", "octo")])
+    assert event["actor_ours"] is True
+    [event] = changed({}, {}, [said("2026-02-02", "octo")], total=40)  # more new ones than were fetched, maybe
+    assert event["actor_ours"] is None
+    [event] = changed({}, {}, [said("2026-02-02", "hub-reviewer", "NONE", "Bot"), said("2026-02-03", "octo")])
+    assert (event["actor"], event["actor_ours"]) == ("hub-reviewer[bot]", False)  # hubd says whether it is one of its own
+
+
+def test_a_review_is_the_reviewers_doing():
+    def review(state, login, association):
+        return {"state": state, **who(login, association)}
+    for reviews, expected in (([review("APPROVED", "octo", "MEMBER")], True), ([review("APPROVED", "x", "COLLABORATOR")], False), ([], None)):
+        [event] = changed({"reviewDecision": None}, {"reviewDecision": "APPROVED", "latestOpinionatedReviews": {"nodes": reviews}})
+        assert (event["what"], event["actor_ours"]) == ("review", expected)
+
+
+def test_a_run_is_ours_only_from_the_repository_itself_and_from_what_a_writer_does():
+    def ours(**over):
+        run = run_row("boot", {"id": 1, "status": "completed", "conclusion": "failure", "event": "push", "updated_at": "2026-11-01T10:00:00Z",
+                               "head_repository": {"full_name": "GlassineOS/boot"}, "actor": {"login": "octo"}, **over})
+        [event] = run_events({"status": "in_progress"}, run, 0)
+        return event["ours"]
+    assert ours() is True
+    assert ours(head_repository={"full_name": "stranger/boot"}) is False
+    assert ours(head_repository=None) is None
+    assert ours(event="issue_comment") is None and ours(event="pull_request_target") is None
+    assert ours(actor={"login": "dependabot[bot]"}) is None and ours(actor=None) is None

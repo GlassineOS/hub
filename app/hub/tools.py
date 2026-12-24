@@ -136,6 +136,15 @@ def build(github: GitHub, docs: DocSearch) -> MCPServer:
 
     @mcp.tool(annotations=WRITE)
     @_says_why
+    async def start_workflow(workflow: str, repo: str, number: int) -> dict:
+        """Start a workflow that lets an agent ask for it, on an issue, a pull request or a run of the organization. The session
+        it starts is its own, not one you manage: nothing comes back to you. It starts by itself only if the workflow may do
+        no more than you hold and nothing about the item calls for the maintainer (an outsider's, a fork's, not to be told
+        whose); otherwise it waits for their yes on a card. The answer says which."""
+        return await github.start_workflow(workflow, repo, number)
+
+    @mcp.tool(annotations=WRITE)
+    @_says_why
     async def start_managed(entry: str, item: str | None = None) -> dict:
         """Start one of the sessions your current state manages on request, by its entry's name. It starts only if the entry's
         `when` holds and fewer than its `max` run, with the context your state names for it and a grant no wider than yours.

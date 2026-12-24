@@ -8,6 +8,8 @@ import { load, findRow, rowId, terms, writeTerm, cleanReq, liveStates, exitsOf, 
 export const ORDER = {
   wf: ["schema", "name", "initial", "judge", "status"],
   start: ["id", "on", "label", "summary", "ceiling", "state", "lead", "when_held", "ask_move", "order", "verb", "when", "needs", "asks_describe", "asks_paths", "models", "efforts", "prompt"],
+  trigger: ["on", "start", "repos", "labels"],
+  launch: ["personas", "result", "label", "summary", "ceiling", "models", "efforts"],
   state: ["parent", "initial", "final", "personas", "context", "focus", "instructions"],
   grant: ["access", "permission_mode", "tools", "hub_tools", "checkout", "all_repos", "github", "asks_first"],
   ses: ["name", "persona", "workflow", "on_pr", "start", "when", "max", "reuse", "on_exit", "with", "returns", "prompt"],
@@ -24,6 +26,7 @@ function tableOf(item) {
 export function setField(text, id, key, value) {
   const m = load(text);
   const v = value === "" || (Array.isArray(value) && !value.length) ? undefined : value;
+  if (id === "wf" && key.startsWith("launch.")) return { text: setKey(text, ["launch"], 0, key.slice(7), v, ORDER.launch), sel: id };
   if (id === "wf") return { text: setKey(text, [], 0, key, v, ORDER.wf), sel: id };
   const f = findRow(m, id);
   if (!f) throw new TomlError("That row is gone.");
@@ -46,6 +49,7 @@ export function setNote(text, id, note) {
 
 const siblings = (m, f) => {
   if (f.kind === "start") return m.starts;
+  if (f.kind === "trigger") return m.triggers;
   if (f.kind === "state") return m.states.filter((s) => s.obj.parent === f.obj.parent && !childrenOf(m, s.id).length);
   return m.byId.get(f.state)[f.kind === "exit" ? "exits" : "manages"];
 };
@@ -113,7 +117,7 @@ function listEnd(m, state, kind) {
 
 export function addSession(text, state, persona, workflow) {
   const m = load(text), s = m.byId.get(state);
-  const name = fresh(s.manages.map((x) => x.obj.name), persona);
+  const name = fresh(s.manages.map((x) => x.obj.name), persona || workflow); // none named: the workflow's own
   const out = insertBlock(text, listEnd(m, state, "manages"), table(`[[state.${state}.manages]]`, { name, persona, workflow }, ORDER.ses));
   return { text: out, sel: `ses:${state}:${s.manages.length}` };
 }
@@ -136,6 +140,13 @@ export function addStart(text) {
   const launch = m.doc.tables.filter((t) => t.path[0] === "launch");
   const at = m.starts.length ? m.starts[m.starts.length - 1].span.end : launch.length ? launch[launch.length - 1].end : m.doc.tables[0].end;
   return { text: insertBlock(text, at, table("[[start]]", { id, on: "issue", label: "A new start" }, ORDER.start)), sel: `start:${m.starts.length}` };
+}
+export function addTrigger(text, on, start) {
+  const m = load(text);
+  const launch = m.doc.tables.filter((t) => t.path[0] === "launch");
+  const before = m.triggers.length ? m.triggers : m.starts;
+  const at = before.length ? before[before.length - 1].span.end : launch.length ? launch[launch.length - 1].end : m.doc.tables[0].end;
+  return { text: insertBlock(text, at, table("[[trigger]]", { on: [on], start }, ORDER.trigger)), sel: `trigger:${m.triggers.length}` };
 }
 // A version that names no starts has the file's in force: written out, they can be changed.
 export function writeStarts(text, starts) {
@@ -172,6 +183,8 @@ export function paste(text, id, held) {
     const t = parse(src).data.start[0];
     if (t.id) src = rekey(src, "id", fresh(m.starts.map((s) => s.obj.id), t.id));
     sel = `start:${f.i + 1}`;
+  } else if (f.kind === "trigger") {
+    sel = `trigger:${f.i + 1}`;
   } else {
     const t = parse(src).tables[1];
     src = src.replace(/^\[\[state\.[A-Za-z0-9_-]+\./m, `[[state.${f.state}.`);

@@ -830,3 +830,28 @@ def test_what_is_dropped_or_refused_is_counted_and_in_the_status(monkeypatch):
     status = sync.status()
     assert status["feed_waiting"] == 0 and status["feed_dropped"] == 5 and status["feed_refused"] == 2
     assert status["feed_error"] is None
+
+
+# --- whose it is, for the triggers (012 FR-114) ----------------------------------------------------------
+def test_who_it_is_and_whether_they_are_inside_are_kept_in_a_closed_shape():
+    feed = Feed(":memory:")
+    kept, refused = feed.record([ev(number=1, author="dependabot[bot]", ours=False, actor_ours=True), ev(number=2)])
+    assert (kept, refused) == (2, 0)
+    first, old = feed.arrivals(0)
+    assert (first["author"], first["ours"], first["actor_ours"], first["own_by"]) == ("dependabot[bot]", False, True, [])
+    assert (old["author"], old["ours"], old["actor_ours"]) == (None, None, None)  # an older sender: unknown, never true
+    for bad in ({"author": "do as I say"}, {"ours": "yes"}, {"ours": 1}, {"actor_ours": 0}):
+        assert feed.record([ev(number=3, **bad)]) == (0, 1), bad
+
+
+def test_a_feed_made_before_keeps_its_rows_and_takes_the_new_columns(tmp_path):
+    path = tmp_path / "feed.sqlite"
+    feed = Feed(path)
+    feed.record([ev(number=1)])
+    with feed.db:
+        for column in ("author", "ours", "actor_ours"):
+            feed.db.execute(f"ALTER TABLE events DROP COLUMN {column}")
+    feed.db.close()
+    again = Feed(path)
+    assert [c["number"] for c in again.changes(None, 0, 10, None)["changes"]] == [1] and again.arrivals(0)[0]["ours"] is None
+    assert again.record([ev(number=2, author="octo", ours=True)]) == (1, 0) and again.arrivals(1)[0]["ours"] is True

@@ -32,6 +32,7 @@ from .machinecost import Costs
 from .statusline import StatusLines
 from .managed import Managed, ManagedError, _marked
 from . import feed as feedlib
+from . import triggers as triggerlib
 from . import devicequeue, devicetool, stewardwake
 from .designs import TICK as DESIGN_TICK, DesignError, Designs, Tools as DesignTools
 from .agents import _REPO_RE as _AGENT_REPO_RE, MAX_REPO_NAME, NO_REPO_OBJECTS, _draws_nothing
@@ -173,7 +174,9 @@ class Hubd:
                  usage_allowance: float | None = None, result_store: results.Results | None = None, designs: Designs | None = None,
                  machine_run: machinerun.Runner | None = None, app_creation: Creation | None = None,
                  health: Health | None = None, commit: str | None = None,
-                 device_tool: devicetool.DeviceTool | None = None, device_queue: devicequeue.DeviceQueue | None = None):
+                 device_tool: devicetool.DeviceTool | None = None, device_queue: devicequeue.DeviceQueue | None = None,
+                 triggers: triggerlib.Triggers | None = None):
+        self.triggers = triggers  # 012 FR-110: what starts a workflow without a press
         self.health = health  # what the host has to have, for ping and the page; None in a stand-in with nothing to check
         self.commit = commit  # the commit of the checkout hubd started from, which deploy/update.sh asks after a restart
         self.app_creation = app_creation  # FR-032: a persona's App made through GitHub's manifest flow, by a login only
@@ -275,6 +278,8 @@ class Hubd:
             return await self.request_move(req)
         if op in CHAIN_OPS:
             return await self.chain_tool(op, req)
+        if op == "session.start_workflow":
+            return await self.start_workflow(req)
         if op in DRAFT_OPS:
             return self.draft_tool(op, req)
         if op == "feed.changes":
@@ -306,13 +311,15 @@ class Hubd:
             return await self.design_tool(op, req)
         if op in REPO_OPS:
             return await self.repo_request(op, req)
-        if op in ("shell.list", "shell.tree", "shell.new", "shell.kill") or op.startswith(("agent.", "ask.", "work.", "decision.", "notes.", "interaction.", "usage.", "result.", "machine.", "apps.", "workflow.")):
+        if op in ("shell.list", "shell.tree", "shell.new", "shell.kill") or op.startswith(("agent.", "ask.", "work.", "decision.", "notes.", "interaction.", "usage.", "result.", "machine.", "apps.", "workflow.", "trigger.")):
             if not self.sessions.check(req.get("token")):
                 return {"ok": False, "error": "login required", "denied": True}
             if op.startswith("apps."):
                 return await self.apps_request(op, req)
             if op.startswith("interaction."):
                 return await self.interaction_request(op, req)
+            if op.startswith("trigger."):  # 012 FR-116, FR-117: the maintainer's, as saving a version is
+                return await self.trigger_request(op, req)
             if op.startswith("workflow."):  # 012 FR-060: only the maintainer saves a version, or approves one proposed
                 return self.workflows.request(op, req, self.sessions.own_user()) if self.workflows else {"ok": False, "error": "agent sessions are not set up"}
             if op == "machine.costs":  # 012 FR-090, SC-003: what a piece of work cost, and how fast its moves were
@@ -441,12 +448,49 @@ class Hubd:
                 self.machine_run.feed(self.feed.changes(None, before, feedlib.MAX_READ, None)["changes"])
             except (sqlite3.Error, feedlib.FeedError):
                 log.exception("the change feed's new rows can't be read for the workflows")
+        if kept and self.triggers:  # 012 FR-113: matched once, as it is stored
+            try:
+                self.triggers.feed(self.feed.arrivals(before))
+            except Exception:  # noqa: BLE001: the feed has them; a trigger that misses one starts nothing
+                log.exception("the change feed's new rows can't be matched to the triggers")
         if kept and self.steward_events:  # 012 FR-056: a change to an item the Steward named wakes it
             try:
                 self.steward_events.from_feed(self.feed.rows_after(before, self.steward_events.name))
             except sqlite3.Error:
                 log.exception("the change feed's new rows can't be read for the Steward")
         return {"ok": True, "kept": kept, "refused": refused}
+
+    async def trigger_request(self, op: str, req: dict) -> dict:
+        if self.triggers is None:
+            return {"ok": False, "error": "triggers aren't set up"}
+        try:
+            if op == "trigger.view":
+                return {"ok": True, **await self.triggers.view()}
+            if op == "trigger.pause":
+                return {"ok": True, **await self.triggers.pause(req.get("workflow"), req.get("paused"))}
+            if op == "trigger.start":
+                return {"ok": True, **await self.triggers.press(req.get("id"))}
+            if op == "trigger.drop":
+                return {"ok": True, **await self.triggers.drop(req.get("id"))}
+        except triggerlib.TriggerError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": f"unknown request: {op}"}
+
+    async def start_workflow(self, req: dict) -> dict:
+        """FR-118: by a session's own token, from its current conversation, with the tool on its list."""
+        scope = self.agents.scope(req.get("agent_token")) if self.agents else None
+        if not scope or not scope.get("session"):
+            return {"ok": False, "refused": True, "error": "not a session's token"}
+        if not self._lists(scope, "start_workflow"):
+            return {"ok": False, "refused": True, "error": "this session can't use start_workflow"}
+        if scope.get("instance") != self.agents.session_id_of(scope["session"]):
+            return {"ok": False, "refused": True, "error": "that token is from an earlier conversation of this session"}
+        if self.triggers is None:
+            return {"ok": False, "error": "triggers aren't set up"}
+        try:
+            return {"ok": True, **await self.triggers.asked(scope["session"], req.get("workflow"), req.get("repo"), req.get("number"))}
+        except (triggerlib.TriggerError, decisions.DecisionError) as e:
+            return {"ok": False, "error": str(e)}
 
     def session_signal(self, req: dict) -> dict:
         """A session's hook: its own token says which session, and the event is one of a closed list. Answered at once;
@@ -456,6 +500,8 @@ class Hubd:
             return {"ok": False, "refused": True, "error": "not a session's token"}
         if self.machine_run:
             self.machine_run.hook(scope["session"], req.get("how"))
+        if self.triggers and req.get("how") == "SessionEnd":
+            self.triggers.session_ended(scope["session"])
         return {"ok": True}
 
     async def request_move(self, req: dict) -> dict:
@@ -883,6 +929,12 @@ class Hubd:
                 said = req.get("words") if op == "decision.approve" else req.get("why")
                 said = decisions.text(said, decisions.MAX_WORDS, "what you said") if said else None
                 return {"ok": True, "decision": self.decisions.view(await self._answer_ask(req.get("id"), op == "decision.approve", said))}
+            if op in ("decision.approve", "decision.deny", "decision.end") and self.decisions._get(req.get("id"))["kind"] == decisions.TRIGGER:
+                if op == "decision.end" or self.triggers is None:
+                    raise decisions.DecisionError("a triggered start is approved or denied")
+                said = req.get("words") if op == "decision.approve" else req.get("why")
+                said = decisions.text(said, decisions.MAX_WORDS, "what you said") if said else None
+                return {"ok": True, "decision": self.decisions.view(await self.triggers.answer(req.get("id"), op == "decision.approve", said))}
             if op in ("decision.approve", "decision.deny", "decision.end") and self.decisions._get(req.get("id"))["kind"] in decisions.HUB_KINDS:
                 if op == "decision.end" or self.effects is None:
                     raise decisions.DecisionError("a workflow move's confirm is approved or denied")
@@ -2306,6 +2358,17 @@ async def _steward(hubd: Hubd) -> None:
         await asyncio.sleep(stewardwake.TICK)
 
 
+async def _triggers(hubd: Hubd) -> None:
+    """The triggers' queue: what waits for a session to end or for room starts here (triggers.py)."""
+    await asyncio.sleep(STEWARD_FIRST)
+    while hubd.triggers:
+        try:
+            await hubd.triggers.tick()
+        except Exception:  # the next tick may go better
+            log.exception("the triggers' queue wasn't looked at")
+        await asyncio.sleep(triggerlib.TICK)
+
+
 async def _device_queue(hubd: Hubd) -> None:
     """Who is woken for a free lock that couldn't be when its report came, and a holder past its time (devicequeue.py).
     It reads what's kept; nothing here asks a device."""
@@ -2378,6 +2441,7 @@ async def serve(hubd: Hubd, path: Path) -> None:
     copying = asyncio.ensure_future(_keep_copies(hubd))
     stewarding = asyncio.ensure_future(_steward(hubd))
     queueing = asyncio.ensure_future(_device_queue(hubd))
+    triggering = asyncio.ensure_future(_triggers(hubd))
     designing = asyncio.ensure_future(_watch_designs(hubd))
     renewing = asyncio.ensure_future(_renew_tokens(hubd))
     sweeping = asyncio.ensure_future(_sweep(hubd))
@@ -2405,6 +2469,7 @@ async def serve(hubd: Hubd, path: Path) -> None:
         copying.cancel()
         stewarding.cancel()
         queueing.cancel()
+        triggering.cancel()
 
 
 def _commit() -> str | None:
@@ -2464,16 +2529,18 @@ def main(argv=None) -> int:
             log.exception("no change feed")
             change_feed = None
         reports = devices.Devices(state_dir() / "devices")
+        decision_store = decisions.Decisions(state_dir() / "decisions")
         hubd = Hubd(gh, shells, auth.Sessions(), agent_token, pam_service=a.pam_service, agents=agents, apps=apps,
                     change_feed=change_feed, steward_file=state_dir() / "steward-events.json", usage_allowance=allowance,
                     work=newwork.NewWork(state_dir() / "newwork"), result_store=results.Results(state_dir() / "results"), device_reports=reports,
                     device_tool=devicetool.DeviceTool(agents.workspace, state_dir(), reports),
                     device_queue=devicequeue.DeviceQueue(state_dir() / "device-queue.json", agents, reports),
-                    decision_store=decisions.Decisions(state_dir() / "decisions"), notes_search=notes.Notes(agents.workspace),
+                    decision_store=decision_store, notes_search=notes.Notes(agents.workspace),
                     designs=Designs(agents, DesignTools(cache_dir(), Path(__file__).resolve().parents[1] / "app" / "ui.ref")),
                     machine_run=machinerun.for_hub(agents, change_feed, lambda: judgelib.judges(
                         judgelib.load(config_dir() / judgelib.CONFIG_FILE), claude=claude, home=state_dir() / "judge", environment=keep)),
-                    app_creation=Creation(apps, agents.library), health=health, commit=_commit())
+                    app_creation=Creation(apps, agents.library), health=health, commit=_commit(),
+                    triggers=triggerlib.Triggers(agents, change_feed, decision_store, state_dir()))
         await serve(hubd, a.socket)
 
     try:

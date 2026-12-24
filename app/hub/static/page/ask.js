@@ -6,6 +6,7 @@ import { ago, answerAt, askResult, hash, useAct, waitedWords, toolTitle, shownLa
 import { Face, sessionHref } from "./frame.js";
 import { ACTIONS } from "./device.js";
 import { Proposal } from "./knowledge.js";
+import { eventWords, listWords } from "./flowdef.js";
 
 const MAX_TEXT = 2000; // hubd's, for an answer, a note and a reason
 
@@ -257,6 +258,7 @@ export function decisionWords(d) {
   if (d.kind === "merge") return { asks: "asks to merge", title: `Merge ${sc.repo}#${sc.number}?`, yes: "Approve the merge", facts: [`For the commit ${String(sc.head || "").slice(0, 12)} only. If the pull request changes, this ends.`] };
   if (d.kind === "go") return { asks: "asks for a device", title: sc.device === "any" ? "May it use any device?" : `May it use ${sc.device}?`, yes: "Lend it", facts: [sc.session === "any" ? "Any session may use this." : `Only ${sc.session} may use this.`] };
   if (d.kind === "machine.ask") return { asks: "wants to use a tool", title: `Let it call ${sc.tool}?`, yes: "Allow this call", facts: [`${sc.tool === "merge_pr" ? "Allowing is your decision to merge this commit only. " : ""}It goes through once, when the session makes the same call again.`] };
+  if (d.kind === "workflow.trigger") return { asks: "would start by itself", title: `Start ${sc.label || sc.workflow} on ${sc.repo} ${String(sc.event).startsWith("run.") ? "run " : "#"}${sc.number}?`, yes: "Start it", facts: [`What happened: ${eventWords(sc.event)}${sc.author ? `, and ${sc.author} opened it` : ""}.`, `It asks because ${listWords(sc.reasons || [])}.`] };
   return { asks: "waits for your word", title: `${d.says}.`, yes: "Approve", facts: sc.does ? [`Approving does this: ${sc.does}, as your decision. If it no longer holds, this card says why and stays open.`] : [] };
 }
 // What goes with an approval: nothing that stayed as it was asked for.

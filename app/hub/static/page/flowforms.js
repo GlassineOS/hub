@@ -2,7 +2,7 @@
 // A row's settings, right under the row (spec 014): every field with its real key, each change written into the text.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { receivesPreview } from "../app.js";
-import { findRow, rowId, ancestorsOf, childrenOf, liveStates, terms, writeReq, writeTerm, factList, factType, holds, anyHolds } from "./flowdef.js";
+import { findRow, rowId, ancestorsOf, childrenOf, liveStates, terms, writeReq, writeTerm, factList, factType, holds, anyHolds, eventWords, startOf, fitsStart } from "./flowdef.js";
 import { rowSource } from "./flowedit.js";
 import { OUT } from "./flowlist.js";
 
@@ -87,6 +87,16 @@ function Requires({ model, vocab, reqs, facts, onSet }) {
 
 const Receives = ({ children }) => html`<details class="ow-tools oe-rowtoml oe-wide"><summary>What a session it starts receives</summary>${children}</details>`;
 
+// What a trigger waits for: the events by the kind of item they are about. Those about another kind of item
+// than its button aren't offered, and it says so.
+const KINDS = [["issue", "Issues"], ["pr", "Pull requests"], ["run", "Runs"], ["", "Agents"]];
+function Events({ vocab, own, start, onSet }) {
+  return html`<fieldset class="oe-checks" data-key="on"><legend>When <code>on</code></legend><p class="ow-small ow-soft">Any one of these starts it.</p>
+    ${KINDS.map(([kind, words]) => { const list = (vocab.events || []).filter((e) => e.kind === kind && (own.includes(e.id) || !start || fitsStart(e.id, start.on, vocab.events))); return list.length > 0 && html`<div class="oe-events" key=${words}><b>${words}</b><div class="oe-checkgrid">${list.map((e) => html`<label class="oe-box" key=${e.id}><input type="checkbox" checked=${own.includes(e.id)} onChange=${(x) => onSet(x.target.checked ? [...own, e.id] : own.filter((o) => o !== e.id))} /><span>${cap(eventWords(e.id))} <code>${e.id}</code></span></label>`)}</div></div>`; })}
+    ${start && html`<p class="ow-small ow-soft">Its button “${start.label}” is for ${start.on === "pr" ? "pull requests" : `${start.on}s`}: these are the events that fit. For others, choose or add another button.</p>`}</fieldset>`;
+}
+const Words = ({ label, k, value, onSet, help }) => html`<label class="oe-field"><span>${label} <code>${k}</code></span><${Typed} class="oe-input" data-key=${k} value=${(value || []).join(", ")} commit onSet=${(v) => onSet(v.split(",").map((x) => x.trim()).filter(Boolean))} /><small class="oe-help">${help}</small></label>`;
+
 // ctx: {model, vocab, outline, facts, shipped, set(key, value), note(text), rename(to), raw, setRaw, applyRaw, editRaw, last}
 export function RowForm({ id, ctx }) {
   const { model: m, vocab: V, outline, facts, set } = ctx;
@@ -107,17 +117,30 @@ export function RowForm({ id, ctx }) {
   if (!f) {
     const l = m.launch, say = (v) => (v === true ? "yes" : v === false ? "no" : Array.isArray(v) ? v.join(", ") : typeof v === "object" ? Object.entries(v).map(([a, b]) => `${a}: ${b}`).join(", ") : String(v));
     title = "The workflow"; path = m.name;
-    hint = `This workflow comes with the hub. Its name and [launch] are set in agents/workflows/${m.name}.toml: who may run it and what it ends with are shown here, not changed.`;
+    const mine = ctx.mine;
+    hint = mine ? "You made this workflow: who may run it and what it ends with are yours to change." : `This workflow comes with the hub. Its name and [launch] are set in agents/workflows/${m.name}.toml: who may run it and what it ends with are shown here, not changed.`;
     fields = [select("First state", "initial", states), text("Judge", "judge", { commit: true, help: "Which judge answers the exits a judge decides." }), bool("Posts each move as a status comment", "status"),
-      html`<${Fixed} label="Name" k="name" value=${m.name} />`, html`<${Fixed} label="Who may run it" k="launch.personas" value=${say(l.personas || [])} />`,
-      html`<${Fixed} label="Ends with" k="launch.result" value=${l.result ? `${l.result}: ${OUT[l.result] || "not known"}` : "Not set"} />`,
+      html`<${Fixed} label="Name" k="name" value=${m.name} />`,       ...(mine ? [html`<${Checks} label="Who may run it" k="launch.personas" values=${V.personas.map((p) => p.id)} own=${l.personas || []} fold help="The first is its usual one: who carries it out where a step names nobody." onSet=${(v) => set("launch.personas", v)} />`,
+        html`<${Select} label="Ends with" k="launch.result" value=${l.result} values=${Object.keys(OUT)} words=${OUT} onSet=${(v) => set("launch.result", v)} help="What a session of it hands in at the end." />`]
+      : [html`<${Fixed} label="Who may run it" k="launch.personas" value=${say(l.personas || [])} />`,
+        html`<${Fixed} label="Ends with" k="launch.result" value=${l.result ? `${l.result}: ${OUT[l.result] || "not known"}` : "Not set"} />`]),
       ...Object.keys(l).filter((k) => !["personas", "result"].includes(k)).map((k) => html`<${Fixed} label=${cap(k)} k=${`launch.${k}`} value=${say(l[k])} />`)];
   } else if (id.startsWith("instr:")) {
     title = "Instructions"; path = `state.${f.id}.instructions`;
     hint = "What the hub adds to the session’s turn when it enters this state.";
     fields = [area("Instructions on entry", "instructions", 10)];
+  } else if (f.kind === "trigger") {
+    title = "Trigger"; path = `trigger.${f.i + 1}`;
+    const own = [].concat(o.on || []), written = m.starts.filter((s) => !s.off).map((s) => ({ id: s.obj.id || m.name, on: s.obj.on, label: s.obj.label }));
+    const buttons = written.length ? written : ((outline && outline.starts) || []).map((s) => ({ id: s.id || m.name, on: s.on, label: s.label }));
+    const auto = startOf(m, o, V.events), start = buttons.find((b) => b.id === o.start) || (buttons.length === 1 ? buttons[0] : undefined);
+    hint = "It does what one of this workflow’s buttons does, without anyone pressing it. What someone outside the organization causes, and what comes from a fork, asks you first. A session of this workflow never starts it again.";
+    fields = [html`<${Select} label="Does what this button does" k="start" value=${o.start} values=${buttons.map((b) => b.id)} words=${Object.fromEntries(buttons.map((b) => [b.id, `${b.label} (${b.on === "pr" ? "pull request" : b.on})`]))} none=${auto && !o.start ? `The only one that fits: ${auto.obj.label}` : "The only one that fits"} onSet=${(v) => set("start", v)} />`,
+      html`<${Events} vocab=${V} own=${own} start=${start} onSet=${(v) => set("on", v)} />`,
+      html`<${Words} label="Only in these repositories" k="repos" value=${o.repos} onSet=${(v) => set("repos", v)} help="Names with commas between. Empty: every repository." />`,
+      html`<${Words} label="Only with one of these labels" k="labels" value=${o.labels} onSet=${(v) => set("labels", v)} help="Names with commas between. Empty: with any or none." />`, note()];
   } else if (f.kind === "start") {
-    title = "Start"; path = `start.${f.i + 1}`;
+    title = "Button"; path = `start.${f.i + 1}`;
     const at = outline && outline.starts[live(m.starts)];
     const preview = receivesPreview(o.on, o.prompt || m.launch.prompt);
     if (at) hint = `${at.persona ? `${at.persona} · ` : ""}${at.writes && at.writes.length ? `can write on the item: ${at.writes.join(", ")}` : "writes nothing on the item"}${at.path && at.path.length ? ` · starts in ${at.path.join(" › ")}` : ""}`;
@@ -151,10 +174,11 @@ export function RowForm({ id, ctx }) {
       select("Access", "access", V.access, "Not set"), select("Permission mode", "permission_mode", V.permission_modes, "Not set"),
       html`<${Bool} label="All repositories" k="all_repos" value=${o.all_repos} onSet=${(v) => set("all_repos", v)} />`, !f.missing && !f.inline && note()];
   } else if (f.kind === "ses") {
-    title = "Session"; path = `state.${f.state}.manages.${f.i + 1}`;
+    title = "Run a workflow"; path = `state.${f.state}.manages.${f.i + 1}`;
     const made = shown && shown.manages[live(m.byId.get(f.state).manages)];
     fields = [html`<${Text} label="Name" k="name" value=${o.name} commit onSet=${(v) => { if (v.trim() !== o.name) ctx.rename(v.trim()); }} />`,
-      select("Persona", "persona", V.personas.map((p) => p.id)), select("Workflow it runs", "workflow", V.workflows, "None"), select("On a pull request, instead", "on_pr", V.workflows, "The same"),
+      select("Workflow it runs", "workflow", V.workflows.filter((w) => w !== m.name), "None"),
+      select("Who carries it out", "persona", [...new Set([...((V.runs || {})[o.workflow] || []), ...V.personas.map((p) => p.id)])], o.workflow && V.runs[o.workflow] ? `Its usual one: ${V.runs[o.workflow][0]}` : undefined), select("On a pull request, instead", "on_pr", V.workflows, "The same"),
       select("Starts", "start", V.starts, "Not set (auto)"), area("When the judge should start it", "when", 3), html`<${Num} label="At most at once" k="max" value=${o.max} onSet=${(v) => set("max", v)} />`,
       select("Next round", "reuse", V.reuses, "Not set (resume)"), select("When the state is left", "on_exit", V.on_exit, "Not set (stop)"),
       html`<${Checks} label="Is handed" k="with" values=${V.with} own=${o.with || []} onSet=${(v) => set("with", v)} />`,

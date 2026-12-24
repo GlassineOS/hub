@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, event T
 MAX_EVENTS = 5000  # waiting to be sent to hubd: a feed that never drains mustn't grow this without end. The oldest go, and are counted.
 FRESH_RUN = 2 * 86400  # a run first seen finishing longer ago than this isn't news: it's one the window returns again after a prune
 FAILED_RUN = ("failure", "timed_out", "startup_failure")  # what a failing workflow ended as: not cancelled, skipped or neutral
+_WRITERS_RUNS = ("push", "pull_request", "schedule", "workflow_dispatch", "repository_dispatch", "release", "merge_group", "create", "delete")
 _DECIDED = {"SUCCESS": "passing", "FAILURE": "failing", "ERROR": "failing", "PENDING": "pending", "EXPECTED": "pending"}
 
 
@@ -89,6 +90,7 @@ def run_row(repo: str, run: dict) -> dict:
     return {"repo": repo, "databaseId": run["id"], "displayTitle": run.get("display_title") or run.get("name") or "",
             "workflowName": run.get("name") or "", "workflowId": run.get("workflow_id"), "status": run.get("status"), "conclusion": run.get("conclusion"),
             "event": run.get("event"), "headBranch": run.get("head_branch"), "headSha": run.get("head_sha"),
+            "headRepo": (run.get("head_repository") or {}).get("full_name"), "actor": (run.get("actor") or {}).get("login"),
             "createdAt": run.get("created_at"), "updatedAt": run.get("updated_at"), "url": run.get("html_url")}
 
 
@@ -96,15 +98,50 @@ def _login(who) -> str | None:
     return (who or {}).get("login") if isinstance(who, dict) else None
 
 
-def item_events(kind: str, old: dict | None, new: dict, old_comment: tuple | None, comments: list[dict]) -> list[dict]:
+# A login as hubd's feed takes it, and the run events only someone who can write to the repository causes.
+_FEED_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?")
+_INSIDE = ("OWNER", "MEMBER")
+
+
+def _who(who) -> tuple[str | None, bool]:
+    """A GraphQL author as (login, whether it is a bot). A bot's is written as REST and the hub's Apps have it, name[bot]."""
+    login = _login(who)
+    bot = isinstance(who, dict) and who.get("__typename") == "Bot"
+    if login is not None and bot:
+        login = f"{login}[bot]"
+    return (login if isinstance(login, str) and _FEED_LOGIN.fullmatch(login) else None), bot
+
+
+def _ours(node: dict) -> bool | None:
+    """Whether GitHub says its author belongs to the organization. Unknown is None, never true."""
+    association = node.get("authorAssociation")
+    return association in _INSIDE if isinstance(association, str) and association else None
+
+
+def _cause(nodes: list[dict]) -> tuple[str | None, bool | None]:
+    """Of the comments or reviews behind one change, whose doing it is, as hubd has to judge it: a person outside if there is
+    one, else the one bot (hubd knows its own Apps), else inside. Anything it can't tell is None."""
+    people = [(login, bot, _ours(n) if login else None) for n in nodes for login, bot in [_who(n.get("author"))]]
+    for login, bot, ours in people:
+        if not bot and ours is not True:
+            return login, ours
+    bots = {login for login, bot, _ in people if bot}
+    if bots:
+        only = bots.pop() if len(bots) == 1 else None
+        return only, False if only else None
+    return (people[-1][0], True) if people else (None, None)
+
+
+def item_events(kind: str, old: dict | None, new: dict, old_comment: tuple | None, comments: list[dict], total: int = 0) -> list[dict]:
     """The facts of what changed between two rows of one issue or pull request, for hubd's feed. Facts only: states, head
     commits, counts and logins. A title, a body or a comment's text never goes in, as they can be an outsider's."""
-    base = {"kind": kind, "repo": new["repo"], "number": new["number"], "at": new["updatedAt"]}
+    author, _bot = _who(new.get("author"))
+    base = {"kind": kind, "repo": new["repo"], "number": new["number"], "at": new["updatedAt"], "author": author, "ours": _ours(new)}
     heads = {}
     if kind == "pr":
         heads = {"old_head": (old or {}).get("headRefOid") or "", "new_head": new.get("headRefOid") or ""}
     if old is None:
-        return [{**base, "what": "opened", "new": new["state"], "actor": _login(new.get("author")), **heads}]
+        return [{**base, "what": "opened", "new": new["state"], "actor": author, "actor_ours": _ours(new), **heads}]
     out = []
     if old["state"] != new["state"]:
         out.append({**base, "what": "state", "old": old["state"], "new": new["state"], **heads})
@@ -113,13 +150,23 @@ def item_events(kind: str, old: dict | None, new: dict, old_comment: tuple | Non
             out.append({**base, "what": "head", **heads})
         for what, field in (("review", "reviewDecision"), ("checks", "checks")):
             if old.get(field) != new.get(field):
-                out.append({**base, "what": what, "old": old.get(field) or "", "new": new.get(field) or ""})
+                event = {**base, "what": what, "old": old.get(field) or "", "new": new.get(field) or ""}
+                if what == "review":  # whose reviews made it so
+                    reviews = (new.get("latestOpinionatedReviews") or {}).get("nodes") or []
+                    actor, actor_ours = _cause([r for r in reviews if r.get("state") == new.get(field)])
+                    event.update(actor=actor, actor_ours=actor_ours)
+                out.append(event)
     if {x["name"] for x in old.get("labels") or []} != {x["name"] for x in new.get("labels") or []}:
         out.append({**base, "what": "labels", "old": str(len(old.get("labels") or [])), "new": str(len(new.get("labels") or []))})
     newest = max(comments, key=lambda c: c.get("createdAt") or "", default=None)
     # No comment kept before is "": the first one on an item is a new one. (An item seen for the first time returned above.)
-    if newest and (newest.get("createdAt") or "") > ((old_comment or ("", ""))[1] or ""):
-        out.append({**base, "what": "comments", "actor": _login(newest.get("author"))})
+    since = (old_comment or ("", ""))[1] or ""
+    if newest and (newest.get("createdAt") or "") > since:
+        fresh = sorted((c for c in comments if (c.get("createdAt") or "") > since), key=lambda c: c.get("createdAt") or "")
+        actor, actor_ours = _cause(fresh)  # every new one: an outsider's mustn't hide behind a member's that came after it
+        if len(fresh) == len(comments) and total > len(comments) and actor_ours is True:
+            actor_ours = None  # there may be new ones past those fetched
+        out.append({**base, "what": "comments", "actor": actor, "actor_ours": actor_ours})
     return out
 
 
@@ -132,7 +179,19 @@ def run_events(old: dict | None, new: dict, now: float) -> list[dict]:
     if old is None and new.get("updatedAt") and new["updatedAt"] < time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - FRESH_RUN)):
         return []
     return [{"kind": "run", "repo": new["repo"], "number": new["databaseId"], "what": "run", "at": new.get("updatedAt") or stamp,
-             "old": (old or {}).get("status") or "", "new": new.get("conclusion") or ""}]
+             "old": (old or {}).get("status") or "", "new": new.get("conclusion") or "",
+             "author": new.get("actor") if _FEED_LOGIN.fullmatch(new.get("actor") or "") else None, "ours": _run_ours(new)}]
+
+
+def _run_ours(run: dict) -> bool | None:
+    """Whether a run is of the repository's own: its head there, and caused by what only someone who can write there does.
+    A bot's is left to hubd, which knows its own Apps only by name."""
+    head = run.get("headRepo")
+    if not head:
+        return None
+    if head.lower() != f"GlassineOS/{run['repo']}".lower():
+        return False
+    return True if run.get("event") in _WRITERS_RUNS and not (run.get("actor") or "[bot]").endswith("[bot]") else None
 
 
 def chunks(text: str) -> list[str]:
@@ -204,7 +263,7 @@ class WorkStore:
             if self.emit and (old is None or old["data"] != data):
                 last = self.db.execute("SELECT id, created_at FROM comments WHERE kind = ? AND repo = ? AND number = ? "
                                        "ORDER BY created_at DESC LIMIT 1", key).fetchone()
-                self._note(item_events(kind, json.loads(old["data"]) if old else None, row, tuple(last) if last else ("", ""), comments))
+                self._note(item_events(kind, json.loads(old["data"]) if old else None, row, tuple(last) if last else ("", ""), comments, total))
             self.db.execute("INSERT OR REPLACE INTO items (kind, repo, number, state, updated_at, data) VALUES (?, ?, ?, ?, ?, ?)",
                             (*key, row["state"], row["updatedAt"], data))
             if total <= len(comments):  # all of them: this also drops the deleted ones

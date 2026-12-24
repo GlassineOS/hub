@@ -9,6 +9,9 @@ plus github capabilities. A workflow also says how its sessions begin: its `[[st
 each a way to start it from one kind of item, and its `[launch]` table, what every session of it is however it begins
 (its personas, its result type and how a person applies it). A managed session starts with its `manages` entry's prompt,
 never a start's. Neither grants anything: a session's rights are its starting state's grant.
+
+Its `[[trigger]]` tables (FR-110, FR-111) say what starts it without a press: events, and the start each uses. They are data here
+(EVENTS, events_of, trigger_start and the checks); triggers.py acts on them.
 """
 from __future__ import annotations
 
@@ -79,6 +82,42 @@ BUILD_GITHUB = ("push", "pr.write", "merge")
 BUILD_CHECKOUTS = ("pr-branch", "new-branch")
 BUILD_HUB_TOOLS = frozenset({"mark_ready", "merge_pr", "close_pr"})
 _NAMED_TOOL = re.compile(r"`([a-z][a-z0-9_]{0,63})`")  # a tool named in a state's instructions
+
+
+# Triggers (FR-110, FR-111): each event, with the kind of item it is about, the change feed's `what` that reports it, and the
+# feed's `new` values that match (() any). "agent" is no feed row: a session asks, about an item of AGENT_ON.
+EVENTS: dict[str, tuple[str, str, tuple[str, ...]]] = {
+    "issue.opened": ("issue", "opened", ()), "issue.closed": ("issue", "state", ("CLOSED",)),
+    "issue.labelled": ("issue", "labels", ()), "issue.commented": ("issue", "comments", ()),
+    "pr.opened": ("pr", "opened", ()), "pr.updated": ("pr", "head", ()), "pr.labelled": ("pr", "labels", ()),
+    "pr.commented": ("pr", "comments", ()), "pr.approved": ("pr", "review", ("APPROVED",)),
+    "pr.changes_requested": ("pr", "review", ("CHANGES_REQUESTED",)), "pr.merged": ("pr", "state", ("MERGED",)),
+    "pr.closed": ("pr", "state", ("CLOSED",)), "pr.checks_failed": ("pr", "checks", ("failing",)),
+    "pr.checks_passed": ("pr", "checks", ("passing",)),
+    "run.failed": ("run", "run", ("failure", "timed_out", "startup_failure")), "run.succeeded": ("run", "run", ("success",)),
+    "agent": ("", "", ())}
+AGENT_ON = ("issue", "pr", "run")
+# What each event is, in the words a confirm says it in (FR-112).
+EVENT_WORDS = {
+    "issue.opened": "an issue is opened", "issue.closed": "an issue is closed", "issue.labelled": "an issue is labelled",
+    "issue.commented": "someone comments on an issue", "pr.opened": "a pull request is opened",
+    "pr.updated": "a pull request gets new commits", "pr.labelled": "a pull request is labelled",
+    "pr.commented": "someone comments on a pull request", "pr.approved": "a pull request is approved",
+    "pr.changes_requested": "changes are requested on a pull request", "pr.merged": "a pull request is merged",
+    "pr.closed": "a pull request is closed", "pr.checks_failed": "a pull request's checks fail",
+    "pr.checks_passed": "a pull request's checks pass", "run.failed": "a workflow run fails",
+    "run.succeeded": "a workflow run succeeds", "agent": "an agent asks"}
+_TRIGGER_ORDER = ("on", "start", "repos", "labels")
+MAX_LABEL = 100
+
+
+def events_of(row: dict) -> tuple[str, ...]:
+    """The events one change of the feed (as Feed.changes gives it) is. A change of labels that only took some off isn't a
+    labelling."""
+    kind, what, new, old = row.get("kind"), row.get("what"), row.get("new") or "", row.get("old") or ""
+    if what == "labels" and old.isdigit() and new.isdigit() and int(new) < int(old):
+        return ()
+    return tuple(e for e, (k, w, values) in EVENTS.items() if (k, w) == (kind, what) and (not values or new in values))
 
 
 def _feed_signals() -> tuple[str, ...]:
@@ -162,7 +201,7 @@ class Exit:
 @dataclass(frozen=True)
 class Manage:
     name: str
-    persona: str
+    persona: str = field(default="", kw_only=True)  # who carries it out; "" the called workflow's first persona (FR-120)
     workflow: str
     on_pr: str = ""                # the workflow it runs instead for an owner on a pull request and no issue (a PR taken on)
     start: str = "auto"
@@ -239,6 +278,16 @@ class Launch:
     prompt: str = ""
 
 
+@dataclass(frozen=True)
+class Trigger:
+    """What starts the workflow without a press (FR-110): the events, the start it uses ("" the only one that fits them all),
+    and the repositories and labels it is limited to (none: every one)."""
+    on: tuple[str, ...]
+    start: str = ""
+    repos: tuple[str, ...] = ()
+    labels: tuple[str, ...] = ()
+
+
 _START_ORDER = ("id", "on", "label", "summary", "ceiling", "state", "lead", "when_held", "ask_move", "order", "verb", "when", "needs",
                 "asks_describe", "asks_paths", "models", "efforts", "prompt")
 _LAUNCH_ORDER = ("personas", "result", "result_tools", "plan", "per_repo", "singleton", "repository", "repo", "roadmap",
@@ -255,6 +304,7 @@ class Definition:
     status: bool = False           # a move posts a one-line status comment to the session's pull request or issue (FR-025)
     launch: Launch | None = None   # None: the text has none, and a saved version takes the file's
     starts: tuple[Start, ...] | None = None  # None: the text names none, and a saved version takes the file's; () none at all
+    triggers: tuple[Trigger, ...] = ()  # never inherited: a version that names none has none
 
 
 # ---- requires ----
@@ -411,7 +461,7 @@ def parse(text: str) -> Definition:
     except (tomllib.TOMLDecodeError, TypeError) as e:
         raise DefinitionError([Problem("text", f"not valid TOML: {e}")]) from None
     r = _Reader()
-    r.table(top, "workflow", ("schema", "name", "initial", "judge", "status", "state", "launch", "start"))
+    r.table(top, "workflow", ("schema", "name", "initial", "judge", "status", "state", "launch", "start", "trigger"))
     if top.get("schema") != SCHEMA or type(top.get("schema")) is not int:
         r.problems.append(Problem("workflow.schema", f"must be {SCHEMA}"))
     name = r.get(top, "name", "workflow", str, "", pattern=_NAME)
@@ -441,9 +491,17 @@ def parse(text: str) -> Definition:
     _structure(r, initial, states)
     launch = _launch(r, top["launch"], "launch") if "launch" in top else None
     starts = tuple(_start(r, t, f"start.{i}") for i, t in enumerate(_array(r, top, "start", "workflow"), 1)) if "start" in top else None
+    triggers = tuple(_trigger(r, t, f"trigger.{i}") for i, t in enumerate(_array(r, top, "trigger", "workflow"), 1))
     if r.problems:
         raise DefinitionError(r.problems)
-    return Definition(name=name, initial=initial, states=states, judge=judge, status=status, launch=launch, starts=starts)
+    return Definition(name=name, initial=initial, states=states, judge=judge, status=status, launch=launch, starts=starts,
+                      triggers=triggers)
+
+
+def _trigger(r: _Reader, raw, where: str) -> Trigger:
+    t = r.table(raw, where, _TRIGGER_ORDER)
+    return Trigger(on=r.get(t, "on", where, list, ()), start=r.get(t, "start", where, str, "", pattern=_NAME),
+                   repos=r.get(t, "repos", where, list, (), pattern=feed._REPO_RE), labels=r.get(t, "labels", where, list, ()))
 
 
 def _start(r: _Reader, raw, where: str) -> Start:
@@ -541,7 +599,7 @@ def _with_ok(ref: str) -> bool:
 def _manage(r: _Reader, raw, where: str) -> Manage:
     names = [f.name for f in fields(Manage) if f.name != "with_"] + ["with"]
     t = r.table(raw, where, tuple(names))
-    for key in ("name", "persona", "workflow"):
+    for key in ("name", "workflow"):
         if key not in t:
             r.problems.append(Problem(f"{where}.{key}", "is missing"))
     refs = r.get(t, "with", where, list, ())
@@ -692,6 +750,8 @@ def emit(d: Definition) -> str:
             out += ["[launch.drafting]", *(f"{k} = {_s(v)}" for k, v in d.launch.drafting.items())]
     for st in d.starts or ():
         out += ["", "[[start]]", *_ordered_lines(st, _START_ORDER)]
+    for t in d.triggers:
+        out += ["", "[[trigger]]", *_ordered_lines(t, _TRIGGER_ORDER)]
     for s in d.states.values():
         out += ["", f"[state.{s.id}]", *_lines(s, skip=("id", "grant", "exits", "manages"))]
         if grant := _lines(s.grant):
@@ -1052,6 +1112,74 @@ def check_starts(d: Definition, starts: tuple[Start, ...]) -> list[Finding]:
     return found
 
 
+def persona_of(m: Manage, action_of) -> str:
+    """Who carries an entry out: the persona it names, else the first of the workflow it runs (FR-120). `action_of` gives a
+    workflow's action by id; "" where it has none."""
+    return m.persona or next(iter((action_of(m.workflow) or {}).get("personas") or ()), "")
+
+
+def _fits_start(event: str, on: str) -> bool:
+    if event == "agent":
+        return on in AGENT_ON
+    return event in EVENTS and EVENTS[event][0] == on
+
+
+def trigger_start(d: Definition, trigger: Trigger, starts: tuple[Start, ...]) -> Start | None:
+    """The start a trigger uses: the one it names, else the only one whose kind of item fits every one of its events."""
+    if trigger.start:
+        return next((st for st in starts if start_id(d, st) == trigger.start), None)
+    fitting = [st for st in starts if trigger.on and all(_fits_start(e, st.on) for e in trigger.on)]
+    return fitting[0] if len(fitting) == 1 else None
+
+
+def check_triggers(d: Definition, starts: tuple[Start, ...] | None, launch: Launch | None = None) -> list[Finding]:
+    """FR-111 within one workflow. `starts`: those in force; None where they are the file's and not at hand, and then nothing
+    that needs them is checked."""
+    found: list[Finding] = []
+    problem = lambda where, text: found.append(Finding("problem", where, text))  # noqa: E731
+    launch = launch or d.launch
+    if d.triggers and launch is not None and launch.singleton:
+        problem("trigger.1", "a workflow with one session of its own can't have a trigger")
+    seen: dict[tuple, int] = {}
+    for i, t in enumerate(d.triggers, 1):
+        where = f"trigger.{i}"
+        if not t.on:
+            problem(f"{where}.on", "a trigger names at least one event")
+        for event in t.on:
+            if event not in EVENTS:
+                problem(f"{where}.on", f"{event!r} isn't an event: one of {', '.join(EVENTS)}")
+        if any(not x.strip() or len(x) > MAX_LABEL for x in t.labels):
+            problem(f"{where}.labels", f"a label is 1 to {MAX_LABEL} characters")
+        known = [e for e in t.on if e in EVENTS]
+        st = None
+        if starts is not None and known:
+            st = trigger_start(d, t, starts)
+            if st is None and t.start:
+                problem(f"{where}.start", f"there is no start {t.start!r}")
+            elif st is None:
+                fitting = [start_id(d, x) for x in starts if all(_fits_start(e, x.on) for e in known)]
+                problem(f"{where}.start", f"more than one start fits ({', '.join(fitting)}): name one" if len(fitting) > 1
+                        else "no start fits every one of its events")
+            else:
+                for e in known:
+                    if not _fits_start(e, st.on):
+                        problem(f"{where}.on", f"{e} " + ("needs a start on an issue, pull request or run" if e == "agent" else
+                                                          "is about another kind of item") + f": {st.label} starts on {st.on}")
+        key = (frozenset(t.on), start_id(d, st) if st is not None else t.start, frozenset(t.repos), frozenset(t.labels))
+        if key in seen:
+            problem(where, f"it is the same as trigger {seen[key]}")
+        seen.setdefault(key, i)
+    return found
+
+
+def triggers_diff(a: Definition, b: Definition) -> list[dict]:
+    """The triggers, one row each: those of b, `same` or `added`, then those of a that b has no more, `removed`."""
+    def face(kind, place, t):
+        return {"kind": kind, "place": place, "on": list(t.on), "start": t.start, "repos": list(t.repos), "labels": list(t.labels)}
+    return [face("same" if t in a.triggers else "added", i, t) for i, t in enumerate(b.triggers, 1)] \
+        + [face("removed", i, t) for i, t in enumerate(a.triggers, 1) if t not in b.triggers]
+
+
 def check_entries(d: Definition, need_prompt: bool = True) -> list[Finding]:
     """FR-046: each `manages` entry's prompt names only slots the hub fills, and tells the session to hand back, never to hand
     in by a person-started session's tools. need_prompt: an entry without a prompt is a problem too. A version saved before
@@ -1077,12 +1205,14 @@ def check_entries(d: Definition, need_prompt: bool = True) -> list[Finding]:
     return found
 
 
-def check(d: Definition, need_prompt: bool = True) -> list[Finding]:
-    """Problems stop a save or an approval; marks only show (FR-008). need_prompt: see check_entries."""
+def check(d: Definition, need_prompt: bool = True, inherited: tuple[Start, ...] | None = None) -> list[Finding]:
+    """Problems stop a save or an approval; marks only show (FR-008). need_prompt: see check_entries. inherited: the file's
+    starts, which a text naming none has; triggers are held to them."""
     found: list[Finding] = []
     problem = lambda where, text: found.append(Finding("problem", where, text))  # noqa: E731
     found += check_starts(d, d.starts or ())
     found += check_entries(d, need_prompt)
+    found += check_triggers(d, d.starts if d.starts is not None else inherited)
     leaves = [s for s in d.states if not _is_parent(d, s)]
     parsed: dict[tuple[str, int], list[Requirement]] = {}
 

@@ -25,13 +25,14 @@ export function liveAuthors(authors, nodes) {
   return all.sort((a, b) => ((nodes[b.name] || {}).started || Infinity) - ((nodes[a.name] || {}).started || Infinity));
 }
 
-export function request(words, workflow, scope) {
-  const which = !workflow ? "No workflow is named: pick the one this is about among the hub's. A new workflow can't be added, only an existing one changed."
+export function request(words, workflow, scope, isNew) {
+  const which = !workflow ? "No workflow is named: pick the one this is about among the hub's, or draft a new one if none does it."
+    : isNew ? `The workflow: ${workflow}, for the organisation (scope org). It doesn't exist yet: draft it new, under this name.`
     : `The workflow: ${workflow}, for ${scope === "org" ? "the organisation (scope org)" : `${scope.split("__")[1]} (scope ${scope})`}.`;
   return `${which}\n\nThe change I ask for:\n${words.trim()}`;
 }
 
-function useSend(authors, author, workflow, scope) {
+function useSend(authors, author, workflow, scope, isNew) {
   const [note, setNote] = useState("");
   const act = useAct();
   const send = (words, done) => act.run(async () => {
@@ -39,7 +40,7 @@ function useSend(authors, author, workflow, scope) {
       const r = await post("agents/say", { name: author.name, text: words, where: "SessionView" });
       setNote(r.sent ? "" : `Queued, ${r.queued} waiting. It goes when this turn ends.`);
     } else {
-      const r = await post("agents/run", { action: "workflow-change", notes: request(words, workflow, scope) });
+      const r = await post("agents/run", { action: "workflow-change", notes: request(words, workflow, scope, isNew) });
       authors.add(r.name, workflow);
       setNote("A Workflow author started on it.");
       authors.reload();
@@ -55,22 +56,22 @@ export function AuthorBuddy({ authors, nodes, inter }) {
   const s = useSend(authors, null, null, "org");
   return html`<section class="of-buddy" aria-label="Workflow author"><${Face} node=${{ ...AUTHOR, live: running.some((a) => waitingOf(inter, a.name).length) ? "waits" : running.length ? "working" : "ended" }} />
     <div><h2>Workflow author</h2>
-      <p>Say what should happen, and when. It drafts the change, the hub checks it, and nothing is saved until you save it. It changes the hub’s workflows; it can’t add a new one.</p>
+      <p>Say what should happen, and when. It drafts the change, the hub checks it, and nothing is saved until you save it. It can also make a new one.</p>
       <form class="of-ask-author" onSubmit=${(e) => { e.preventDefault(); if (words.trim() && !s.busy) s.send(words, () => setWords("")); }}>
         <input aria-label="Say what should happen, and when" placeholder="Say what should happen, and when" autocomplete="off" maxlength=${MAX} value=${words} onInput=${(e) => { setWords(e.target.value); s.clear(); }} />
         <button class="ow-btn" data-main="true" type="submit" disabled=${!words.trim() || s.busy}>${s.busy ? "Starting…" : "Write it with me"}</button></form>
       ${(s.note || s.error) && html`<p class=${s.error ? "fr-err" : "ow-small"} role="status">${s.error || s.note}</p>`}
       ${running.length > 0 && html`<div class="of-ideas">${running.map((a) => { const n = nodes[a.name], waits = waitingOf(inter, a.name).length > 0;
-        return html`<a class="fl-author" key=${a.name} href=${a.workflow ? `#/workflows/${encodeURIComponent(a.workflow)}` : sessionHref(a.name)}>${a.workflow ? `Working on ${a.workflow}` : "Working on your request"}<small>${waits ? WAITING : n ? doing(n) : "Starting"}${a.draft ? ", has a draft" : ""}</small></a>`; })}</div>`}</div></section>`;
+        return html`<a class="fl-author" key=${a.name} href=${a.workflow ? `#/workflows/${encodeURIComponent(a.workflow)}${a.draft && a.draft.new ? "?new=1" : ""}` : sessionHref(a.name)}>${a.workflow ? `Working on ${a.workflow}` : "Working on your request"}<small>${waits ? WAITING : n ? doing(n) : "Starting"}${a.draft ? ", has a draft" : ""}</small></a>`; })}</div>`}</div></section>`;
 }
 
 // What stands beside the editor. here: what the author's panel says about the workflow and the chosen row.
-export function AuthorPanel({ name, scope, authors, nodes, inter, reload, here, count, offer, notices, dirty, save, dock, setDock }) {
+export function AuthorPanel({ name, scope, authors, nodes, inter, reload, here, count, offer, notices, dirty, save, dock, setDock, isNew }) {
   const author = liveAuthors(authors, nodes).find((a) => a.workflow === name) || null;
   const node = author && nodes[author.name];
   const { talk, error } = useTalk(author && author.name, !author);
   const cards = author ? waitingOf(inter, author.name) : [];
-  const s = useSend(authors, author, name, scope);
+  const s = useSend(authors, author, name, scope, isNew);
   const [words, setWords] = useState("");
   const log = useRef(null);
   const n = talk ? talk.messages.length : 0;
@@ -104,6 +105,6 @@ export function AuthorPanel({ name, scope, authors, nodes, inter, reload, here, 
       <textarea class="oe-input" rows="2" aria-label="Message the Workflow author" maxlength=${MAX} placeholder=${author ? "Say what to change" : "Say what should change"} value=${words} onInput=${(e) => { setWords(e.target.value); s.clear(); }}
         onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); } }}></textarea>
       <button class="ow-btn" data-main="true" type="submit" disabled=${!words.trim() || s.busy}>${s.busy ? "Sending…" : "Ask"}</button></form>
-    ${(s.note || s.error || (dirty && words)) && html`<p class="fr-writenote" role="status">${s.error || s.note || "The author reads the saved version. Your unsaved edits aren’t part of it."}</p>`}
+    ${(s.note || s.error || (dirty && words)) && html`<p class="fr-writenote" role="status">${s.error || s.note || isNew ? "The author can’t see your edits here until you create the workflow." : "The author reads the saved version. Your unsaved edits aren’t part of it."}</p>`}
   </aside>`;
 }

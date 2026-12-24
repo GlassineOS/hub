@@ -223,7 +223,8 @@ TOOL_PERMISSIONS = {"roadmap_add": {"organization_projects": "write"}, "roadmap_
 # Writes that stay in the hub or the workspace: they need nothing of an App.
 HUB_WRITES = frozenset({"decision_request", "decision_end", "docs_reindex", "message_started_session", "message_session",
                         "spawn_session", "plan_work", "suggest_session", "submit_drafts", "submit_result", "notes_apply",
-                        "request_move", "start_managed", "return_result", "report_up", "withdraw_report", "answer_report", "draft_workflow", "fetch_commit"})
+                        "request_move", "start_managed", "return_result", "report_up", "withdraw_report", "answer_report", "draft_workflow", "fetch_commit",
+                        "start_workflow"})
 if bad := sorted(c for caps in TOOL_CAPABILITIES.values() for c in caps if c not in CAPABILITIES):
     raise ImportError(f"apps: tool capabilities that aren't GitHub capabilities: {bad}")
 
@@ -232,7 +233,7 @@ def _leaves_for(library, persona: str) -> list[tuple[machine.Definition, str]]:
     """The states a persona's sessions can be in: every leaf of the workflows of its actions and of what a state starts as it,
     that names no other persona (a state names its personas, or takes its parents'), and every leaf that names this one."""
     own = {a["workflow"] for a in library.actions.values() if persona in a.get("personas", ())}
-    own |= {m.workflow for d in library.workflows.values() for s in d.states.values() for m in s.manages if m.persona == persona}
+    own |= {m.workflow for d in library.workflows.values() for s in d.states.values() for m in s.manages if library.persona_of(m) == persona}
     found = []
     for name, d in library.workflows.items():
         for sid, s in d.states.items():

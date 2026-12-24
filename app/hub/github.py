@@ -481,6 +481,10 @@ class GitHub:
         reply = await self.hubd.call(op="session.request_move", agent_token=CALLER.get(), to=to, reasons=reasons, handover=handover)
         return {k: reply[k] for k in ("moved", "why", "waits", "needs_confirm", "state") if reply.get(k) is not None}
 
+    async def start_workflow(self, workflow, repo, number) -> dict:
+        reply = await self.hubd.call(op="session.start_workflow", agent_token=CALLER.get(), workflow=workflow, repo=repo, number=number)
+        return {k: reply[k] for k in ("started", "queued", "waits", "card", "words") if k in reply}
+
     # --- the chain of owners: managed sessions, their results and reports -------------------
     async def start_managed(self, entry, item=None) -> dict:
         reply = await self.hubd.call(op="managed.start", agent_token=CALLER.get(), entry=entry, item=item)

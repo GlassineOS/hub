@@ -519,3 +519,144 @@ def test_an_entrys_prompt_shows_filled_from_an_example_and_is_edited_through_the
     assert not hub.workflows.request("workflow.save", {"name": "implementor", "scope": ORG, "text": bad["text"], "base_version": 0}, "me")["ok"]
     for wrong in ({"state": "nowhere", "entry": "reviewer"}, {"state": "review", "entry": "nobody"}, {"state": "review", "entry": "reviewer", "prompt": 3}):
         assert not hub.workflows.request("workflow.entry", {"name": "implementor", "text": text, "prompt": "x", **wrong}, "me")["ok"]
+
+
+# ---- triggers (FR-110 to FR-112) ----
+
+TRIGGER = '\n[[trigger]]\non = ["run.failed"]\nrepos = ["boot"]\n'
+
+
+def ask(hub, op, **req):
+    return hub.workflows.request(op, req, "me")
+
+
+def test_a_saved_trigger_is_in_force_with_its_version_and_says_what_it_starts(world):
+    a, _d, hub, _login = world
+    assert a.library.triggers() == []
+    text = text_of(ONE) + TRIGGER
+    said = [f["text"] for f in ask(hub, "workflow.check", name=ONE, text=text)["findings"] if f["where"] == "trigger.1"]
+    assert said == ["will start by itself: Explain this run, when a workflow run fails, in boot"]
+    assert ask(hub, "workflow.save", name=ONE, scope=ORG, text=text, base_version=0)["ok"]
+    [row] = a.library.triggers()
+    assert (row["workflow"], row["scope"], row["v"], row["place"], row["action"]["id"]) == (ONE, ORG, 1, 1, ONE)
+    assert row["saved_at"] and row["version"] == version_of(text) and row["trigger"].repos == ("boot",)
+    assert not [f for f in ask(hub, "workflow.check", name=ONE, text=text)["findings"] if f["kind"] == "mark"]  # nothing new
+    shown = [{"place": 1, "on": ["run.failed"], "start": ONE, "label": "Explain this run", "repos": ["boot"], "labels": []}]
+    assert ask(hub, "workflow.get", name=ONE)["triggers"] == shown
+    listed = next(w for w in ask(hub, "workflow.list")["workflows"] if w["name"] == ONE)
+    assert listed["triggers"] == shown and listed["mine"] is False
+    assert {"id": "agent", "kind": ""} in ask(hub, "workflow.get", name=ONE)["vocab"]["events"]
+    assert [r["kind"] for r in ask(hub, "workflow.diff", name=ONE, text=text_of(ONE))["triggers"]] == ["removed"]
+
+
+def test_a_repository_has_its_own_triggers(world):
+    a, _d, hub, _login = world
+    assert ask(hub, "workflow.save", name=ONE, scope="GlassineOS__boot", text=text_of(ONE) + TRIGGER, base_version=0)["ok"]
+    assert a.library.triggers() == [] and a.library.triggers("hub") == []
+    [row] = a.library.triggers("boot")
+    assert (row["scope"], row["v"]) == ("GlassineOS__boot", 1)
+
+
+@pytest.mark.parametrize("new, widens", [
+    ('on = ["run.failed", "run.succeeded"]\nrepos = ["boot"]', True),
+    ('on = ["run.failed"]', True),                                          # the repositories limit removed
+    ('on = ["run.failed"]\nrepos = ["boot", "hub"]', True),
+    ('on = ["run.failed"]\nrepos = ["boot"]\nlabels = ["x"]', False),        # narrower
+])
+def test_what_widens_a_trigger(new, widens):
+    before = text_of(ONE) + TRIGGER
+    marks = machinestore.trigger_marks(before, text_of(ONE) + "\n[[trigger]]\n" + new + "\n")
+    assert bool(marks) is widens, marks
+
+
+# ---- the maintainer's own workflows (FR-125 to FR-127) ----
+
+def mine_text(a, hub, name="my-flow", copy=None):
+    got = ask(hub, "workflow.blank", name=name, copy=copy)
+    assert got["ok"], got
+    return got["text"]
+
+
+@pytest.mark.parametrize("copy", [None, "run-explain", "implement", "pr-review", "project-steward", "workflow-change"])
+def test_a_blank_or_a_copy_passes_the_checks(world, copy):
+    a, _d, hub, _login = world
+    text = mine_text(a, hub, copy=copy)
+    assert not machinestore.problems_of(ask(hub, "workflow.check", name="my-flow", text=text)["findings"])
+
+
+def test_a_created_workflow_is_saved_found_again_and_removed_without_deleting(world):
+    a, _d, hub, _login = world
+    text = mine_text(a, hub)
+    assert ask(hub, "workflow.create", name="my-flow", text=text, note="why")["saved"]["v"] == 1
+    assert a.library.mine("my-flow") and a.library.actions["my-flow"]["definition"] == text
+    again = Agents(Library(REPO / "agents"), FakeShells(), a.state, claude="x", mcp_url="u", agent_token="t")
+    assert again.library.mine("my-flow") and "my-flow" in again.library.actions
+    listed = next(w for w in ask(hub, "workflow.list")["workflows"] if w["name"] == "my-flow")
+    assert listed["mine"] and listed["org"] == 1
+    assert "my-flow" in ask(hub, "workflow.get", name=ONE)["vocab"]["workflows"]
+    changed = text.replace('personas = ["researcher"]', 'personas = ["triager"]')  # its launch may change
+    assert ask(hub, "workflow.save", name="my-flow", scope=ORG, text=changed, base_version=1)["ok"]
+    assert a.library.actions["my-flow"]["personas"] == ["triager"]
+    bare = changed[:changed.index("[launch]")] + changed[changed.index("[[start]]"):]
+    assert "[launch]" in ask(hub, "workflow.save", name="my-flow", scope=ORG, text=bare, base_version=2)["error"]
+    assert ask(hub, "workflow.remove", name="my-flow")["ok"]
+    assert "my-flow" not in a.library.actions and not a.library.mine("my-flow")
+    kept = list((a.workflow_store.root / "removed").glob("my-flow.*/org/*.toml"))
+    assert len(kept) == 2
+    assert ask(hub, "workflow.create", name="my-flow", text=text, note="")["saved"]["reused_name"] is True
+
+
+def test_names_and_removals_that_are_refused(world):
+    a, _d, hub, _login = world
+    text = mine_text(a, hub)
+    for name in (ONE, "Not A Name"):
+        assert not ask(hub, "workflow.create", name=name, text=text.replace('"my-flow"', f'"{name}"'), note="")["ok"]
+    assert not ask(hub, "workflow.remove", name=ONE)["ok"]
+    assert ask(hub, "workflow.create", name="my-flow", text=text, note="")["ok"]
+    assert "already" in ask(hub, "workflow.create", name="my-flow", text=text, note="")["error"]
+    session = run(a.start(a.defaults("my-flow", "boot", 5)))["name"]
+    assert "still runs it" in ask(hub, "workflow.remove", name="my-flow")["error"]
+    (a.sessions / session / "ended").touch()
+    user = mine_text(a, hub, "user-flow", "my-flow").replace("[state.session]\nfinal = true", (
+        '[state.session]\n[[state.session.manages]]\nname = "helper"\nworkflow = "my-flow"\nprompt = "Help."\n'
+        '[[state.session.exit]]\nto = "done"\ndecided_by = "hand"\n[state.done]\nfinal = true\n[state.done.grant]\nhub_tools = ["notes_find"]'))
+    assert ask(hub, "workflow.create", name="user-flow", text=user, note="")["ok"], ask(hub, "workflow.check", name="user-flow", text=user)
+    assert "user-flow runs it" in ask(hub, "workflow.remove", name="my-flow")["error"]
+    # one that runs another is found again whatever their names' order
+    again = Agents(Library(REPO / "agents"), FakeShells(), a.state, claude="x", mcp_url="u", agent_token="t")
+    assert {"my-flow", "user-flow"} <= set(again.library.workflows)
+    # FR-121: and neither may run itself through the other
+    loop = text.replace("[state.session]\nfinal = true", (
+        '[state.session]\n[[state.session.manages]]\nname = "helper"\nworkflow = "user-flow"\nprompt = "Help."\n'
+        '[[state.session.exit]]\nto = "done"\ndecided_by = "hand"\n[state.done]\nfinal = true\n[state.done.grant]\nhub_tools = ["notes_find"]'))
+    assert "runs itself" in ask(hub, "workflow.save", name="my-flow", scope=ORG, text=loop, base_version=1)["error"]
+
+
+def test_a_bad_or_shadowed_created_workflow_never_stops_hubd(world):
+    a, _d, hub, _login = world
+    a.workflow_store.create("broken", "not toml [", "me")
+    text = mine_text(a, hub)
+    assert ask(hub, "workflow.create", name="my-flow", text=text, note="")["ok"]
+    assert "broken" not in a.library.workflows and ("org", "broken") in a.library.refused
+    listed = next(w for w in ask(hub, "workflow.list")["workflows"] if w["name"] == "broken")
+    assert listed["mine"] and listed["states"] is None and listed["refused"]["org"]
+    # a later release ships a file of the name: it wins, and the created one is reported and left alone
+    store = Store(a.workflow_store.root, {**a.library.defaults, "my-flow": text.replace("Say what it does.", "Shipped.")})
+    library = Library(REPO / "agents")
+    library.defaults["my-flow"] = store.defaults["my-flow"]
+    library.files["my-flow"] = machine.parse(store.defaults["my-flow"])
+    library.use_store(store)
+    assert "ships a workflow" in library.refused[("org", "my-flow")] and not library.mine("my-flow")
+    assert library.workflow_texts["my-flow"] == store.defaults["my-flow"] and store.numbers("my-flow", ORG) == []
+
+
+def test_a_proposed_new_workflow_exists_once_approved(world):
+    a, _d, hub, login = world
+    text = mine_text(a, hub) + '\n[[trigger]]\non = ["issue.opened"]\n'
+    card = ask(hub, "workflow.propose", name="my-flow", scope=ORG, text=text, note="a new one")["decision"]
+    assert card["scope"]["new"] and card["scope"]["base_version"] == 0 and card["scope"]["rows"]
+    assert any("when an issue is opened" in m["text"] for m in card["scope"]["sensitive"])
+    assert not a.workflow_store.has("my-flow")
+    got = run(hub.request({"op": "decision.approve", "token": login, "id": card["id"]}))
+    assert got["ok"], got
+    assert a.library.mine("my-flow") and a.library.triggers()[0]["workflow"] == "my-flow"

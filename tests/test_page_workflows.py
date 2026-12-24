@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from hubd import machine
+from hubd import machine, machinestore
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "app" / "hub" / "static" / "page"
@@ -299,3 +299,49 @@ def test_hubd_tells_the_page_the_choices_the_shapes_the_authors_and_the_runs(tmp
     assert ran["evaluations"][0]["moved"] == "done" and ran["evaluations"][0]["exits"][0]["checks"] == [{"requires": "report.answered", "holds": True}]
     assert "quote" not in json.dumps(ran)
     assert not call("workflow.run", name="implementor", session="s-2")["ok"]
+
+
+TRIGGERS = [{"on": ["pr.opened", "pr.updated"], "start": "pr-review"}, {"on": ["pr.opened"]}, {"on": ["run.failed"]}, {"on": ["issue.opened", "pr.opened"]},
+            {"on": ["agent"]}, {"on": ["issue.labelled"], "labels": ["bug"], "repos": ["hub"]}, {"on": ["pr.merged"], "start": "nosuch"}]
+
+
+def test_the_page_names_every_event_and_finds_the_start_a_trigger_uses_as_hubd_does():
+    events = [{"id": e, "kind": k} for e, (k, _what, _new) in machine.EVENTS.items()]
+    got = node("return {words: data.events.map((e) => def.eventWords(e.id)), used: Object.fromEntries(Object.entries(data.texts).map(([n, t]) => [n, data.triggers.map((x) => "
+               "{ const m = def.load(t), s = def.startOf(m, x, data.events); return s && (s.obj.id || m.name); })]))};", {"texts": TEXTS, "triggers": TRIGGERS, "events": events})
+    assert not [e["id"] for e, w in zip(events, got["words"]) if w == e["id"]], "an event the page has no words for"
+    for name, text in TEXTS.items():
+        d = machine.parse(text)
+        for t, used in zip(TRIGGERS, got["used"][name]):
+            st = machine.trigger_start(d, machine.Trigger(tuple(t["on"]), t.get("start", ""), tuple(t.get("repos", ())), tuple(t.get("labels", ()))), d.starts or ())
+            assert used == (machine.start_id(d, st) if st else None), (name, t)
+
+
+def test_a_trigger_is_added_changed_moved_and_taken_back():
+    got = node("""const base = data.implementor, a = edit.addTrigger(base, "issue.opened", undefined), b = edit.addTrigger(a.text, "agent", undefined);
+      const c = edit.setField(b.text, "trigger:0", "repos", ["hub", "ui"]), moved = edit.move(c.text, "trigger:0", 1), off = edit.toggle(c.text, "trigger:1");
+      const marks = def.changes(def.load(base), def.load(c.text));
+      return {sel: b.sel, c: c.text, moved: moved.text, off: off.text, marks: marks.map((m) => [m.word, m.row]), copy: edit.duplicate(c.text, "trigger:0").text,
+        back: marks.reduce((t, m) => def.revertUnit(def.load(t), def.load(base), m.key), c.text), gone: edit.remove(edit.remove(b.text, "trigger:1").text, "trigger:0").text,
+        where: def.rowOfWhere(def.load(c.text), "trigger.2.on"), words: def.looking(def.load(c.text), "trigger:0").text};""", TEXTS)
+    base = TEXTS["implementor"]
+    assert got["sel"] == "trigger:1" and got["where"] == "trigger:1" and got["marks"] == [["Added", "trigger:0"], ["Added", "trigger:1"]]
+    read = [(t.on, t.repos) for t in machine.parse(got["c"]).triggers]
+    assert read == [(("issue.opened",), ("hub", "ui")), (("agent",), ())]
+    assert [t.on for t in machine.parse(got["moved"]).triggers] == [("agent",), ("issue.opened",)]
+    assert [t.on for t in machine.parse(got["off"]).triggers] == [("issue.opened",)]
+    assert len(machine.parse(got["copy"]).triggers) == 3
+    assert tomllib.loads(got["back"]) == tomllib.loads(got["gone"]) == tomllib.loads(base)
+    assert "in hub and ui" in got["words"]
+    assert outside(base, got["c"])[0] == [], "nothing that was there is touched"
+
+
+def test_a_step_takes_the_workflow_first_and_a_new_workflows_launch_can_change():
+    got = node("""const a = edit.addSession(data.implementor, "review", undefined, "pr-review");
+      return {step: a.text, launch: edit.setField(edit.setField(data.blank, "wf", "launch.personas", ["reviewer"]), "wf", "launch.result", "comment").text};""".replace(
+        'edit.setField(edit.setField(data.blank, "wf", "launch.personas", ["reviewer"]), "wf"', 'edit.setField(edit.setField(data.blank, "wf", "launch.personas", ["reviewer"]).text, "wf"'),
+        {**TEXTS, "blank": machinestore.blank("mine")})
+    added = machine.parse(got["step"]).states["review"].manages[-1]
+    assert (added.workflow, added.persona, added.name) == ("pr-review", "", "pr-review")
+    launch = machine.parse(got["launch"]).launch
+    assert (launch.personas, launch.result) == (("reviewer",), "comment")
