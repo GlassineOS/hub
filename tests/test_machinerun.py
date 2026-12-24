@@ -811,3 +811,61 @@ def test_while_an_approval_card_is_up_nothing_is_evaluated(tmp_path):
     w.judge.answer = {"exit": None, "evidence": "", "confidence": 0.5}
     run(settle(w, ("turn.end", "s")))
     assert len(w.judge.asked) == 2
+
+
+ROUND = '''schema = 1
+name = "round"
+initial = "track"
+judge = "default"
+[state.track]
+[[state.track.exit]]
+to = "stalled"
+decided_by = "judge"
+when = "Something stalled"
+on = ["turn.end"]
+[state.stalled]
+[[state.stalled.exit]]
+to = "track"
+decided_by = "judge"
+when = "It is reported"
+on = ["turn.end", "hub:decision"]
+[[state.stalled.exit]]
+to = "spent"
+decided_by = "counter"
+requires = ["rounds.stalled >= 99"]
+on = ["turn.end"]
+[state.spent]
+final = true
+'''
+
+
+def test_two_states_whose_exits_both_hold_dont_go_round_for_ever(tmp_path):
+    """The first real maintainer went round fourteen times in ten minutes, each move waking it for the next."""
+    w = World(tmp_path)
+    w.session("s", text=ROUND)
+    turn = ["user: Look at the repository.\n\nassistant: The change is complete"]
+    w.runner._turn = lambda _n, _r: turn[0]
+
+    async def ends(times):
+        seen = []
+        for _ in range(times):
+            await settle(w, ("turn.end", "s"))
+            seen.append(w.state("s"))
+        return seen
+
+    assert run(ends(1)) == ["stalled"]
+    turn[0] = f"user: {machinerun.MOVED_WORDS}\n\nassistant: The change is complete"
+    assert run(ends(6)) == ["track", "stalled", "track", "track", "track", "track"]
+    assert "circles: moved into stalled 2 times" in w.evaluations("s")[-1]["checks"]["blocked"]
+    turn[0] = "user: Has anything changed?\n\nassistant: The change is complete"  # something new: it may move again
+    assert run(ends(1)) == ["stalled"]
+
+
+def test_a_person_going_back_and_forth_is_never_held(tmp_path):
+    w = World(tmp_path)
+    w.session("s", text=ROUND)
+    w.runner._turn = lambda _n, _r: "user: Once more, please.\n\nassistant: The change is complete"
+
+    async def go():
+        return [(await settle(w, ("turn.end", "s")), w.state("s"))[1] for _ in range(8)]
+    assert run(go()) == ["stalled", "track"] * 4
