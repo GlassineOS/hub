@@ -8,7 +8,7 @@ import { inTerminal } from "./needs.js";
 
 export const NAV = [["overview", "Work"], ["roadmap", "Roadmap"], ["knowledge", "Knowledge"], ["workflows", "Workflows"], ["agents", "Agents"]];
 export const MORE = [["work", {}, "Issues and pull requests"], ["work", { tab: "actions" }, "Runs"], ["work", { tab: "queue" }, "Merge queue"], ["shells", { tab: "all" }, "All sessions, side by side"],
-  ["shells", { tab: "history" }, "Ended sessions and cleanup"], ["device", {}, "Devices"], ["status", {}, "Repositories and host checks"]];
+  ["storage", {}, "Worktrees and ended sessions"], ["device", {}, "Devices"], ["status", {}, "Repositories and host checks"]];
 
 export const sessionHref = (name) => (name === STEWARD ? "#/steward" : hash(`session/${encodeURIComponent(name)}`));
 export const pieceHref = (id) => (id.startsWith("session:") ? sessionHref(id.slice(8)) : hash(`piece/${encodeURIComponent(id)}`));
@@ -103,7 +103,7 @@ export function Rail({ home, inter, current, onPick }) {
     <div class="or-tools"><h2>Sessions</h2></div>
     ${home && !all.length && html`<p class="ow-small ow-soft" style="padding: 0 10px">No session is running. Open a piece of work and start one.</p>`}
     <ul class="or-list">${all.map((t) => html`<li key=${t.s.name}>${row(t, 0, null, [])}</li>`)}</ul>
-    <p class="or-foot ow-small"><a href=${hash("shells", { tab: "history" })}>Ended sessions</a><a href=${hash("shells", { tab: "all" })}>Side by side</a><a href=${hash("shells", { new: 1 })}>New terminal</a></p>
+    <p class="or-foot ow-small"><a href=${hash("storage")}>Worktrees</a><a href=${hash("shells", { tab: "all" })}>Side by side</a><a href=${hash("shells", { new: 1 })}>New terminal</a></p>
   </div>`;
 }
 

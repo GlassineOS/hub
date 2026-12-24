@@ -46,6 +46,7 @@ from .ghpolicy import ORG, Refused, check, is_merge, merge_request
 from .ghrun import Gh
 from .health import Health
 from .shells import ShellError, Shells
+from .storage import StorageError
 
 log = logging.getLogger("hubd")
 MAX_REQUEST = 1024 * 1024 * 8
@@ -326,11 +327,13 @@ class Hubd:
             return await self.design_tool(op, req)
         if op in REPO_OPS:
             return await self.repo_request(op, req)
-        if op in ("shell.list", "shell.tree", "shell.new", "shell.kill") or op.startswith(("agent.", "ask.", "work.", "decision.", "notes.", "interaction.", "usage.", "result.", "machine.", "apps.", "workflow.", "trigger.")) or op in ("problem.view", "problem.close"):
+        if op in ("shell.list", "shell.tree", "shell.new", "shell.kill") or op.startswith(("agent.", "ask.", "work.", "decision.", "notes.", "interaction.", "usage.", "result.", "machine.", "apps.", "workflow.", "trigger.", "storage.")) or op in ("problem.view", "problem.close"):
             if not self.sessions.check(req.get("token")):
                 return {"ok": False, "error": "login required", "denied": True}
             if op.startswith("apps."):
                 return await self.apps_request(op, req)
+            if op.startswith("storage."):  # worktrees and sessions, their retention and removal: the maintainer's alone
+                return await self.storage_request(op, req)
             if op.startswith("interaction."):
                 return await self.interaction_request(op, req)
             if op.startswith("problem."):  # 010 FR-013: the maintainer's view and close
@@ -2226,6 +2229,29 @@ class Hubd:
         got = await self.machine_run.request(name, self.agents.session_id_of(name), route["to"], signal="maintainer request", by="maintainer")
         return {"asked": True, "via": "move", "holder": name, **got}
 
+    async def storage_request(self, op: str, req: dict) -> dict:
+        if self.agents is None:
+            return {"ok": False, "error": "agent sessions are not set up"}
+        storage = self.agents.storage
+        try:
+            if op == "storage.view":
+                return {"ok": True, **await storage.view()}
+            if op == "storage.scan":
+                storage.start_scan().add_done_callback(lambda t: None if t.cancelled() else t.exception())
+                return {"ok": True, "scanning": True}
+            if op == "storage.keep":
+                return {"ok": True, **await storage.keep(req.get("ids"), req.get("keep"), req.get("why"))}
+            if op == "storage.policy":
+                return {"ok": True, "policy": storage.set_policy({k: v for k, v in req.items() if k not in ("op", "token")})}
+            if op == "storage.remove":
+                return {"ok": True, **await storage.remove(req.get("ids"), stop=req.get("stop", False), forget=req.get("forget", False),
+                                                           lose_files=req.get("lose_files", False))}
+            if op == "storage.restore":
+                return {"ok": True, **await storage.restore(req.get("id"))}
+        except (StorageError, OSError, ValueError) as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": f"unknown request: {op}"}
+
     async def agent_request(self, op: str, req: dict) -> dict:
         if self.agents is None:
             return {"ok": False, "error": "agent sessions are not set up"}
@@ -2249,14 +2275,10 @@ class Hubd:
             return {"ok": True, **await self.agents.past_search(req.get("words"))}
         if op == "agent.resume_past":
             return {"ok": True, **await self.agents.resume_past(req.get("id"))}
-        if op == "agent.cleanup":
-            return {"ok": True, "rows": await self.agents.cleanup_scan(), "settings": self.agents.cleanup_settings(req.get("after_merge"))}
         if op == "agent.profiles":
             return {"ok": True, **await asyncio.to_thread(self.agents.profiles_view, req.get("settings"))}
         if op == "agent.steward":
             return {"ok": True, **self.agents.steward_settings(req.get("model"))}
-        if op == "agent.cleanup_remove":
-            return {"ok": True, **await self.agents.cleanup_remove(req.get("ids"))}
         if op == "agent.actions":
             return {"ok": True, "actions": self.agents.actions(req.get("object"))}
         if op in ("agent.starts", "agent.ask_owner"):  # 012 FR-102 to FR-104: an item's starts, the instance that holds it, an ask
@@ -2375,12 +2397,16 @@ async def _reply(writer: asyncio.StreamWriter, reply: dict) -> None:
 
 async def _tidy(hubd: Hubd) -> None:
     """What may go on its own. Well after a start, so a restart doesn't hit GitHub or the disk at once."""
+    if not hubd.agents:
+        return
+    hubd.agents.storage.next_run = time.time() + TIDY_FIRST
     await asyncio.sleep(TIDY_FIRST)
-    while hubd.agents:
+    while True:
+        hubd.agents.storage.next_run = time.time() + TIDY_EVERY
         try:
-            await hubd.agents.cleanup_after_merge()
+            await hubd.agents.storage.run()  # does nothing until the maintainer turns the policy on
         except Exception:  # whatever it was, the next round may go better
-            log.exception("cleanup didn't run")
+            log.exception("the retention policy didn't run")
         await asyncio.sleep(TIDY_EVERY)
 
 

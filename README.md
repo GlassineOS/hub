@@ -149,10 +149,12 @@ it needs `rg` on hubd's `PATH` (`deploy/install.sh` says if it's missing; the pa
 A search that's cut, times out (20 s) or has a problem says so. Over all 12 non-fork copies here it takes about 0.3 s, and 2 s for `linux`
 when named. `SECURITY.md` has what it can and can't reach.
 
-**Sessions › History & cleanup** lists every session that has ended, with its transcript, and resumes any of
-them where it stopped, restoring its checkout at the same path if it's gone. It also lists the worktrees: what's
-safe to remove, what isn't and why. Nothing is removed without the commands being shown first, except a
-session's worktree 7 days after its pull request merges, which you can turn off. Transcripts are never deleted.
+**Worktrees** (under More, `#/storage`) lists every worktree of the workspace, whoever made it, with the sessions that ran in it:
+its size, when it was last used, its pull request and what is only on this computer. Charts show what takes the space and what
+the next 30 days bring. Under **Cleaning up by itself** you set how long things stay and turn it on; it is off until you do. Press
+**Keep** on what must stay. Work that is only here is saved before its worktree goes, and **Put back** restores it for
+90 days. A past session is read and resumed from its row, restoring its checkout at the same path if it's gone. Its conversation is deleted
+only when you choose that, or by the rule for ended sessions with no worktree (90 days).
 
 **Plan new work** plans a locked session on a repository: an issue, a security or architecture audit, a
 roadmap item, a docs sweep or a dependency review. You read its plan and press Start before anything runs. The session hands in drafts and files nothing. You choose which to

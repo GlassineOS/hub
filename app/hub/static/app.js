@@ -11,6 +11,7 @@ import { KnowledgePage } from "./page/knowledge.js";
 import { FlowsPage } from "./page/workflows.js";
 import { AgentsPage } from "./page/agents.js";
 import { eventWords } from "./page/flowdef.js";
+import { StoragePage } from "./page/storage.js";
 import { Problems, problemsLabel, useProblems } from "./page/problems.js";
 
 class ApiError extends Error {
@@ -4043,10 +4044,6 @@ const readPutOff = () => { try { const v = JSON.parse(localStorage.getItem("need
 const writePutOff = (ids) => { try { localStorage.setItem("needs-put-off", JSON.stringify(ids.slice(-500))); } catch { /* a per-browser convenience */ } };
 
 // --- what's left after a session -----------------------------------------------------------------
-const PAST_FILTERS = [["all", "All"], ["interrupted", "Interrupted"], ["ended", "Ended by you"], ["finished", "Finished"]];
-const PAST_ENDED = { interrupted: "Interrupted", ended: "Ended by you", finished: "Finished" };
-const PAST_TAG = { kept: "WORKTREE KEPT", removed: "WORKTREE REMOVED", none: "NO CHECKOUT" };
-const CLEAN_TAG = { safe: "SAFE TO REMOVE", review: "REVIEW FIRST", keep: "KEEP · OPEN PR", inuse: "IN USE", other: "KEEP · NOT THE HUB'S" };
 const bytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.round(n / 1e3)} KB`);
 const whenAgo = (seconds) => ago(new Date(seconds * 1000).toISOString());
 
@@ -4063,137 +4060,14 @@ function Transcript({ id, name, onClose }) {
   </dialog>`;
 }
 
-function PastSessions() {
-  const [filter, setFilter] = useState("all");
-  const [persona, setPersona] = useState("");
-  const [repo, setRepo] = useState("");
-  const live = useSessions();
-  // Asked again when a session starts or ends anywhere: a conversation running again leaves this list (hubd decides which).
-  const running = (live.data || []).filter((s) => s.agent && !s.agent.ended).map((s) => s.name).sort().join(" ");
-  // 004 FR-016: hubd narrows by persona, repository and outcome.
-  const { data, error, reload } = useLoad(() => post("agents/past", { persona: persona || undefined, repo: repo || undefined, outcome: filter === "all" ? undefined : filter }), [persona, repo, filter, running]);
-  const everything = useLoad(() => post("agents/past"), []);
-  const [resuming, setResuming] = useState(null);
-  const [words, setWords] = useState("");
-  const [found, setFound] = useState(null);
-  const [reading, setReading] = useState(null);
-  const [back, setBack] = useState(null);
-  const act = useAct(reload);
-  useEffect(() => {
-    const typed = words.trim();
-    if (typed.length < 2) { setFound(null); return undefined; }
-    const timer = setTimeout(() => { post("agents/past_search", { words: typed }).then(setFound).catch((e) => setFound({ matches: {}, error: e.message })); }, 400);
-    return () => clearTimeout(timer);
-  }, [words]);
-  const rows = (data ? data.sessions : []).filter((r) => !found || found.matches[r.id]);
-  const all = everything.data ? everything.data.sessions : [];
-  const personas = [...new Set(all.map((r) => r.persona).filter(Boolean))].sort();
-  const repos = [...new Set(all.map((r) => r.repo).filter(Boolean))].sort();
-  // 004 FR-018: one already running again says so, instead of offering to resume it twice. hubd says which, by the
-  // conversation's own id: a later session can reuse the name, and that one is a different conversation.
-  const runningAgain = (r) => r.running_again;
-  const resume = (r) => { setResuming(r.id); act.run(async () => { try { await post("agents/resume_past", { id: r.id }); setBack(r.name); live.reload(); } finally { setResuming(null); } }); };
-  return html`<section class="stack" style="gap: 14px" aria-labelledby="h-hist">
-    ${reading && html`<${Transcript} id=${reading.id} name=${reading.name} onClose=${() => setReading(null)} />`}
-    <div class="row" style="justify-content: space-between; align-items: flex-end; gap: 12px 20px">
-      <div class="stack tight" style="flex: 1 1 380px"><h1 id="h-hist">Resume a past session</h1>
-        <span class="small soft">Every session that has ended, with its transcript. Resuming reopens it in tmux with <span class="mono">claude --resume</span>, right where it stopped.</span></div>
-      <input type="search" aria-label="Search transcripts" placeholder="Search transcripts" style="flex: 0 1 320px" value=${words} onInput=${(e) => setWords(e.target.value)} /></div>
-    <div role="group" aria-label="Filter" class="row" style="gap: 6px">${PAST_FILTERS.map(([id, label]) => html`<button class="ask-filter" aria-pressed=${filter === id ? "true" : "false"} onClick=${() => setFilter(id)}>${label}</button>`)}
-      <label class="field"><span>Persona</span><select value=${persona} onChange=${(e) => setPersona(e.target.value)}><option value="">Any</option>${personas.map((p) => html`<option value=${p}>${p}</option>`)}</select></label>
-      <label class="field"><span>Repository</span><select value=${repo} onChange=${(e) => setRepo(e.target.value)}><option value="">Any</option>${repos.map((p) => html`<option value=${p}>${p}</option>`)}</select></label>
-      ${found && html`<span role="status" class="small soft">${found.error || `${count(rows.length, "transcript")} with these words${found.cut ? ", from the newest only" : ""}`}</span>`}</div>
-    <${Err} text=${error || act.error} />
-    ${back && html`<p role="status"><span class="mono">${back}</span> is running again. <a href=${hash("shells", { tab: "all", name: back })}>Open it →</a></p>`}
-    ${!data && !error && html`<p role="status" class="small soft">Reading transcripts…</p>`}
-    ${data && rows.length === 0 && html`<p class="small soft">No sessions here.</p>`}
-    <div class="stack" style="gap: 8px">${rows.map((r) => html`<div class="past ${r.kind}" key=${r.id}>
-      <div class="stack" style="gap: 3px; flex: 999 1 340px; min-width: 0">
-        <div class="row" style="gap: 4px 10px"><strong class="mono">${r.name}</strong><span class="small soft">${r.persona} · ${r.model}</span><span class="small soft">from ${r.number ? `${r.repo}#${r.number}` : r.repo || "the whole project"}</span></div>
-        ${r.last && html`<span class="small">“${r.last}”</span>`}
-        ${found && found.matches[r.id] && html`<span class="small soft mono">… ${found.matches[r.id]}</span>`}
-        <span class="small soft">${PAST_ENDED[r.kind]} ${whenAgo(r.ended)} · ${count(r.turns, "turn")} · transcript <span class="mono">${r.id.slice(0, 8)}</span></span></div>
-      <span class="past-tag">${PAST_TAG[r.worktree]}</span>
-      <div class="row" style="gap: 6px; flex: none">
-        ${runningAgain(r) ? html`<span class="small">Running again · <a href=${hash("shells", { tab: "all", name: r.name })}>Open it</a></span>`
-          : r.transcript ? html`<button class="primary" disabled=${act.busy} onClick=${() => resume(r)}>${resuming === r.id ? (r.worktree === "removed" ? "Restoring…" : "Resuming…") : r.worktree === "removed" ? "Restore & resume" : "Resume"}</button>`
-          : html`<span class="small soft">Its transcript is gone.</span>`}
-        ${r.transcript && html`<button disabled=${act.busy} onClick=${() => setReading(r)}>Transcript</button>`}</div></div>`)}</div>
-    <p class="small soft">Claude Code keys transcripts by folder, and a session runs from the same folder when it comes back. When a worktree was removed, the hub recreates it at the same path first: from its branch, or from the pull request. Uncommitted files in a removed worktree don't come back, which is why the hub won't remove one that has them. The Steward isn't listed: it has its own place in the sidebar.</p>
-  </section>`;
-}
-
-function Cleanup() {
-  const { data, error, reload } = useLoad(() => post("agents/cleanup"), []);
-  const [picked, setPicked] = useState({});
-  const [asking, setAsking] = useState(false);
-  const [note, setNote] = useState(null);
-  const act = useAct(reload);
-  const rows = data ? data.rows : [];
-  const safe = rows.filter((r) => r.state === "safe");
-  // 004 FR-022: no uncommitted changes, no running session and a merged or closed pull request.
-  const settled = safe.filter((r) => r.pr_settled);
-  const chosen = safe.filter((r) => picked[r.id]);
-  const total = rows.reduce((a, r) => a + r.size, 0);
-  const safeSize = safe.reduce((a, r) => a + r.size, 0);
-  const size = chosen.reduce((a, r) => a + r.size, 0);
-  const remove = () => act.run(async () => {
-    setAsking(false);
-    const r = await post("agents/cleanup_remove", { ids: chosen.map((x) => x.id) });
-    setPicked({});
-    setNote(`${r.removed.length} removed.${r.failed.length ? ` Left in place: ${r.failed.map((f) => `${f.id} (${f.error})`).join("; ")}` : ""}`);
-  });
-  const setAfterMerge = (on) => act.run(() => post("agents/cleanup", { after_merge: on }));
-  const percent = total ? Math.round((safeSize / total) * 100) : 0;
-  return html`<section class="stack" style="gap: 14px" aria-labelledby="h-clean">
-    <div class="row" style="justify-content: space-between; align-items: flex-end; gap: 12px 20px">
-      <div class="stack tight" style="flex: 1 1 380px"><h2 id="h-clean" style="font-size: 20px">Worktrees</h2>
-        <span class="small soft">Session worktrees in the workspace and read-only checkouts in the hub's state. Transcripts are kept, so removing a worktree never stops a session from being resumed.</span></div>
-      ${data && html`<div class="stack" style="gap: 4px; flex: 0 1 320px"><div class="row small" style="justify-content: space-between"><span>${bytes(total)} used</span><span>${bytes(safeSize)} safe to remove</span></div>
-        <div class="clean-bar" role="img" aria-label=${`${bytes(total)} used, ${bytes(safeSize)} safe to remove`}><span style=${`width: ${percent}%`}></span></div></div>`}</div>
-    <div class="row" style="gap: 8px">
-      <button disabled=${!settled.length} title="Rows whose pull request is merged or closed, with nothing uncommitted and no session running" onClick=${() => setPicked(Object.fromEntries(settled.map((r) => [r.id, true])))}>Select safe</button>
-      <button class="primary" disabled=${!chosen.length || act.busy} onClick=${() => setAsking(true)}>${chosen.length ? `Remove ${chosen.length} · ${bytes(size)}` : "Remove"}</button>
-      <span role="status" class="small" style="flex: 1 1 200px">${note}</span></div>
-    ${asking && html`<div role="alertdialog" aria-labelledby="h-conf" class="clean-confirm"><h3 id="h-conf">hubd will run exactly this</h3>
-      <pre class="mono small">${chosen.flatMap((r) => r.commands).join("\n")}</pre>
-      <span class="small"><span class="mono">worktree remove</span> refuses a dirty tree and <span class="mono">branch -d</span> an unmerged branch. hubd checks each row again first, and leaves it in place if anything has changed. A branch git won't call merged stays, and so do transcripts.</span>
-      <div class="row"><button class="primary" onClick=${remove}>Remove ${chosen.length} · ${bytes(size)}</button><button onClick=${() => setAsking(false)}>Cancel</button></div></div>`}
-    <${Err} text=${error || act.error} />
-    ${!data && !error && html`<p role="status" class="small soft">Checking each worktree and its pull request…</p>`}
-    ${data && rows.length === 0 && html`<p class="small soft">No worktrees.</p>`}
-    <div class="stack" style="gap: 6px">${rows.map((r) => html`<div class="clean-row" key=${r.id}>
-      <label class="boxhit"><input type="checkbox" aria-label=${`Select ${r.id}`} disabled=${r.state !== "safe"} checked=${!!picked[r.id] && r.state === "safe"} onChange=${() => setPicked({ ...picked, [r.id]: !picked[r.id] })} /></label>
-      <div class="stack" style="gap: 2px; flex: 999 1 280px; min-width: 0"><span class="mono small clean-path">${r.path}</span><span class="small soft">${r.what}</span>
-        ${r.commands.length > 0 && html`<pre class="mono small clean-cmd" aria-label="What removing it runs">${r.commands.join("\n")}</pre>`}</div>
-      <span class="past-tag ${r.state}">${CLEAN_TAG[r.state]}</span><span class="mono small" style="flex: none; min-width: 64px; text-align: right">${bytes(r.size)}</span></div>`)}</div>
-    ${data && html`<div class="stack" style="gap: 6px; padding-top: 12px; border-top: 1px dotted var(--ink)"><span class="eyebrow">Clean up by itself</span>
-      <label class="row small" style="gap: 8px"><input type="checkbox" role="switch" checked=${data.settings.after_merge} disabled=${act.busy} onChange=${(e) => setAfterMerge(e.target.checked)} /> Remove automatically ${data.settings.days} days after the PR merges</label>
-      <span class="small soft">Only rows that are safe to remove. Anything with uncommitted files, unpushed commits or a running session is never removed by itself, and neither is anything the hub didn't start. Transcripts are never deleted.</span></div>`}
-  </section>`;
-}
-
 const needsLabel = (asks) => {
   const c = asks.interactions.counts;
   return `Needs you: ${c.pending ? `${count(c.pending, "thing")} waiting${c.blocking ? `, ${c.blocking} blocking a session` : ""}` : "nothing waiting"}. Open`;
 };
 
 
-function SessionHistory({ asks }) {
-  return html`<main class="page wide"><${SessionTabs} tab="history" asks=${asks} /><div class="stack" style="gap: 32px"><${PastSessions} /><${Cleanup} /></div></main>`;
-}
-
-// Until the header has its Needs you button (PR 5), it opens from here too. tab=needs and tab=active open it (Hub).
-function SessionTabs({ tab }) {
-  return html`<div role="tablist" aria-label="Sessions" class="tabs" style="margin-bottom: 18px">
-    <a role="tab" aria-selected=${tab === "all" ? "true" : "false"} href=${hash("shells", { tab: "all" })}>All sessions</a>
-    <a role="tab" aria-selected=${tab === "history" ? "true" : "false"} href=${hash("shells", { tab: "history" })}>History & cleanup</a></div>`;
-}
-
 // specs/013: profiles, and which one each persona and level starts with.
 function Sessions({ query, asks }) {
-  const tab = query.tab || "all";
-  if (tab === "history") return html`<${SessionHistory} asks=${asks} />`;
   return html`<${Running} query=${query} asks=${asks} />`;
 }
 
@@ -4554,7 +4428,7 @@ function SessionTree({ tree, view, setView, sel, tiles, focusTile, changed, onPi
       <p class="sn-sum" role="status"><span><b>${live.length}</b> live</span><span><b>${live.filter((n) => n.live === "working").length}</b> working</span><span><b>${cards}</b> ${cards === 1 ? "card" : "cards"} for you</span>${!view.ended && tree.ended_hidden > 0 && html`<span>${tree.ended_hidden} ended hidden</span>`}</p></div>
     ${!rows.length && html`<div class="sn-empty">${empty || !filtering
       ? html`<strong>No sessions running</strong><span class="small soft">Start work from an item's page or ask the Steward. Sessions you start show here under the workflow that runs them.</span>
-        <div class="row" style="gap: 8px"><a class="button plain" href="#/work">Find work to start</a><a class="button plain" href=${hash("shells", { tab: "history" })}>Resume a past session</a></div>`
+        <div class="row" style="gap: 8px"><a class="button plain" href="#/work">Find work to start</a><a class="button plain" href=${hash("storage")}>Resume a past session</a></div>`
       : html`<strong>Nothing matches</strong><span class="small soft">No session ${view.filter === "needs" ? "waits for you" : view.filter === "working" ? "is working" : "matches"}${view.query.trim() ? ` with “${view.query.trim()}”` : ""}${view.repo ? ` in ${view.repo}` : ""}${view.ended ? "" : ". Ended sessions are hidden."}</span>
         <div class="row"><button type="button" onClick=${() => setView({ ...view, filter: "all", query: "", repo: "" })}>Clear the filters</button></div>`}</div>`}
     <ul class="sn-tree" role="tree" aria-label="Sessions by workflow and owner" onKeyDown=${onKey}>
@@ -4604,7 +4478,7 @@ function SessionTile({ name, tree, session, asks, focused, pinned, grow, narrow,
           <p><span class="eyebrow">${n.live === "stopped" ? "Stopped" : "Ended"}</span> ${n.returned ? `returned ${n.returned}` : n.live === "stopped" ? "its terminal is gone; it can be resumed" : "ended"}${n.round != null ? ` · round ${n.round}` : ""} · read-only</p>
           <div class="row" style="gap: 8px">${n.live === "stopped" && !n.parent && html`<button onClick=${() => onResume(name)}>Resume</button><button class="plain" onClick=${() => onDiscard(name)}>Discard…</button>`}
             ${n.live === "stopped" && n.parent && html`<span class="small soft">Its owner's workflow resumes it in its next round.</span>`}
-            <a class="button plain" href=${hash("shells", { tab: "history" })}>Find it in History</a></div></div>`}
+            <a class="button plain" href=${hash("storage")}>Find it in History</a></div></div>`}
     <${TileStrip} n=${n} /></article>`;
 }
 
@@ -4830,10 +4704,10 @@ function Running({ query, asks }) {
           onPick=${(name) => open(name)} onOpen=${(name) => open(name)} onBeside=${(name) => open(name, true)} onWorkflow=${workflow} /></aside>
         <div class="running-tiles"><${SessionTiles} tree=${tree} sessions=${sessions} st=${st} setSt=${setSt} asks=${asks} changed=${changed}
           onFocus=${focusTile} onOpen=${(name) => open(name)} onWorkflow=${workflow} onEnded=${ended} onResume=${resume} onDiscard=${discard} /></div></div>`;
-  return html`${dialog}<main class="page wide running-page"><${SessionTabs} tab="all" asks=${asks} />
+  return html`${dialog}<main class="page wide running-page">
     <div class="row" style="gap: 6px 12px; margin-bottom: 12px"><h1 id="h-sessions" style="font-size: 27px">Running</h1>
       <button onClick=${() => setCreating(true)}>＋ Plain shell</button>
-      <a class="button plain" href=${hash("shells", { tab: "history" })}>Resume a past session</a>
+      <a class="button plain" href=${hash("storage")}>Resume a past session</a>
       <span class="mono soft small">tmux -L glassine-hub</span></div>
     ${creating && html`<${NewShell} initial=${query.name && query.new ? query.name : ""} groups=${overview.data ? overview.data.groups : []} onCancel=${() => setCreating(false)} onDone=${async (n) => { setCreating(false); await reload(); open(n); }} />`}
     <${Err} text=${error || act.error} />
@@ -5060,6 +4934,7 @@ function movedRoute(route) {
   // The advanced launch page is gone: Launch opens over the item.
   if (route.path === "apps") return { path: "agents", query: q, moved: Object.keys(q).length === 0 };  // GitHub sends its code here
   if (route.path === "shells" && q.tab === "profiles") return { path: "agents", query: {}, moved: true };
+  if (route.path === "shells" && q.tab === "history") return { path: "storage", query: {}, moved: true };  // ended sessions are part of Worktrees
   if (route.path === "launch") {
     const tab = { pr: "prs", run: "actions" }[String(q.action || "").split("-")[0]] || "issues";
     return q.repo && q.number ? { path: "work", query: { tab, at: q.repo, item: q.number }, moved: true, to: hash("work", { tab, at: q.repo, item: q.number }) } : { path: "work", query: {}, moved: true };
@@ -5330,7 +5205,7 @@ function Hub({ host: first, route, onOut }) {
   // Links from before Work was one page, the Docs and Device pages, and the items a card points to.
   const { path, query, moved, to } = movedRoute(route);
   useEffect(() => { if (moved) history.replaceState(null, "", to || hash(path)); }, [route.path, route.query.tab]);
-  const views = { status: Overview, device: DevicePage, roadmap: RoadmapPage, work: Work, knowledge: KnowledgePage, notes: KnowledgePage, shells: Sessions, design: DesignView, agents: AgentsPage, workflows: FlowsPage };
+  const views = { status: Overview, device: DevicePage, roadmap: RoadmapPage, work: Work, knowledge: KnowledgePage, notes: KnowledgePage, shells: Sessions, design: DesignView, agents: AgentsPage, storage: StoragePage, workflows: FlowsPage };
   // #/workflows/<name>: the editor of one workflow (012 FR-061).
   const [top, sub] = path.split("/");
   const View = views[sub !== undefined && top === "workflows" ? top : path] || null;
@@ -5370,6 +5245,6 @@ function Hub({ host: first, route, onOut }) {
 export { pillState, seenFrom, api, post, hash, count, ago, launch, needsYou, useLoad, useAct, usePhone, hostProblems, UsageMeter, Md, STEWARD, SessionView,
   useModal, KIND_LABEL, handledWords, resultTitle,
   TerminalView, ScreenDialog, BreakDialog, askWhy, InteractionCard, AskContent, answerAt, askResult, toolTitle, shownLabel,
-  waitedWords, SaveDialog, ProposeDialog, MachineDiagram, replayWords, costLine, receivesPreview, whenAgo, ResultView, copyText, seenRepos };
+  waitedWords, SaveDialog, ProposeDialog, MachineDiagram, replayWords, costLine, receivesPreview, whenAgo, ResultView, copyText, seenRepos, Transcript };
 
 render(html`<${App} />`, document.getElementById("root"));

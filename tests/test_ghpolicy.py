@@ -12,6 +12,7 @@ from hubd.ghrun import Gh
 R = ["-R", "GlassineOS/boot"]
 
 ALLOWED = [
+    ["api", "repos/GlassineOS/boot/pulls?state=all&sort=updated&direction=desc&per_page=100&page=2"],  # the retention scan's list
     # a persona's review, its text on stdin
     ["pr", "review", "1", *R, "--approve", "--body-file", "-"],
     ["pr", "review", "1", *R, "--request-changes", "--body-file", "-"],
@@ -56,6 +57,9 @@ ALLOWED = [
 ]
 
 REFUSED = [
+    ["api", "repos/someone/boot/pulls?state=all&sort=updated&direction=desc&per_page=100&page=2"],
+    ["api", "-X", "DELETE", "repos/GlassineOS/boot/git/refs/heads/x"],
+    ["api", "repos/GlassineOS/boot/pulls?state=all&sort=updated&direction=desc&per_page=100&page=2", "--method=DELETE"],
     # conditional reads: only that one header, only an ETag, only allowed paths
     ["api", "--include", "-H", "Authorization: token x", "repos/GlassineOS/boot"],
     ["api", "--include", "-H", 'If-None-Match: "x\nAuthorization: y"', "repos/GlassineOS/boot"],

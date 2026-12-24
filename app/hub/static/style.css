@@ -350,20 +350,6 @@ dialog.needs h2 .ask-tally { margin-left: 6px; vertical-align: middle; }
 button.ask-deny-send { background: var(--ink); color: var(--paper); box-shadow: none; }
 button.ask-deny-send:hover:not(:disabled) { background: var(--ink); color: var(--paper); }
 
-/* History and cleanup */
-.past { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 12px 14px; border: 1.5px solid var(--ink); border-radius: 12px; }
-.past.interrupted { border-left-width: 6px; }
-.past-tag { flex: none; padding: 2px 8px; border: 1.5px solid var(--ink); border-radius: 6px; font: 500 11px var(--font-mono); letter-spacing: 0.08em; }
-.past-tag.safe { font-weight: 600; }
-.past-tag.review { border: 3px double var(--ink); font-weight: 600; }
-.clean-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 10px; }
-.clean-row input[type="checkbox"] { width: 22px; height: 22px; flex: none; margin: 0; }
-.clean-path { overflow-wrap: anywhere; }
-.clean-bar { height: 10px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--ink); overflow: hidden; display: flex; justify-content: flex-end; }
-.clean-bar span { display: block; background: var(--paper); }
-.clean-confirm { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--sheet); }
-.clean-confirm h3 { margin: 0; font-size: 16px; }
-.clean-confirm pre { margin: 0; overflow-x: auto; white-space: pre; }
 dialog.transcript { width: min(860px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 64px); }
 .tr-msg { padding: 8px 12px; border-left: 3px solid var(--rule); }
 .tr-msg.user { border-left-color: var(--ink); }
@@ -503,7 +489,6 @@ dialog.needs .row { margin-top: 0; }
 .whoami { display: inline-flex; flex-wrap: wrap; gap: 0 6px; max-width: 32ch; overflow-wrap: anywhere; }
 .budget.usage.low { color: var(--ink); font-weight: 600; }
 .unreachable { padding: 8px 32px; border-bottom: 1.5px dashed var(--ink); background: var(--sheet); font-size: 14px; }
-.clean-cmd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 /* Work item (006): the black GitHub button acts as you; blue (.primary, .pen) starts an agent. */
 button.pen { color: var(--pen); border-color: var(--pen); }

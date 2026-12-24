@@ -72,6 +72,9 @@ class FakeHubd(Hubd):
         if op == "ping":
             return {"ok": True, "user": "u", "gh": True, "tmux": False, "socket": "/run/user/1000/glassine-hub/hubd.sock",
                     "checks": [{"id": "tmux", "label": "tmux", "ok": False, "without": "No shells or sessions", "detail": "tmux isn't on the host's PATH"}]}
+        if op.startswith("storage."):
+            self.commands.append((op, request))
+            return {"ok": True, "items": []}
         if op == "shell.list":
             return {"ok": True, "sessions": [{"name": "a"}]}
         if op == "shell.tree":
@@ -212,6 +215,20 @@ def signed_in(client):
     r = client.post("/api/login", json={"user": "u", "password": "right"}, headers=ORIGIN)
     assert r.status_code == 200
     return client
+
+
+def test_storage_routes_pass_only_their_own_fields(client, hubd):
+    assert client.get("/api/storage").status_code == 401 and hubd.commands == []
+    signed_in(client)
+    assert client.get("/api/storage").json() == {"items": []}
+    post = lambda step, body: client.post(f"/api/storage/{step}", json=body, headers=ORIGIN)  # noqa: E731
+    assert post("remove", {"ids": ["a"], "forget": True}).status_code == 200
+    assert hubd.commands[-1] == ("storage.remove", {"op": "storage.remove", "token": "good", "ids": ["a"], "forget": True})
+    assert post("policy", {"on": True, "done_days": None}).status_code == 200
+    sent = len(hubd.commands)
+    assert [post(step, body).status_code for step, body in (("policy", {"token": "x"}), ("remove", {"op": "gh"}), ("view", {}), ("run", {}))] == [400] * 4
+    assert client.post("/api/storage/remove", json={"ids": ["a"]}, headers={"origin": "http://elsewhere"}).status_code == 403
+    assert len(hubd.commands) == sent
 
 
 def test_overview_groups_and_totals(github):
@@ -1943,13 +1960,6 @@ def test_sessions_running_tree_tiles_and_history_filters():
     # #36 review, 4: no Start in the last repository's folder while the next one's list loads.
     new_shell = _component(script, "NewShell")
     assert "setRepo(r); setCwd(\"\");" in new_shell and "!name.trim() || loadingPlaces}" in new_shell
-    past = _component(script, "PastSessions")
-    assert 'post("agents/past", { persona: persona || undefined, repo: repo || undefined, outcome:' in past
-    assert "Running again" in past and "Resuming…" in past and "Restoring…" in past
-    # #36 review, 3: by the conversation's id from hubd, and Transcript stays whatever the first button is.
-    assert "[persona, repo, filter, running]" in past and "const runningAgain = (r) => r.running_again;" in past and "${r.transcript && html`<button disabled=${act.busy} onClick=${() => setReading(r)}>Transcript</button>`}" in past
-    clean = _component(script, "Cleanup")
-    assert "safe.filter((r) => r.pr_settled)" in clean and ">Select safe<" in clean and "r.commands.join" in clean and 'role="switch"' in clean
 
 
 # --- Work (006/PR 2) --------------------------------------------------------------------------
