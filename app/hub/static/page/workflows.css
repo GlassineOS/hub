@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* What the workflow pages need beyond the boards' orgflow.css and orgeditor.css: links where the board has buttons, the row
+   menu, and the frame's own bar on a phone under the author's dock. */
+.ow .of-start, .ow .of-work, .ow .fl-author { color: var(--ink); text-decoration: none; }
+.ow .of-start { min-height: 44px; }
+.ow .of-work { width: fit-content; }
+.ow a.oe-station { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; }
+.ow a.of-title { display: inline-flex; align-items: center; min-height: 32px; color: var(--ink); }
+.ow a.oe-back { min-width: 44px; }
+.ow .fl-author { display: block; flex: 1 1 250px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--author-line); border-radius: 12px; background: var(--card); }
+.fl-author small { display: block; font-size: 13px; color: var(--ink-soft); }
+.fl .ow-group .fl-change { display: block; }
+.fl-change .hub-old { padding: 8px 0 0; }
+.ow ul.fl-refused { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.ow ul.fl-all { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0; list-style: none; }
+.fl-all li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+.fl-all li p { flex-basis: 100%; }
+.ow .fl-all a.ow-small { display: inline-flex; align-items: center; min-height: 32px; }
+.ow .of-flow .of-pic { overflow-x: auto; }
+
+.fl-menu { position: relative; display: inline-flex; }
+.ow .fl-menu .oe-menu { max-height: 60vh; overflow: auto; }
+.fl-body { flex-basis: 100%; }
+.oe-off { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--ground); font: 400 13px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.fl-repo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fl-repo .oe-input { width: 240px; }
+.oe-checks-block { max-width: 900px; margin-top: 14px; }
+.oe-checks-block .oe-link:disabled { color: var(--ink) !important; text-decoration: none; }
+.fl-toml { display: flex; flex-direction: column; max-width: 900px; }
+.oe-flow > .fr-err, .oe-flow > p { margin-bottom: 10px; }
+.oe-bartop .fr-err { flex-basis: 100%; }
+.oe-log .hub-old { max-width: 100%; }
+.oe-who .oe-doing a { color: inherit; }
+
+@media (max-width: 1100px) { .oe-flow { padding-bottom: 24px; } }
+@media (max-width: 760px) {
+  /* the frame's bar stays at the very bottom; the author's dock stands on it */
+  .fr .oe-author { bottom: 64px; }
+  .fr .oe-content { padding-bottom: 0; }
+  .ow.oe { padding-bottom: var(--dock); }
+  .fl .of-buddy { position: fixed; z-index: 3; inset: auto 0 64px; max-height: 55vh; overflow: auto; padding: 8px 12px; border-width: 2px 0 0; border-radius: 0; }
+  .fl .of-buddy > .ow-face, .fl .of-buddy h2, .fl .of-buddy > div > p:not([role]), .fl .of-buddy .of-ideas { display: none; }
+  .fl .of-buddy .of-ask-author input { flex: 1 1 160px; }
+  .fl .ow-main { padding-bottom: 130px; }
+  .fl-repo .oe-input { width: 100%; }
+  .ow .fl-all a.ow-small, .ow a.of-title { min-height: 44px; }
+}
+.oe-inline .oe-select { width: auto; max-width: 100%; }
+/* the dock covers the bottom of the page: what gets the focus is scrolled clear of it */
+@media (max-width: 1100px) { html:has(.ow.oe) { scroll-padding-bottom: 150px; } }
+@media (max-width: 760px) { html:has(.ow.oe) { scroll-padding-bottom: 214px; } }

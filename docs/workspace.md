@@ -133,7 +133,7 @@ Sessions get `GLASSINE_HUB_SESSION` (their own name) so `dev --as` needs no argu
 ## The user's decisions
 
 **Where:** `hubd/decisions.py`, a file per decision in hubd's state folder, each move on disk before it acts, and behind the same
-login check in `Hubd.request`. Requests wait in the Needs you modal (the header's button), what stands under its Active grants filter, and the ended ones under Decisions. The Go button and "I've got the device" are in Needs you too, and Overview's Device card only shows what the device reported.
+login check in `Hubd.request`. Requests wait in the Needs you modal (the bell in the header); what stands and what ended are under its "What you allowed and answered". Lending a device and "I've got the device" are on the Devices page, which also shows what each device reported.
 
 **A record:** `id`, `kind`, `words` (what you typed), `scope` (device, actions, session or any; or repo, PR, head, base), `ends` (a time, a number of runs), `state`, `why_ended`, `made`.
 

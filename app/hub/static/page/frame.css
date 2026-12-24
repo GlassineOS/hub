@@ -1,0 +1,85 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* The frame around every page (spec 014): the bar on top, the sessions beside it, the page in the middle. The other
+   stylesheets in this folder are the design boards' own, copied from GlassineOS/ui designs/hub, so change them there too.
+   Pages from before the frame keep style.css: they sit outside .ow, or inside .hub-old where one is part of a new page. */
+
+/* the boards draw on the browser's own controls: take back what style.css gives every button, field and heading */
+:where(.ow) :is(button, input, select, textarea, h1, h2, h3, pre, code, dialog, label):where(:not(.hub-old *)) { all: revert; }
+:where(.ow) :is(button, input, select, textarea):where(:not(.hub-old *)) { box-sizing: border-box; }
+
+.fr { min-height: 100vh; display: flex; flex-direction: column; }
+.fr > .ow, .fr-body > .ow { min-height: 0; }
+.fr .ow-top { position: relative; z-index: 4; flex-wrap: nowrap; }
+.fr-body { flex: 1; display: grid; grid-template-columns: 304px minmax(0, 1fr); align-items: start; }
+.fr-body > .fr-side { position: sticky; top: 0; height: 100vh; border-right: 1px solid var(--line); background: var(--card); }
+.fr-side > .ow-rail { position: static; height: 100%; min-height: 0; border: 0; }
+.fr-content { min-width: 0; min-height: calc(100vh - 62px); }
+.fr-content > .ow { min-height: calc(100vh - 62px); }
+.ow a.ow-s { text-decoration: none; color: var(--ink); }
+.ow .fr-end { display: flex; align-items: center; gap: 10px; }
+.ow .fr-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1.5px solid transparent; border-radius: 12px; background: transparent; color: var(--on-bar); font-size: 15px; font-weight: 600; }
+.ow .fr-bell:hover { border-color: var(--on-bar-soft); }
+.fr-bell svg { width: 22px; height: 22px; flex: none; }
+.ow .fr-bell[data-any="true"] { background: var(--highlight); color: #111111; }
+[data-theme="white-night"] .ow .fr-bell[data-any="true"], .ow[data-theme="white-night"] .fr-bell[data-any="true"] { background: var(--ask-line); }
+.ow .fr-plain { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--on-bar-soft); border-radius: 12px; background: transparent; color: var(--on-bar); font-size: 15px; }
+.ow .fr-plain:hover { border-color: var(--on-bar); }
+.fr-more { position: relative; }
+.ow .fr-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; width: 300px; max-height: calc(100vh - 80px); overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .22); }
+.ow .fr-menu a, .ow .fr-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--ink); text-align: left; text-decoration: none; }
+.ow .fr-menu :is(a, button):hover { background: var(--ground); }
+.ow .fr-menu a[aria-current] { font-weight: 600; background: var(--go-bg); }
+.fr-menu hr { margin: 8px 0; border: 0; border-top: 1px solid var(--line); }
+.fr-menu p { padding: 4px 12px; font-size: 13.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.fr-gone { padding: 10px 24px; background: var(--fail-bg); color: var(--fail); font-weight: 600; }
+.ow .or-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 0 10px; }
+.ow .or-foot a { display: inline-flex; align-items: center; min-height: 32px; }
+
+/* what a session wrote is drawn as text, by the page's own markdown */
+.ow-m .md > :first-child { margin-top: 0; } .ow-m .md > :last-child { margin-bottom: 0; }
+.ow-m[data-from="you"] { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ow-m p + p { margin-top: 10px; }
+.ow .ow-chat .hub-old { padding: 20px 32px; }
+.ow .ow-write textarea { flex: 1; min-height: 48px; max-height: 40vh; padding: 11px 16px; border: 1.5px solid var(--ink); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; resize: none; }
+.ow .ow-write .ow-btn { align-self: end; min-height: 48px; }
+.fr-writenote { padding: 0 32px 10px; background: var(--card); font-size: 13.5px; color: var(--ink-soft); }
+.fr-err { padding: 10px 16px; border-radius: 12px; background: var(--fail-bg); color: var(--fail); font-size: 14.5px; overflow-wrap: anywhere; }
+.ow a.ow-ref { color: inherit; }
+.ow .ow-w h3 a { color: var(--ink); font-weight: 600; text-decoration-color: var(--rule); text-underline-offset: 4px; }
+.ow .ow-w h3 a:hover { text-decoration-color: var(--ink); }
+.ow a.ow-back { display: inline-flex; align-items: center; }
+.ow .ow-team a { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 3px 8px 3px 4px; border-radius: 999px; text-decoration: none; font-size: 13.5px; line-height: 1.3; }
+.ow .ow-team a:hover { background: var(--ground); }
+.ow a.ow-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+
+/* Devices */
+.ow .dv > section { display: flex; flex-direction: column; gap: 12px; }
+.ow .dv h2 { padding: 0; }
+.ow .dv .ow-facts li:first-child { border-top: 0; }
+.ow .dv .ow-acts { align-items: center; }
+
+/* the older parts keep their own text colours: the boards' `.ow button` takes them back */
+.ow .hub-old :is(button, a.button).primary { color: var(--on-accent); }
+.ow .hub-old button.danger { color: var(--accent-2); }
+.ow .hub-old button.pen { color: var(--pen); }
+.ow .hub-old :is(button.gh, button.ask-deny-send), .ow .hub-old button.pill:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { color: var(--paper); }
+
+/* the Steward's own controls, under its head */
+.ow .ow-chat .st-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; padding: 10px 32px; border-bottom: 1px solid var(--line); background: var(--ground); }
+.st-more > .dock-sees { padding: 0; border: 0; } .st-more > :is(.dock-model, .dock-plan) { flex-basis: 100%; }
+
+@media (max-width: 1100px) { .ow .fr-who { display: none; } }
+@media (max-width: 760px) {
+  .fr { padding-bottom: 64px; }
+  .fr > .ow, .fr-body > .ow, .fr-content > .ow { padding-bottom: 0; }
+  .fr-body { display: block; }
+  .fr-body > .fr-side { display: none; }
+  .fr[data-tab="sessions"] .fr-side { display: block; position: static; height: auto; }
+  .fr[data-tab="sessions"] .ow-rail { display: block; }
+  .fr[data-tab="sessions"] .fr-content { display: none; }
+  .fr-end { flex: 1; justify-content: flex-end; }
+  .ow .fr-menu { position: fixed; inset: 60px 8px auto; width: auto; max-height: calc(100vh - 140px); }
+  .ow .fr-menu hr.fr-main { display: block; }
+  .ow .fr-menu a, .ow .fr-menu button { min-height: 48px; }
+  .ow .ow-chat .hub-old, .fr-writenote { padding-inline: 16px; }
+}

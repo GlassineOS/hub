@@ -47,6 +47,7 @@ class Drafts:
     def __init__(self, agents, workflows, runner=None):
         self.agents = agents
         self.workflows = workflows  # machinestore.Workflows, whose checks, diff, replay and proposal these are
+        workflows.drafts = self
         self.root = Path(agents.sessions).parent / "workflow-drafts"
         self.machines = agents.machines
         self.machines.on_move(self.on_move)

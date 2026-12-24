@@ -211,3 +211,16 @@ def test_only_a_login_reads_or_changes_profiles(tmp_path):
         reply = await hubd.request({**change, "token": login["token"]})
         assert reply["ok"] and reply["profiles"][0]["name"] == "Local"
     asyncio.run(go())
+
+
+def test_only_a_login_reads_a_running_sessions_conversation(tmp_path):
+    hubd = dev_hubd.build(str(tmp_path / "s"), env={"DEV_PASSWORD": "pw", "DEV_STATE": str(tmp_path / "state")})
+
+    async def go():
+        for token in ({}, {"token": "dev-agent-token"}, {"agent_token": "dev-agent-token"}):
+            reply = await hubd.request({"op": "agent.talk", "name": "steward", **token})
+            assert not reply["ok"] and "no session named" not in reply["error"]
+        login = await hubd.request({"op": "auth.login", "user": hubd.sessions.own_user(), "password": "pw"})
+        with pytest.raises(AgentError, match="no session named"):  # past the login, and there is no such session
+            await hubd.request({"op": "agent.talk", "name": "steward", "token": login["token"]})
+    asyncio.run(go())

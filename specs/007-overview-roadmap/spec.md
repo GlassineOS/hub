@@ -3,6 +3,7 @@
 **Feature Branch**: `001-hub-app`
 **Created**: 2026-11-06
 **Status**: Draft
+**Changed by**: [014](../014-work-home/spec.md), for both pages. The rules about reading, writing and asking hold.
 **Input**: "Overview (repositories by attention, Needs-you card, device lock state) and Roadmap (columns by stage, Part-of progress)."
 
 ## Context

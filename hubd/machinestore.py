@@ -46,7 +46,9 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _REPO = re.compile(r"\.?[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
 _FILE = re.compile(r"v([1-9][0-9]{0,6})\.toml")
 OPS = ("workflow.list", "workflow.get", "workflow.check", "workflow.diff", "workflow.replay", "workflow.save",
-       "workflow.propose", "workflow.reorder", "workflow.start", "workflow.entry")
+       "workflow.propose", "workflow.reorder", "workflow.start", "workflow.entry", "workflow.authors", "workflow.run")
+CHANGE_ACTION = "workflow-change"  # the start that asks the Workflow author (agents/workflows/workflow-change.toml)
+_NOTED = re.compile(r"^The workflow: ([a-z0-9][a-z0-9_-]{0,63})", re.M)  # how the page's request names the workflow
 
 
 class StoreError(Exception):
@@ -685,6 +687,42 @@ def _tried(d: Definition, state: str, signals: list[str], ev: dict) -> list[tupl
     return [(i, e) for i, e in exits if e.decided_by != "hand" and e.move == "auto" and wanted & set(e.on)]
 
 
+def vocabulary(library) -> dict:
+    """What the editor's choices are made of: the words the checks know, and the tools the workflows' files grant."""
+    granted = {k: set() for k in ("tools", "hub_tools", "github")}
+    for d in library.files.values():
+        for s in d.states.values():
+            for k in granted:
+                granted[k] |= set(getattr(s.grant, k)) | (set(s.grant.asks_first) if k == "hub_tools" else set())
+    personas = sorted(p.stem for p in (library.root / "personas").glob("*.md"))
+    return {"personas": [{"id": p, **{k: library.family(p)[k] for k in ("name", "initials", "family")}} for p in personas],
+            "workflows": sorted(library.files), "runs": {n: list(d.launch.personas) for n, d in library.files.items() if d.launch}, "tools": sorted(granted["tools"]),
+            "hub_tools": sorted(granted["hub_tools"] | machine.QUIET_HUB_TOOLS | machine.BUILD_HUB_TOOLS), "github": list(machine.GITHUB),
+            "checkouts": [c for c in machine.CHECKOUTS if c], "access": machine.ACCESS, "permission_modes": machine.PERMISSION_MODES,
+            "contexts": machine.CONTEXTS, "enters": machine.ENTERS, "deciders": machine.DECIDERS, "moves": machine.MOVES,
+            "approvers": machine.APPROVERS, "starts": machine.STARTS, "reuses": machine.REUSES, "on_exit": machine.ON_EXIT,
+            "with": machine.WITH, "signals": machine.SIGNALS, "start_on": machine.START_ON, "when_held": machine.WHEN_HELD,
+            "facts": {k: v for k, v in machine.FACTS.items() if "<" not in k},
+            "sensitive": {**machine.SENSITIVE, **machine.SENSITIVE_HUB_TOOLS}}
+
+
+def _shape(d: Definition) -> list[dict]:
+    """The states and where each leads, for a picture of the workflow's steps: ids and facts only."""
+    return [{"id": s.id, "parent": s.parent, "initial": s.initial, "final": s.final, "exits": [e.to for e in s.exits]}
+            for s in d.states.values()]
+
+
+def _ran(ev: dict) -> dict:
+    """One logged evaluation for the page: what each exit required and whether it held. No evidence, no words of a session."""
+    checks = ev.get("checks") or {}
+    exits = [{"exit": r.get("exit"), "to": r.get("to"), "decided_by": r.get("decided_by"), "holds": r.get("holds"),
+              "checks": [{"requires": c.get("requires"), "holds": c.get("holds")} for c in r.get("checks") or []]}
+             for r in checks.get("exits") or []]
+    move = checks.get("move") or {}
+    return {"at": ev["at"], "state": ev["state"], "signal": ev["signal"], "failed": bool(ev.get("failed")), "exits": exits,
+            "moved": move.get("to") if move.get("moved") else None, "blocked": checks.get("blocked")}
+
+
 # ---- the ops ----
 
 class Workflows:
@@ -694,6 +732,7 @@ class Workflows:
     def __init__(self, agents, decisions=None):
         self.agents = agents
         self.decisions = decisions
+        self.drafts = None  # drafts.Drafts, which sets itself here: what a Workflow author has drafted
 
     @property
     def store(self) -> Store:
@@ -724,10 +763,14 @@ class Workflows:
             org = self.store.latest_number(name, ORG)
             d = self.library.workflows.get(name)
             starts = [a for a in self.library.actions.values() if a.get("workflow") == name and not a.get("managed_only")]
+            launch = self.library.files[name].launch
             rows.append({"name": name, "org": org, "states": len(d.states) if d else None,
+                         "about": next((a["summary"] for a in sorted(starts, key=lambda a: a.get("start", 0)) if a.get("summary")),
+                                       (launch.summary or launch.label) if launch else ""),
+                         "result": launch.result if launch else "", "shape": _shape(d) if d else [],
                          "actions": sorted(a["id"] for a in self.library.actions.values() if a.get("workflow") == name),
                          # FR-105: what each starts on, for a list by kind; a workflow without starts is managed only
-                         "starts": [{"id": a["id"], "on": a["object"], "label": a["title"], "lead": bool(a.get("lead")),
+                         "starts": [{"id": a["id"], "on": a["object"], "label": a["title"], "lead": bool(a.get("lead")), "result": a["result"],
                                      "when_held": a.get("when_held")} for a in sorted(starts, key=lambda a: a.get("start", 0))],
                          "kinds": sorted({a["object"] for a in starts}), "managed_only": not starts,
                          "overrides": [{"scope": s, "repo": repo_of(s), "v": self.store.latest_number(name, s)} for s in self.store.scopes(name) if s != ORG],
@@ -754,7 +797,7 @@ class Workflows:
         return {**self._proposal(req.get("proposal"), name, scope), "name": name, "scope": scope, "repo": repo, "text": text, "shown": shown,
                 "latest": self.store.latest_number(name, scope), "in_use": {"scope": in_use["scope"], "v": in_use["v"]},
                 "versions": [self.store.about(name, scope, n) for n in numbers], "scopes": self.store.scopes(name),
-                **examine(text, name, self.library, repo), "sessions": self._sessions(name),
+                **examine(text, name, self.library, repo), "sessions": self._sessions(name), "vocab": vocabulary(self.library),
                 "running": self._running(name)}
 
     def _proposal(self, decision_id, name: str, scope: str) -> dict:
@@ -789,6 +832,35 @@ class Workflows:
             log.exception("the machine log can't be read")
             return []
         return [s for s in seen if versions & set(s["versions"])][:50]
+
+    def _authors(self, req, _who) -> dict:
+        """The sessions of the Workflow author: which workflow each was asked about, and its newest draft. The page shows the
+        conversation beside that workflow and the draft as changes to keep or undo."""
+        out = []
+        for directory in sorted(self.agents.sessions.iterdir()) if self.agents.sessions.is_dir() else ():
+            try:
+                record = json.loads((directory / "session.json").read_text())
+                config = record.get("config") or {}
+                if config.get("action") != CHANGE_ACTION:
+                    continue
+            except (OSError, ValueError, AttributeError):
+                continue
+            rows = self.drafts.drafts(record.get("session_id")) if self.drafts is not None else []
+            kept = next((d for d in reversed(rows) if isinstance(d.get("text"), str)), None)
+            noted = _NOTED.search(str(config.get("notes") or ""))
+            out.append({"name": directory.name, "workflow": kept["workflow"] if kept else noted.group(1) if noted else None,
+                        "draft": {k: kept.get(k) for k in ("id", "at", "scope", "base_version", "text", "note", "ok", "problems", "sensitive")} if kept else None})
+        return {"authors": out}
+
+    def _run(self, req, _who) -> dict:
+        """What one past session of this workflow did: each evaluation and move of its machine log, oldest first."""
+        name = self._known(req.get("name"))
+        session = req.get("session")
+        if not any(s["session_id"] == session for s in self._sessions(name)):
+            raise StoreError("that session didn't run this workflow")
+        history = self.agents.machines.log.history(session)
+        return {"session": session, "evaluations": [_ran(e) for e in history["evaluations"]],
+                "moves": [{k: m.get(k) for k in ("at", "from", "to", "by")} for m in history["moves"]]}
 
     def _check(self, req, _who) -> dict:
         name = req.get("name")

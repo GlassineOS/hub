@@ -3,6 +3,7 @@
 **Feature Branch**: `001-hub-app`
 **Created**: 2026-11-06
 **Status**: Draft
+**Changed by**: [014](../014-work-home/spec.md), for the page. The rules about reading, writing and asking hold.
 **Input**: "Knowledge: search across docs, work items and code, research when search is not enough, research reports and the indexes."
 
 ## Context

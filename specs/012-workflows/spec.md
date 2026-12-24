@@ -3,6 +3,7 @@
 **Feature Branch**: `spec-workflows`
 **Created**: 2026-11-13
 **Status**: Draft
+**Changed by**: [014](../014-work-home/spec.md), for the overview and the editor's layout. The rules about reading, writing and asking hold.
 **Input**: "Workflows: state machines over personas that drive instructions, tool access and which agents start"
 (GlassineOS/hub#52), with the design in GlassineOS/ui `designs/hub` (the machine diagram and outline, the
 workflow editor, the state chip, the machine panel, the widening confirm, the definition change, the change

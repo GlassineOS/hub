@@ -50,7 +50,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .top nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .top nav a { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 12px; color: var(--ink); text-decoration: none; }
 .top nav a:hover { background: var(--sheet); }
-/* The current view is outlined, not yellow: yellow is only for what waits for you. */
+/* The current view is outlined, not yellow: yellow is only the bell, when something waits for you. */
 .top nav a[aria-current] { box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 600; }
 .top .end { flex: 1 1 280px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; }
 .budget { display: flex; align-items: center; gap: 8px; font: 400 12.5px var(--font-mono); color: var(--ink-soft); }
@@ -68,7 +68,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 button, .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px;
   border: 1.5px solid var(--ink); border-radius: 12px; background: var(--paper); color: var(--ink); font: 600 15px var(--font-plex);
   box-shadow: 0 3px 0 var(--shade); cursor: pointer; text-decoration: none; }
-button:hover:not(:disabled), .button:hover { background: var(--sheet); color: var(--ink); }
+button:hover:not(:disabled):where(:not(.ow *)), .ow .hub-old button:hover:not(:disabled), .button:hover { background: var(--sheet); color: var(--ink); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary, .button.primary { background: var(--pen); color: var(--on-accent); }
 button.primary:hover:not(:disabled) { background: var(--pen); color: var(--on-accent); filter: brightness(1.15); }
@@ -97,7 +97,7 @@ label.field > span, div.field > span { font: 500 11.5px var(--font-mono); letter
 .notice.quiet > :first-child { font-weight: 400; }
 .error { border: 1.5px solid var(--accent-2); border-radius: 12px; color: var(--accent-2); padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .badge { display: inline-block; font: 500 11px/1.5 var(--font-mono); letter-spacing: .08em; padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--paper); color: var(--ink); white-space: nowrap; text-transform: uppercase; }
-.badge.mark { background: var(--highlight); }
+.badge.mark { font-weight: 600; }
 .badge.bad { background: var(--highlight-2); }
 .badge.dim { background: var(--highlight-3); }
 .chip { font: 400 12px var(--font-mono); padding: 1px 7px; border: 1px solid var(--rule); border-radius: 6px; white-space: nowrap; }
@@ -130,7 +130,6 @@ label.field > span, div.field > span { font: 500 11.5px var(--font-mono); letter
 .repo .title.plain:hover { text-decoration: underline; }
 .layer-toggle { padding: 0; min-height: 0; border: 0; background: none; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 button.stat { align-items: flex-start; justify-content: flex-start; text-align: left; font: inherit; background: var(--paper); cursor: pointer; }
-button.stat.blocking { background: var(--highlight); }
 .repo .title { display: flex; align-items: center; gap: 8px; width: 100%; font: 600 15px var(--font-mono); overflow-wrap: anywhere; }
 .strip { display: flex; gap: 3px; min-height: 12px; }
 .strip i { display: block; width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid var(--ink); background: var(--paper); }
@@ -202,7 +201,8 @@ button.stat.blocking { background: var(--highlight); }
 .embedded { display: flex; flex-direction: column; border: 1.5px solid var(--ink); border-radius: 16px; overflow: hidden; box-shadow: 0 3px 0 var(--shade); }
 .term { background: var(--paper); padding: 8px 12px; height: 520px; }
 .embedded .term { height: 380px; }
-.waitbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-bottom: 1.5px solid var(--ink); background: var(--highlight); }
+.waitbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; border-bottom: 1.5px solid var(--ink); }
+.waitnote { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0; padding: 4px 16px; font-size: 14px; color: var(--ink-soft); }
 .waitbar span { flex: 1 1 260px; font-weight: 500; }
 
 /* docs */
@@ -269,31 +269,17 @@ dialog h2 { margin-bottom: 8px; }
 dialog .row { margin-top: 16px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 
-.with-dock { display: flex; align-items: flex-start; }
-.dock-main { flex: 1 1 0; min-width: 0; }
-.dock, .dock-rail { position: sticky; top: 0; height: 100vh; flex: none; border-left: 1.5px solid var(--ink); background: var(--paper); }
-.dock-rail { width: 64px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; background: var(--sheet); }
+.dock { position: sticky; top: 0; height: 100vh; flex: none; border-left: 1.5px solid var(--ink); background: var(--paper); }
 .dock { width: var(--dock-w, 440px); display: flex; flex-direction: column; }
 /* Beside a narrow page (761 to 1000 px) the panel takes at most 45 % of the width, so the view keeps the rest. Wider it
    keeps the 320 to 760 px of 010 FR-001. widthRoom in app.js is the same cap, for the handle. */
 @media (max-width: 1000px) { .dock { max-width: 45vw; } }
 /* 010 FR-001: the left edge resizes the panel; it takes focus, and the arrow keys move it. */
-.dock-handle { position: absolute; top: 0; bottom: 0; left: -6px; z-index: 2; width: 11px; cursor: col-resize; touch-action: none; }
-.dock-handle::after { content: ""; position: absolute; top: 50%; left: 4px; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: var(--ink); opacity: 0.35; }
-.dock-handle:hover::after, .dock-handle:focus-visible::after { opacity: 1; }
-.dock-handle:focus-visible { outline: 2px solid var(--pen); outline-offset: -2px; }
-.dock-planbtn { align-self: flex-start; margin: 4px 12px 8px; min-height: 36px; box-shadow: none; }
 .dock-plan { flex: none; padding: 10px 12px; border-bottom: 1px dotted var(--ink); }
-.dock-s { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; border: 1.5px solid var(--pen); border-radius: 999px; background: var(--paper); box-shadow: none; font: 400 21px/1 var(--font-hand); color: var(--pen); }
-.dock-s.small { width: 32px; min-width: 32px; height: 32px; font-size: 16px; }
-.dock-item { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; padding: 0; box-shadow: none; font: 600 12px var(--font-mono); }
-.dock-count { position: absolute; top: -6px; right: -6px; min-width: 18px; padding: 0 4px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--highlight); color: var(--ink); font: 600 11px/15px var(--font-mono); }
-.dock-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px dotted var(--ink); }
 .dock-sees { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 12px; }
 .dock-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dock-term { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .dock-term .term { flex: 1; min-height: 0; height: auto; padding: 6px 8px; }
-.dock-waiting { justify-content: space-between; margin: 8px 12px 0; background: var(--highlight); box-shadow: none; }
 .dock-msg { min-height: 36px; padding: 0 10px; font-size: 13px; box-shadow: none; }
 .msgfield textarea { min-height: 56px; }
 
@@ -301,14 +287,12 @@ dialog::backdrop { background: rgb(0 0 0 / .4); }
 
 /* --- what sessions ask ------------------------------------------------------------------------- */
 .ask-tally { margin-left: 8px; padding: 1px 7px; border: 1.5px solid var(--ink); border-radius: 999px; font: 400 13px var(--font-mono); }
-.ask-tally.on { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 28px; padding: 0 7px;
-  box-sizing: border-box; background: var(--highlight); color: var(--ink); font-weight: 600; }
 dialog.needs h2 .ask-tally { margin-left: 6px; vertical-align: middle; }
 .needs-why { margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--rule); }
 .waitbar.stalled ul { flex: 1 1 100%; margin: 0; padding-left: 20px; }
 .ask { display: flex; flex-direction: column; border: 1.5px solid var(--ink); border-radius: 16px; overflow: hidden; box-shadow: 0 3px 0 var(--shade); background: var(--paper); }
 .ask.done { border-style: dashed; box-shadow: none; }
-.ask-head { display: flex; align-items: center; gap: 12px; padding: 12px 18px; background: var(--highlight); border-bottom: 1.5px solid var(--ink); }
+.ask-head { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1.5px solid var(--ink); }
 .ask.steward .ask-head { background: var(--sheet); }
 .ask.done .ask-head { background: var(--paper); border-bottom: 1px dotted var(--ink); }
 .ask.compact .ask-head { padding: 10px 14px; }
@@ -359,7 +343,6 @@ dialog.needs h2 .ask-tally { margin-left: 6px; vertical-align: middle; }
 .inbox-term { flex: 1 1 400px; max-width: 540px; min-width: 0; }
 .session-asks { max-height: 60vh; padding: 12px; overflow-y: auto; border-bottom: 1.5px solid var(--ink); }
 .dock-asks .ask, .session-asks .ask { flex: none; }
-.dock-s { position: relative; }
 .dock-asks { flex: none; max-height: 60%; padding: 10px 12px; overflow-y: auto; border-bottom: 1.5px solid var(--ink); }
 .ask-filter { min-height: 40px; padding: 0 12px; border-radius: 999px; box-shadow: none; font-size: 14px; font-weight: 400; }
 .ask-filter[aria-pressed="true"] { background: var(--ink); color: var(--paper); font-weight: 600; }
@@ -435,7 +418,6 @@ dialog.nw h3 { margin: 0; font-size: 17px; font-weight: 600; }
 .nw-tag.quiet { background: var(--paper); }
 .small-btn { min-height: 36px; font-size: 13px; }
 .dock-model { padding: 10px 12px; border-bottom: 1px dotted var(--ink); }
-.dock-modelname { align-self: flex-start; min-height: 24px; padding: 0; font-size: 12px; text-align: left; }
 .nw-open { align-self: flex-start; margin-bottom: 8px; }
 
 /* --- shared components (spec 002/PR 2) -------------------------------------------------------- */
@@ -472,7 +454,7 @@ a.itempill:hover .ref { text-decoration: underline; }
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend .pbadge { width: 20px; height: 20px; font-size: 9.5px; }
 
-/* SessionChip: state in words; yellow only for a session that waits for you (002 FR-017, 001 FR-011). */
+/* SessionChip: state in words; nothing here is yellow: that is the bell (002 FR-017, 001 FR-011). */
 .sesschip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 0 10px 0 2px; border: 1.5px solid var(--ink);
   border-radius: 999px; background: var(--paper); color: var(--ink); font: 400 12px var(--font-mono); text-decoration: none; box-shadow: none; }
 .sesschip:hover, .sesschip:hover:not(:disabled) { color: var(--ink); background: var(--sheet); }
@@ -480,7 +462,7 @@ a.itempill:hover .ref { text-decoration: underline; }
 .sesschip .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
 .sesschip .word { font: 500 11px var(--font-mono); letter-spacing: .08em; }
 .sesschip.done { border-style: dashed; color: var(--ink-soft); }
-.sesschip[data-waits], .sesschip[data-waits]:hover:not(:disabled) { background: var(--highlight); font-weight: 600; }
+.sesschip[data-waits] { font-weight: 600; }
 
 /* RepoPicker and ItemPicker: a field that opens a filtered list. */
 .picker { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -497,7 +479,7 @@ a.itempill:hover .ref { text-decoration: underline; }
 .picker [role="option"][aria-selected="true"] { font-weight: 600; }
 .picker .foot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
 
-/* Needs you: a modal over any view, a full sheet at phone width (003 FR-018, 001 FR-010). Only blocking cards are yellow (003 FR-012). */
+/* Needs you: a modal over any view, a full sheet at phone width (003 FR-018, 001 FR-010). Nothing in it is yellow: the bell is (003 FR-012). */
 dialog.needs { width: min(860px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 48px); padding: 0; display: flex; flex-direction: column; box-shadow: 0 3px 0 var(--shade), 0 16px 40px rgb(0 0 0 / .25); }
 dialog.needs:not([open]) { display: none; }
 dialog.needs h2 { margin: 0; flex: 1; font-size: 20px; font-weight: 600; }
@@ -510,9 +492,7 @@ dialog.needs .row { margin-top: 0; }
 .icard.dense[data-waits] { border-width: 2.5px; }
 .icard-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; background: transparent; box-shadow: none; text-align: left; font-weight: 400; }
 .icard-line .t { flex: 1 1 240px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.icard.dense[data-waits] .icard-line .ask-kind { background: var(--highlight); }
 .needs-open { min-height: 40px; padding: 0 14px; border-radius: 999px; box-shadow: none; font-size: 14px; }
-.needs-open[data-waits], .needs-open[data-waits]:hover:not(:disabled) { background: var(--highlight); font-weight: 600; }
 
 /* header (001 FR-002, 001 FR-005, 001 FR-006, 001 FR-020) */
 .top .needs-open[data-state="none"] { border-color: var(--rule); color: var(--ink-soft); font-weight: 400; }
@@ -566,7 +546,6 @@ table.diff tr.notes td { padding: 6px 8px; white-space: normal; background: var(
 .steplog li::marker { color: var(--grey-8); }
 .steplog li.err { background: color-mix(in srgb, var(--accent-2) 22%, transparent); outline: 1px solid var(--accent-2); }
 /* Knowledge (008 FR-004): marked words keep the text's colour, so the mark is never the only signal of the words. */
-.kn-hit mark { background: none; color: inherit; font-weight: 600; padding: 0 1px; border-bottom: 2px solid var(--ink); }
 /* Reduced motion (001 FR-018): nothing moves when the viewer asks for that, and no state needs motion to be read. */
 /* The design view (011): the controls wrap at any width; the picture is drawn at 100 % or scaled down to fit, never up. */
 .design-title { font-size: 28px; }
@@ -586,7 +565,7 @@ table.diff tr.notes td { padding: 6px 8px; white-space: normal; background: var(
 .sesschip:has(.il-chip) { flex-wrap: wrap; row-gap: 2px; padding-top: 3px; padding-bottom: 3px; border-radius: 18px; }
 .svwf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; border-bottom: 1px dotted var(--ink); }
 .svwf .il-btn { min-height: 40px; }
-.il-btn.wfwaits { background: var(--highlight); font-weight: 600; }
+.il-btn.wfwaits { font-weight: 600; }
 .svmachine { padding: 14px 16px; border-bottom: 1.5px solid var(--ink); }
 .mpanel { gap: 18px; }
 .mpcols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 24px; align-items: start; }
@@ -626,7 +605,7 @@ table.diff tr.notes td { padding: 6px 8px; white-space: normal; background: var(
 .wf-dg .wf-dg-ed[data-by="hand"] path { stroke-dasharray: 2 4; }
 .wf-dg .wf-dg-lab rect { fill: var(--paper); stroke: var(--rule); stroke-width: 1; rx: 4px; }
 .wf-dg .wf-dg-ed[data-at="taken"] .wf-dg-lab rect { stroke: var(--ink); stroke-width: 1.5; }
-.wf-dg .wf-dg-ed[data-at="pending"] .wf-dg-lab rect { stroke: var(--ink); stroke-width: 2.5; fill: var(--highlight); }
+.wf-dg .wf-dg-ed[data-at="pending"] .wf-dg-lab rect { stroke: var(--ink); stroke-width: 2.5; }
 .wf-dg .wf-dg-ed[data-sel="true"] .wf-dg-lab rect { stroke: var(--focus); stroke-width: 3; }
 .wf-dg .wf-dg-arrow { fill: var(--ink); stroke: none; }
 .wf-dg .wf-dg-dot { fill: var(--ink); }
@@ -722,8 +701,6 @@ dialog.menu { padding: 0; }
   .layer .name { flex-basis: 100%; }
   .board { grid-auto-columns: minmax(260px, 85vw); }
   .term { height: 420px; }
-  .with-dock { display: block; }
-  .dock-handle { display: none; }
   dialog.sheet .dock { width: auto; max-width: none; height: auto; min-height: 100%; border-left: 0; }
   dialog.sheet .dock-term .term { flex: none; height: 60dvh; }
   .nw-toast, .term-copied { right: 16px; left: 16px; bottom: 84px; }
@@ -740,11 +717,10 @@ dialog.menu { padding: 0; }
   .nw-step .small { display: none; }
   .nw-railnote { margin-top: 8px; padding-top: 8px; }
   /* Touch targets (001 FR-017): at least 44 x 44 px. */
-  .top .needs-open, .top .new-work, .needs-open, .wrow .start, .seg button, .ask-filter, .small-btn, .dock-planbtn, .dock-msg,
-  .picker-button, .ask-other-text input, .ask-answered summary { min-height: 44px; }
+  .top .needs-open, .top .new-work, .needs-open, .wrow .start, .seg button, .ask-filter, .small-btn, .dock-msg, .picker-button, .ask-other-text input, .ask-answered summary { min-height: 44px; }
   button.icon { height: 44px; min-height: 44px; }
   .itempill, .sesschip, .checkchip, .wrow .t { min-height: 44px; }
-  .layer-toggle, .dock-modelname, .addlabel { min-height: 44px; }
+  .layer-toggle, .addlabel { min-height: 44px; }
   .label button, .pillwrap .remove { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
   .tick { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
   .boxhit { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; min-height: 44px; cursor: pointer; }
@@ -753,7 +729,7 @@ dialog.menu { padding: 0; }
   input[type="checkbox"] { width: 24px; height: 24px; }
   label:has(> input[type="checkbox"]) { min-height: 44px; }
   .row > a { display: inline-flex; align-items: center; min-height: 44px; }
-  .ask-filter, .dock-modelname, .dock-msg { min-width: 44px; }
+  .ask-filter, .dock-msg { min-width: 44px; }
   .crumbs a, .crumbline a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .searchbox input { min-height: 40px; }
   .svspec summary { min-height: 44px; display: flex; align-items: center; }
@@ -775,7 +751,7 @@ dialog.menu { padding: 0; }
 }
 
 /* 012 FR-102 to FR-104: an item's starts. The lead start is the one filled button; quick tasks and asks are tiles. A held
-   item's box is drawn heavier; only the state chip of a move that waits for you is yellow. */
+   item's box is drawn heavier; a move that waits for you has a heavy outline. */
 .starts .eyebrow { margin: 0; }
 .starts.held { border-width: 2px; }
 button.dashed { border-style: dashed; }
@@ -839,11 +815,11 @@ button.lead .small { color: inherit; opacity: .9; }
 .sn-live { display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1.5 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .sn-live::before { content: ""; width: 8px; height: 8px; border: 1.5px solid var(--ink); border-radius: 50%; }
 .sn-live[data-live="working"]::before { background: var(--ink); }
-.sn-live[data-live="waits"]::before { border-radius: 1px; transform: rotate(45deg); background: var(--highlight); }
+.sn-live[data-live="waits"]::before { border-radius: 1px; transform: rotate(45deg); background: var(--paper); border: 2px solid var(--ink); }
 .sn-live[data-live="stopped"]::before { border-radius: 1px; }
 .sn-live[data-live="ended"]::before { border-style: dotted; }
 .sn-live[data-live="ended"], .sn-live[data-live="stopped"] { color: var(--ink-soft); }
-.sn-asks { font: 600 11.5px/1.5 var(--font-mono); padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--highlight); color: var(--ink); white-space: nowrap; }
+.sn-asks { font: 600 11.5px/1.5 var(--font-mono); padding: 0 6px; border: 1.5px solid var(--ink); border-radius: 6px; background: transparent; color: var(--ink); white-space: nowrap; }
 button.sn-asks { min-height: 24px; box-shadow: none; cursor: pointer; }
 .sn-tile { font: 500 11.5px var(--font-mono); white-space: nowrap; }
 .sn-tile[data-focus="true"] { font-weight: 700; text-decoration: underline; }

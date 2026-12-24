@@ -113,32 +113,33 @@ that spec's name and number, as in "App frame (001) FR-011".
   on GitHub has nothing to apply and is shown as handled, never as waiting.
 - **FR-011**: Once handled, an interaction shows its final status, who handled it and
   where, and stays visible in the "N handled in this view" line until the view is left.
-- **FR-012**: Permission and question cards are blocking; they are the only kinds shown
-  yellow (App frame (001) FR-011).
+- **FR-012**: Permission and question cards are blocking: a session waits on them. They come
+  first in Needs you. No card is yellow: only the bell is (Work home (014) FR-005).
 - **FR-013**: Answering an interaction anywhere (card, session view, terminal) updates
   every other place it is shown within 5 seconds.
 
-#### Feed
+#### The list
 
-- **FR-014**: A Feed lists interactions in three groups: Blocking, Suggested and Results
-  ready, in that order, oldest first within Blocking.
-- **FR-015**: A Feed can be filtered to All, The Steward or Other sessions.
-- **FR-016**: A Feed has a dense mode with one line per interaction.
-- **FR-017**: Each card in a Feed links to its session and its items.
+- **FR-014**: What waits is one list: blocking first, oldest first, then decisions, suggestions
+  and results. One of them is shown whole beside it.
+- **FR-015**: Choosing one in the list shows it. Once it is handled the next one takes its place,
+  and MUST NOT take a press meant for the last one.
+- **FR-016**: A session that waits in its terminal for something the hub has no card for is listed
+  and counted too, and leads to its session.
+- **FR-017**: Each card links to its session and its items.
 
 #### Needs-you modal and Active grants
 
-- **FR-018**: Needs you opens as a modal from the header on any view, and as a sheet on
-  phone.
+- **FR-018**: Needs you opens as a modal from the bell in the header on any view, and fills the
+  screen on a phone, where two arrows go through the list.
 - **FR-019**: Needs you shows every pending interaction (permission, question, decision,
-  suggestion, result) as a Feed (FR-014 to FR-017).
-- **FR-020**: Needs you has an "Active grants" filter that lists approved Go and merge
-  decisions still in force, with what is left (runs, hours) and "End now".
-- **FR-021**: Needs you can be filtered to one session (used by the Steward's waiting
-  strip).
+  suggestion, result). It is the only place that draws and answers them in the browser.
+- **FR-020**: One press from what waits is what was allowed and still stands (approved Go and
+  merge decisions, with what is left and "End now") and what was answered.
+- **FR-021**: Where something was asked, a link opens Needs you at that card.
 - **FR-022**: Closing Needs you returns to the same place in the view below.
 - **FR-023**: When a new interaction becomes pending, or the app opens while interactions wait
-  that the maintainer hasn't put off, Needs you opens by itself, showing them as its Feed;
+  that the maintainer hasn't put off, Needs you opens by itself, on the new one;
   it can be answered or closed from the keyboard alone, and Esc closes it.
 - **FR-024**: "Later" (or closing it) puts off what Needs you showed: it stays in the header
   count and Needs you doesn't open by itself again until a new interaction arrives. What

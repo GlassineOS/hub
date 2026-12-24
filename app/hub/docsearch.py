@@ -98,6 +98,11 @@ class DocSearch:
         return {"query": query, "profile": searcher.profile, "commit": searcher.site.manifest["commit"],
                 "results": await asyncio.to_thread(run)}
 
+    async def chunks(self) -> tuple[str, list[tuple[dict, str]]]:
+        """Every passage of the published index with its full link, for the list of pages."""
+        searcher = await self._current()
+        return searcher.site.manifest["commit"], [(c, searcher.site.url(c["url"])) for c in searcher.chunks]
+
     async def status(self) -> dict:
         """How the published index compares with the docs repository and its CI."""
         searcher = await self._current()

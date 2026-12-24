@@ -189,6 +189,21 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
     async def project_add(_r, b, _t):
         return await github.add_to_project(b.get("repo"), b.get("number"))
 
+    # 014: pieces of work, and the roadmap as goals. For the page: the tool server has open_work and the issues themselves.
+    async def work_home(_r, _b, token):
+        reply = await hubd.call(op="shell.tree", token=token)
+        tree = github.tree_items(reply["tree"])
+        return {**await github.work_home(tree), "tree": tree}
+
+    async def goals_list(_r, _b, _t):
+        return await github.goals()
+
+    async def goal_save(r, b, _t):
+        return await github.save_goal(p(r, "repo"), p(r, "n"), b.get("expected"), b.get("plan"))
+
+    async def goal_order(_r, b, _t):
+        return await github.order_goal(b.get("item"), b.get("after"))
+
     async def workspace(_r, _b, token):
         return (await hubd.call(op="agent.workspace", token=token))["workspace"]
 
@@ -250,6 +265,17 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
     async def notes_find(_r, b, token):  # a POST, so what you look for stays out of addresses and logs
         reply = await hubd.call(op="notes.find", token=token, words=b.get("words"), limit=b.get("limit"))
         return {k: reply[k] for k in ("here", "says", "rows", "total", "warnings")}
+
+    async def notes_topics(_r, _b, token):
+        reply = await hubd.call(op="notes.topics", token=token)
+        return {k: reply[k] for k in ("here", "says", "topics", "cut")}
+
+    async def notes_topic(_r, b, token):  # a POST: which of your notes you read stays out of addresses and logs
+        reply = await hubd.call(op="notes.topic", token=token, topic=b.get("topic"))
+        return {k: reply[k] for k in ("here", "says", "topic", "claims", "unread")}
+
+    async def notes_write(_r, b, token):
+        return {"said": (await hubd.call(op="notes.write", token=token, fields=b))["said"]}
 
     async def changes(r, _b, token):
         """The same feed, for you: all repositories, and no Steward's cursor moves."""
@@ -397,6 +423,12 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
     async def knowledge_indexes(_r, _b, _t):
         return await knowledge.indexes(docs, github)
 
+    async def knowledge_pages(_r, _b, _t):
+        return await knowledge.pages(docs)
+
+    async def knowledge_page(r, _b, _t):
+        return await knowledge.page(docs, r.query_params.get("url"))
+
     # --- shells ------------------------------------------------------------------
     async def shells(_r, _b, token):
         return (await hubd.call(op="shell.list", token=token))["sessions"]
@@ -459,7 +491,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         return reply
 
     async def ask_answer(r, b, token):
-        return (await hubd.call(op="ask.answer", token=token, id=p(r, "id"), verdict=b.get("verdict"), reason=b.get("reason"), answers=b.get("answers")))["ask"]
+        return (await hubd.call(op="ask.answer", token=token, id=p(r, "id"), verdict=b.get("verdict"), reason=b.get("reason"), answers=b.get("answers"), notes=b.get("notes")))["ask"]
 
     # --- Needs you: asks, decisions and new work, in one list ----------------------------
     async def interactions(r, _b, token):
@@ -468,7 +500,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         return reply
 
     async def interaction_answer(r, b, token):
-        fields = {k: b.get(k) for k in ("verdict", "reason", "answers", "words", "scope", "ends", "why", "where", "indexes", "index", "found", "changes")}
+        fields = {k: b.get(k) for k in ("verdict", "reason", "answers", "notes", "words", "scope", "ends", "why", "where", "indexes", "index", "found", "changes")}
         return {"item": (await hubd.call(op="interaction.answer", token=token, id=p(r, "id"), **fields))["item"]}
 
     async def agent_actions(r, _b, token):
@@ -479,9 +511,9 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
 
     async def agent_step(r, b, token):
         op = p(r, "step")
-        if op not in ("starts", "ask_owner", "action", "defaults", "plan", "run", "start", "preview", "manifest", "resume", "draft", "state", "press", "interrupt", "context", "view", "say", "buttons", "steward", "past", "past_transcript", "past_search", "resume_past", "cleanup", "cleanup_remove", "worktrees", "profiles"):
+        if op not in ("starts", "ask_owner", "action", "defaults", "plan", "run", "start", "preview", "manifest", "resume", "draft", "state", "press", "interrupt", "context", "view", "say", "buttons", "steward", "past", "past_transcript", "talk", "past_search", "resume_past", "cleanup", "cleanup_remove", "worktrees", "profiles"):
             raise BadRequest(f"unknown step: {op}")
-        fields = ("id", "words", "ids", "after_merge", "model", "planner_model", "action", "repo", "number", "config", "name", "notes", "pins", "kind", "object", "button", "screen", "selection", "repos", "thread", "mode", "where", "ref", "persona", "outcome", "to", "settings")
+        fields = ("id", "words", "ids", "after_merge", "model", "planner_model", "action", "repo", "number", "config", "name", "notes", "pins", "kind", "object", "button", "screen", "selection", "repos", "thread", "mode", "where", "ref", "persona", "outcome", "to", "settings", "since")
         # Typed words go only to say (004 FR-008): press stays a preset button's own text, with no free text beside it.
         if op == "say":
             fields = ("name", "text", "where")
@@ -645,6 +677,9 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
     async def wf_list(_r, _b, token):
         return relay(await hubd.call(op="workflow.list", token=token))
 
+    async def wf_authors(_r, _b, token):
+        return relay(await hubd.call(op="workflow.authors", token=token))
+
     async def wf_get(r, _b, token):
         version = r.query_params.get("version")
         if version is not None and not (version.isascii() and version.isdigit() and len(version) <= 7):
@@ -655,7 +690,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
     wf_steps = {"check": ("text", "scope"), "diff": ("scope", "from", "text"), "replay": ("text", "session"),
                 "save": ("scope", "text", "base_version", "note"), "propose": ("scope", "text", "note", "session"),
                 "reorder": ("text", "state", "place", "by"), "start": ("text", "place", "start", "scope"),
-                "entry": ("text", "state", "entry", "prompt", "scope")}
+                "entry": ("text", "state", "entry", "prompt", "scope"), "run": ("session",)}
 
     async def wf_step(r, b, token):
         step = p(r, "step")
@@ -686,8 +721,8 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         page posts them, with the login, to apps_convert."""
         code, state = request.query_params.get("code", ""), request.query_params.get("state", "")
         if not (_GITHUB_TOKEN.fullmatch(code) and _GITHUB_TOKEN.fullmatch(state)):
-            return RedirectResponse("/#/apps?failed=1", 303, headers={"Cache-Control": "no-store"})
-        return RedirectResponse(f"/#/apps?{urlencode({'code': code, 'state': state})}", 303, headers={"Cache-Control": "no-store"})
+            return RedirectResponse("/#/agents?failed=1", 303, headers={"Cache-Control": "no-store"})
+        return RedirectResponse(f"/#/agents?{urlencode({'code': code, 'state': state})}", 303, headers={"Cache-Control": "no-store"})
 
     async def healthz(_request: Request) -> Response:
         """For deploy/update.sh and a container check: that the app answers, and which commit it was built from. No login, and
@@ -709,6 +744,10 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/project", api(project)),
         Route("/api/project/move", api(project_move), methods=["POST"]),
         Route("/api/project/add", api(project_add), methods=["POST"]),
+        Route("/api/work/home", api(work_home)),
+        Route("/api/goals", api(goals_list)),
+        Route("/api/goals/order", api(goal_order), methods=["POST"]),
+        Route("/api/goals/{repo}/{n:int}", api(goal_save), methods=["POST"]),
         Route("/api/issues", api(issues)),
         Route("/api/issues/{repo}", api(issue_create), methods=["POST"]),
         Route("/api/issues/{repo}/{n:int}", api(issue)),
@@ -740,6 +779,9 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/notes", api(notes_status)),
         Route("/api/notes/find", api(notes_find), methods=["POST"]),
         Route("/api/notes/totals", api(notes_totals)),
+        Route("/api/notes/topics", api(notes_topics)),
+        Route("/api/notes/topic", api(notes_topic), methods=["POST"]),
+        Route("/api/notes/write", api(notes_write), methods=["POST"]),
         Route("/api/repo-copies", api(repo_copies)),
         Route("/api/changes", api(changes)),
         Route("/api/work/status", api(work_status)),
@@ -748,6 +790,8 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/docs/search", api(docs_search)),
         Route("/api/knowledge/search", api(knowledge_search)),
         Route("/api/knowledge/indexes", api(knowledge_indexes)),
+        Route("/api/knowledge/pages", api(knowledge_pages)),
+        Route("/api/knowledge/page", api(knowledge_page)),
         Route("/api/docs/status", api(docs_status)),
         Route("/api/docs/reindex", api(docs_reindex), methods=["POST"]),
         Route("/api/agents/actions", api(agent_actions)),
@@ -763,6 +807,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/asks/{id}/answer", api(ask_answer), methods=["POST"]),
         Route("/api/agents/{step}", api(agent_step), methods=["POST"]),
         Route("/api/hub-workflows", api(wf_list)),
+        Route("/api/workflow-authors", api(wf_authors)),
         Route("/api/hub-workflows/{name}", api(wf_get)),
         Route("/api/hub-workflows/{name}/{step}", api(wf_step), methods=["POST"]),
         Route("/api/machines/{name}", api(machine_get)),

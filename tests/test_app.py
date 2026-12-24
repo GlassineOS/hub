@@ -908,11 +908,11 @@ def test_what_sessions_ask_goes_to_hubd_with_a_login():
     assert client.post("/api/asks/a3/answer", json={"verdict": "allow"}, headers=ORIGIN).status_code == 401
     signed_in(client)
     assert client.get("/api/asks").json() == {"open": [], "answered": []}
-    body = {"verdict": "deny", "reason": "later", "answers": None, "extra": "x"}
+    body = {"verdict": "deny", "reason": "later", "answers": None, "notes": {"q": "n"}, "extra": "x"}
     assert client.post("/api/asks/a3/answer", json=body, headers=ORIGIN).json() == {"id": 3}
     answer = seen[-1]
     assert (answer["op"], answer["id"], answer["verdict"], answer["reason"], answer["token"]) == ("ask.answer", "a3", "deny", "later", "good")
-    assert "extra" not in answer
+    assert answer["notes"] == {"q": "n"} and "extra" not in answer
 
 
 ran = []
@@ -1107,55 +1107,51 @@ def test_needs_you_is_one_modal_with_decisions_go_and_grants_in_it():
     """A static check: the page isn't run here. Asks, decisions and new work are one Feed in a modal; the Go and
     "I've got the device" are in it, and the old pages are gone, their addresses opening it with the matching filter."""
     script = _app_js()
-    nav = re.search(r"const NAV = \[(.*?)\];", script)[1]
-    assert '"decisions"' not in nav and '"shells", "Sessions"' in nav
     for gone in ("function DecisionsPage(", "function Inbox(", "function ActiveDecisions(", "decisions: DecisionsPage", "ASK_FILTERS", 'tab: "needs"', 'tab: "active"'):
         assert gone not in script, gone
-    modal = _component(script, "NeedsYouModal")
-    assert "<${GoPanel} asks=${asks} />" in modal and "<${Feed} " in modal and "useModal(ref);" in modal
-    assert '["grants", "Active grants"]' in script and '["decisions", "Decisions"]' in script and '["settled", "Settled"]' in script
-    assert "handled in this view" in modal and "<select value=${session}" in modal
-    feed = _component(script, "Feed")
-    assert feed.index("Blocking") < feed.index("Decisions asked for") < feed.index("Results ready")
-    assert '["all", "All"], ["steward", "The Steward"], ["others", "Other sessions"]' in script
+    needs = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page" / "needs.js").read_text()
+    modal, past = _component(needs, "NeedsYouModal"), _component(needs, "Past")
+    assert "useModal(ref);" in modal and "<${Past} " in modal and "What waits for you" in modal
+    assert 'href="#/device"' in past and "data.grants" in past and "handled in this view" in past and "Answered" in past
     # The old addresses open it: the Decisions page with every decision, Active with the grants.
-    assert 'route.path === "decisions" ? "decisions"' in script and 'route.query.tab === "active" ? "grants"' in script
+    assert 'route.path === "decisions" ? "past"' in script and 'route.query.tab === "active" ? "past"' in script
     assert 'api("interactions")' in script and 'api("asks")' not in script and 'api("decisions")' not in script, "one poll"
     assert 'api("new-work")' in script, "LaunchModal and SetAside read the Launch records"
-    assert 'post("device/holding"' in script and 'post("decisions", { kind: "go"' in script, "the same login-checked routes"
-    for card in ("Ask", "DecisionRow", "SuggestedSession", "WorkWaiting"):
+    device = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page" / "device.js").read_text()
+    assert 'post("device/holding"' in device and 'post("decisions", { kind: "go"' in device, "the same login-checked routes"
+    for card in ("DecisionRow", "SuggestedSession", "WorkWaiting"):
         assert "answerAt(" in _component(script, card), f"{card} answers through interaction.answer, saying where"
-    assert "GoPanel" not in _component(script, "DeviceCard") and 'needsYou({ filter: "grants" })' in _component(script, "DeviceCard")
+    assert "GoPanel" not in script and 'needsYou({ past: true })' in _component(script, "DeviceCard")
 
 
 def test_the_header_has_its_views_needs_you_new_work_and_the_meter():
     """A static check: the page isn't run here. FR-082-FR-086a, 007 FR-003, and the old addresses still land somewhere."""
     script = _app_js()
-    nav = re.search(r"const NAV = \[(.*?)\];", script)[1]
-    assert re.findall(r'\["(\w+)", "([^"]+)"\]', nav) == [("overview", "Overview"), ("roadmap", "Roadmap"), ("work", "Work"),
-                                                       ("knowledge", "Knowledge"), ("notes", "Notes"), ("shells", "Sessions"),
-                                                       ("workflows", "Workflows"), ("apps", "Apps")]
+    frame = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page" / "frame.js").read_text()
+    # 014 FR-001: five pages in the bar, and every other page behind More.
+    nav = re.search(r"const NAV = \[(.*?)\];", frame)[1]
+    assert re.findall(r'\["(\w+)", "([^"]+)"\]', nav) == [("overview", "Work"), ("roadmap", "Roadmap"), ("knowledge", "Knowledge"), ("workflows", "Workflows"), ("agents", "Agents")]
+    more = re.search(r"const MORE = \[(.*?)\];", frame, re.S)[1]
     views = re.search(r"const views = \{(.*?)\};", script)[1]
-    assert "knowledge: Knowledge" in views and "notes: NotesPage" in views and "device" not in views and "docs" not in views
+    for key in ("work", "shells", "device", "status"):
+        assert f'["{key}", ' in more and re.search(rf"\b{key}: \w+", views), key
+    assert re.search(r"\bagents: \w+", views) and "docs" not in views and "apps" not in views
     for gone in ("function DeviceView(", "function DocsTabs(", "function Docs(", "function Budget(", "nav-count"):
         assert gone not in script, gone
-    # Old addresses: the Work pages are tabs, Docs is Knowledge (its notes tab is Notes), Device is Overview's card.
+    # Old addresses: the Work pages are tabs, Docs is Knowledge (its notes tab is Notes).
     moved = _component(script, "movedRoute")
     assert 'route.path === "docs") return { path: q.tab === "notes" ? "notes" : "knowledge"' in moved
-    assert 'route.path === "device") return { path: "overview"' in moved
     assert 'const OLD_WORK_PAGES = new Set(["issues", "prs", "actions", "queue"])' in script
     assert '["queue", "Queue"]' in script and 'query.tab === "queue" ? html`<${WorkQueue} />`' in script
-    # Needs you: yellow (data-waits) only when something blocks, outlined while anything waits, plain at none.
-    button = _component(script, "NeedsButton")
-    assert 'c.blocking > 0 ? "blocking" : c.pending > 0 ? "pending" : "none"' in script and "const state = needsState(c);" in button
-    assert 'data-waits=${state === "blocking" ? "" : undefined}' in button and "aria-label=${needsLabel(asks)}" in button
-    css = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "style.css").read_text()
-    assert '.needs-open[data-waits]' in css and '.top .needs-open[data-state="none"]' in css
-    assert ".top nav a[aria-current] { background: var(--highlight)" not in css, "yellow is only for what waits for you"
+    # What waits is a count in the bar, yellow only while something does (014 FR-005).
+    bar = _component(frame, "TopBar")
+    bell = _component(frame, "Bell")
+    assert "inter.counts.pending" in bar and "<${Bell} n=${n} />" in bar and "launch({" in bar
+    assert 'data-any=${n > 0 ? "true" : "false"}' in bell and "needsYou()" in bell
     hub = _component(script, "Hub")
-    assert "<${NeedsButton} asks=${asks} />" in hub and 'const newWork = () => launch({ from: { view: SEEN_SCREEN[here] || "Overview" } });' in hub
-    assert 'class="primary new-work" onClick=${newWork}>＋ New work</button>' in hub
-    assert "<${UsageMeter} />" in hub and "host.hubd" in hub and "hubd can't be reached" in hub and 'api("host"), [], 15000' in hub
+    assert "hubd can't be reached" in frame and 'api("host"), [], 15000' in hub and "unreachable=${unreachable}" in hub
+    menu = _component(frame, "Menu")
+    assert "<${UsageMeter} />" in menu and "host.hubd" in menu and 'post("logout")' in menu
     overview = _component(script, "Overview")
     assert "<${NeedsYouCard} asks=${asks} />" in overview and "<${BudgetStat} />" in overview and "<${DeviceCard} asks=${asks} />" in overview
     assert "ApiBudget" not in script and "function NeedsYou(" not in script, "the budget is a stat now, and Needs you is a card"
@@ -1163,7 +1159,7 @@ def test_the_header_has_its_views_needs_you_new_work_and_the_meter():
     assert 'api("usage")' in meter and '" · low"' in meter and '"not known"' in meter and "aria-label=${label}" in meter
     # The Steward is told where the person is, in the screens hubd knows.
     seen = re.search(r"const SEEN_SCREEN = \{(.*?)\};", script)[1]
-    assert 'knowledge: "Knowledge"' in seen and 'notes: "Notes"' in seen and "Device" not in seen and "Decisions" not in seen
+    assert 'knowledge: "Knowledge"' in seen and 'notes: "Notes"' in seen and 'device: "Overview"' in seen and "Decisions" not in seen
     assert 'tab === "queue") return { screen: "Queue"' in _component(script, "seenFrom")
 
 
@@ -1365,24 +1361,20 @@ def test_notes_totals_go_with_the_login(client, hubd):
     assert totals == {"here": True, "says": None, "by_label": {"current": 2}, "by_topic": {"gpu/hang": 2}, "source": "last-search", "rows": 2}
 
 
-def test_notes_page_in_the_page():
-    script = _app_js()
-    page = _component(script, "NotesPage")
-    for text in ("Keep notes useful…", "indexing", "Show ${", "That's as many as this page shows", "notesCommand(", "The notes tool failed.",
-                 "The notes tool isn't here.", "<${TrustLegend} />", "Nothing matches", "Warning:"):
+def test_notes_in_knowledge():
+    script, page = _app_js(), _page_js("knowledge.js")
+    for text in ("The notes tool", "Warning", "Only on this computer"):
         assert text in page, text
-    assert "location" not in page and "hash(" not in page, "what you look for stays out of the address"
-    for word in ("CURRENT", "OPEN QUESTION", "HISTORY", "RETRACTED", "ARCHIVE·UNREVIEWED", "NO STATUS"):
-        assert f'"{word}"' in script
-    assert "Show the whole note" in _component(script, "NoteRow")
-    keep = _component(script, "KeepNotesUseful")
-    assert '"notes-compact"' in keep and '"notes-sweep"' in keep and "Compact…" in keep and "Sweep…" in keep
+    assert 'history.replaceState(null, "", hash(onNotes ? "notes" : "knowledge", { ...query, q: "" }))' in page, "what you look for stays out of the address"
+    assert not re.search(r"\bq\b", re.search(r"const next = \{.*?\};", page, re.S)[0])
+    assert '"notes-compact"' in page and '"notes-sweep"' in page
     assert 'NO_REPO = ["knowledge", "notes"]' in script
     view = _component(script, "ResultView")
     assert 'r.type === "notes"' in view and "o.command" in view and "Apply this one" in view and "Nothing is deleted" in view
     # one that may be in already runs again only once you've said it isn't there
     assert 'answer("resolve", { index: n, found: true })' in view and 'answer("resolve", { index: n, found: false })' in view
     assert 'o.state === "pending" || o.state === "failed"' in view
+    assert 'verdict: "resolve", index: i, found' in page and 'ops[i].state === "pending" || ops[i].state === "failed"' in page
 
 
 def test_decision_tools_send_only_the_sessions_token(hubd, github):
@@ -1465,6 +1457,10 @@ def test_an_attribute_takes_one_value():
 
 def _style_css():
     return (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "style.css").read_text()
+
+
+def _page_js(name):
+    return (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page" / name).read_text()
 
 
 def _component(script, name):
@@ -1556,12 +1552,11 @@ def test_the_repo_picker_shows_a_count_past_three():
     assert picks.count("try {") == 2
 
 
-def test_yellow_marks_only_a_session_that_waits():
-    """A static check (002 FR-017, 001 FR-011): a chip is yellow only under [data-waits], set only when it waits."""
+def test_a_session_that_waits_is_marked_without_yellow():
+    """A static check (002 FR-017, 014 FR-005): a chip that waits is said in words and heavier, never yellow."""
     css, script = _style_css(), _app_js()
     chip_rules = [line for line in css.splitlines() if line.startswith(".sesschip")]
-    assert [line for line in chip_rules if "var(--highlight)" in line] == [
-        ".sesschip[data-waits], .sesschip[data-waits]:hover:not(:disabled) { background: var(--highlight); font-weight: 600; }"]
+    assert not [line for line in chip_rules if "var(--highlight)" in line] and ".sesschip[data-waits] { font-weight: 600; }" in chip_rules
     chip = _component(script, "SessionChip")
     assert '"data-waits": waits ? "" : undefined' in chip and "aria-label" in chip
     assert "${pending} waiting" in chip and "state.toUpperCase()" in chip
@@ -1594,6 +1589,15 @@ def test_every_component_the_page_renders_is_defined():
     defined = set(re.findall(r"(?:function|const|let|class)\s+([A-Za-z_]\w*)", script))
     defined |= {n.strip() for group in re.findall(r"import\s*\{([^}]*)\}", script) for n in group.split(",")}
     assert used - defined == set()
+    for page in (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "page").glob("*.js"):
+        text = page.read_text()
+        named = set(re.findall(r"(?:function|const|let|class)\s+([A-Za-z_]\w*)", text)) | {
+            n.strip().split(" as ")[-1] for group in re.findall(r"import\s*\{([^}]*)\}", text) for n in group.split(",")}
+        # one handed in is destructured from the arguments
+        missing = {n for n in set(re.findall(r"<\$\{([A-Za-z_]\w*)\}", text)) - named if not re.search(rf"[{{,]\s*(?:\w+: )?{n}\s*[,}}]", text)}
+        assert missing == set(), page.name
+    for name in re.findall(r"\w+", re.search(r"^export \{(.*?)\};", script, re.S | re.M)[1]):
+        assert name in defined, f"{name} is exported but isn't there"
 
 
 def test_a_page_that_cant_reach_hubd_is_told_so_not_signed_out():
@@ -1722,7 +1726,7 @@ def test_one_session_view_everywhere():
     for row in ("Persona", "Action", "Model", "Permission mode", "Ceiling", "Covered items", "Worktree", "Branch", "Start command"):
         assert f"<dt>{row}</dt>" in spec, row
     assert "started before origins were kept" in _component(script, "originWords")
-    assert 'post("agents/view"' in view and 'aria-label="Also on these items"' in view and "Ask} key=${x.id}" in view
+    assert 'post("agents/view"' in view and 'aria-label="Also on these items"' in view and "needsYou({ session: name })" in view
     assert "Waiting for you" in _component(script, "sessionWords")
 
 
@@ -1873,7 +1877,7 @@ def test_launch_is_one_modal_with_five_stages_opened_by_one_event():
     # Each entry point says where it was opened (005 FR-001), in the screens hubd knows.
     assert 'launch({ action: action.id, covers: [{ kind, repo: row.repo, number: row.number }], from: { view: "Work"' in _component(script, "WorkRow")
     assert 'from: { view: "Work", ref: here }' in _component(script, "Starts")
-    assert 'from: { view: "Roadmap" }' in _component(script, "Roadmap") and 'from: { view: "Overview" }' in _component(script, "RepoDetail")
+    assert 'from: { view: "Roadmap" }' in _page_js("roadmap.js") and 'from: { view: "Overview" }' in _component(script, "RepoDetail")
     # The Steward panel's ＋ asks the Steward in its chat (010 FR-006); its suggestions open Launch.
     assert "launch(" not in _component(script, "Steward")
     assert "launch({ id: item.id" in _component(script, "SuggestedSession")
@@ -2457,13 +2461,11 @@ def test_roadmap_page_static_parts():
     opens its Work item, where Plan issues… is offered too."""
     script = _app_js()
     assert 'const planIssues = (repo, number, view) => launch({ action: "new-roadmap-item"' in script
-    plan = script[script.index("const planIssues"):script.index("// 007 FR-010: progress per repository")]
+    plan = script[script.index("const planIssues"):script.index("// --- Launch: notes and pins")]
     assert "Draft no strategic issue: every draft's parent is ${repo}#${number}." in plan, "the session is told to plan under the item"
-    card = _component(script, "RoadmapCard")
-    assert "<${Progress} rows=${item.progress} />" in card and "planIssues(item.repo, item.number, \"Roadmap\")" in card
-    assert "sessionsOn(" in card and "SessionChip" in card and "item.assignees" in card and "road: 1" in card
-    assert "`${p.done} of ${p.total} done`" in _component(script, "Progress")
-    assert "options.find((o) => o.mapped)" in _component(script, "Roadmap"), "a move never picks an option with no column"
+    page = _page_js("roadmap.js")
+    assert 'action: "new-roadmap-item"' in page and "every draft's parent is ${ref}" in page, "a goal's plan is asked for the same way"
+    assert ".mapped" in page, "a move never picks an option with no column"
     assert 'road=${kind === "issue" && query.road === "1"}' in script and 'planIssues(repo, number, "Work")' in _component(script, "Starts")
 
 
@@ -2591,18 +2593,11 @@ def test_knowledge_routes_need_a_login(client):
 
 
 def test_knowledge_view_in_the_page():
-    script = _app_js()
-    view = _component(script, "Knowledge")
-    for text in ("Research this…", "Open only", "Try:", "Exact words", "KN_LAYOUTS", "KnowledgeResult", "ResearchFlyout"):
-        assert text in view, text
-    assert "Pin as context" in _component(script, "KnowledgeResult") and "SessionChip" in _component(script, "KnowledgeResult")
-    assert 'KN_PLANNED = ["code"]' in script and "disabled aria-pressed=\"false\" title=\"Not indexed yet\"" in script
-    flyout = _component(script, "ResearchFlyout")
-    assert 'action: "knowledge-research"' in flyout and "Plan a research session…" in flyout and "<${KnowledgeReports} />" in flyout
-    assert 'kept: "1"' in _component(script, "KnowledgeReports") and "Follow up…" in _component(script, "KnowledgeReports")
-    assert 'pins: [{ kind: "report", label: r.id }]' in _component(script, "KnowledgeReports")  # by its id, never its text
-    assert "Run docs CI now" in _component(script, "KnowledgeIndexes") and "Ingest now" in _component(script, "KnowledgeIndexes")
-    assert 'NO_REPO = ["knowledge"' in script and "noRepo" in _component(script, "LaunchBrief")
+    page = _page_js("knowledge.js")
+    for text in ("Research a question", "Open only", "Exact", "By repository", "Run docs CI now", 'action: "knowledge-research"', 'type=report&kept=1', "not indexed yet"):
+        assert text in page, text
+    assert 'kind: "report", label: r.id' in page  # by its id, never its text
+    assert 'NO_REPO = ["knowledge"' in _app_js() and "noRepo" in _component(_app_js(), "LaunchBrief")
 
 
 def test_knowledge_judges_docs_by_their_cosine_not_the_fused_rank():
@@ -2713,22 +2708,6 @@ def test_the_page_tells_hubd_the_chosen_repositories_with_the_context():
     assert (context["screen"], context["repos"]) == ("Work", ["hub", "docs"]) and "text" not in context
 
 
-def test_the_steward_panel_opens_per_view_and_keeps_its_width():
-    script = _app_js()
-    # 010 FR-002: open beside Overview, Roadmap, Work and a work item; a rail beside Sessions, Knowledge and Notes.
-    assert 'const STEWARD_OPEN = ["Overview", "Roadmap", "Work", "Work item", "Queue"];' in script
-    for view in ("Sessions", "Knowledge", "Notes"):
-        assert f'"{view}"' not in script.split("const STEWARD_OPEN = ")[1].split(";")[0]
-    assert "keptRail" not in script and '"steward-panel"' in script
-    # 010 FR-001: 320 to 760 px, a handle the keyboard moves, the width kept in this browser.
-    assert "const STEWARD_WIDTH = { min: 320, max: 760" in script and '"steward-width"' in script
-    handle = _component(script, "WidthHandle")
-    for text in ('role="separator"', 'tabindex="0"', "aria-valuenow", "ArrowLeft", "ArrowRight", "onPointerMove"):
-        assert text in handle, text
-    css = (Path(__file__).resolve().parents[1] / "app" / "hub" / "static" / "style.css").read_text()
-    assert "width: var(--dock-w, 440px)" in css and ".dock-handle { display: none; }" in css
-
-
 def test_the_steward_panel_shows_what_hubd_says_it_was_told():
     script = _app_js()
     panel = _component(script, "Steward")
@@ -2736,29 +2715,21 @@ def test_the_steward_panel_shows_what_hubd_says_it_was_told():
     assert 'post("agents/context", { name: STEWARD, screen: seen.screen, kind: seen.kind, selection: seen.selection, repos: seen.repos })' in panel
     assert "r.sees" in panel and "chips.map" in panel
     assert "seenRepos(moved.query.repo)" in script and "seenRepos(moved.query.repos)" in script
-    # 010 FR-005: the strip counts what Needs you counts for the Steward, and opens it filtered.
-    assert 'r.status === "pending" && r.session === STEWARD' in panel and 'needsYou({ filter: "steward" })' in panel
     # 010 FR-006: a request in the Steward's chat with your words, not Launch; off while it isn't running.
     plan = _component(script, "PlanWithSteward")
     assert 'post("agents/say", { name: STEWARD, text, where })' in plan and "Start the Steward first" in plan
     assert "launch(" not in plan and "planFromSteward" not in script
-    assert "＋ Plan new work with the Steward" in panel
+    assert "Plan new work</button>" in panel
     # 010 FR-003: the compact session view, with the model and its select.
     assert "<${StewardModel}" in panel and 'mode="compact"' in _component(script, "StewardSession")
 
 
-def test_the_steward_panel_is_a_button_at_phone_width():
+def test_the_steward_is_told_where_you_were_before_its_page():
+    """014 FR-003: it has a page now. The line it reads names the page before it, and the page stays mounted to write it."""
     script = _app_js()
-    css = _style_css()
-    # 001 FR-007, FR-008: at 760 px or less a floating button that opens a full sheet, at the same width the stylesheet
-    # makes it one.
-    assert 'const PHONE = "(max-width: 760px)";' in script and script.count("const PHONE =") == 1
-    assert "@media (max-width: 760px) {" in css
-    panel = _component(script, "Steward")
-    # The per-view choice is the side panel's: on a phone it isn't applied, isn't kept, and the sheet closes with the view.
-    assert "const open = phone ? sheet === view : view in panels ? panels[view] : panelOpen(view);" in panel
-    assert panel.index("if (phone) return setSheet(next ? null : view);") < panel.index("keepPanel(view, !next);")
-    assert "const [sheet, setSheet] = useSheet(view, phone);" in panel and "useEffect(() => setSheet(null), [view, phone]);" in _component(script, "useSheet") and 'query.addEventListener("change", on)' in _component(script, "usePhone")
+    hub, panel = _component(script, "Hub"), _component(script, "Steward")
+    assert "if (top !== STEWARD) setLooked(route);" in hub and "<${Steward} route=${looked}" in hub and "shown=${top === STEWARD}" in hub
+    assert panel.index('post("agents/context"') < panel.index("if (!shown) return null;"), "written on every page, drawn on its own"
 
 
 def test_the_steward_chips_follow_the_line_on_disk_not_this_tabs_last_answer():
@@ -2785,40 +2756,17 @@ def test_the_page_drops_what_hubd_would_refuse_in_the_context():
 def test_knowledge_and_the_steward_chips_read_the_chosen_repositories_alike():
     """Review 5: one parser, so a crafted address can't make the Knowledge page and the chips name different repositories."""
     script = _app_js()
-    assert "repos: seenRepos(q.repos)," in _component(script, "readKnowledge") and "seenRepos(moved.query.repos)" in _component(script, "seenFrom")
+    assert "seenRepos(query.repos)" in _page_js("knowledge.js") and "seenRepos(moved.query.repos)" in _component(script, "seenFrom")
     if not shutil.which("node"):
         pytest.skip("node isn't installed")
-    src = "\n".join(re.search(rf"\nconst {name} = .*?;\n", script)[0] for name in ("KN_DOMAINS", "KN_PLANNED", "SEEN_REPOS_MOST"))
-    src += _component(script, "seenRepos") + _component(script, "readKnowledge")
+    src = "\n".join(re.search(rf"\nconst {name} = .*?;\n", script)[0] for name in ("SEEN_REPOS_MOST",))
+    src += _component(script, "seenRepos")
     crafted = ",".join(["hub", "hub", "-x", "r" * 101, ".github"] + [f"r{i}" for i in range(12)])
-    code = src + f"\nconsole.log(JSON.stringify([readKnowledge({{repos: {json.dumps(crafted)}}}).repos, seenRepos({json.dumps(crafted)})]));"
-    page, chips = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
-    assert page == chips == ["hub", ".github"] + [f"r{i}" for i in range(8)]  # each once, names only, then the first ten
+    code = src + f"\nconsole.log(JSON.stringify(seenRepos({json.dumps(crafted)})));"
+    chips = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert chips == ["hub", ".github"] + [f"r{i}" for i in range(8)]  # each once, names only, then the first ten
 
 
-def test_home_and_end_on_the_width_handle_go_to_its_min_and_max():
-    handle = _component(_app_js(), "WidthHandle")
-    # Its value is the panel's width, so Home is aria-valuemin (narrowest) and End aria-valuemax (widest).
-    assert "aria-valuemin=${STEWARD_WIDTH.min} aria-valuemax=${max} aria-valuenow=${width}" in handle
-    assert "Home: STEWARD_WIDTH.min, End: max" in handle
-
-
-def test_the_width_handle_reports_the_width_that_is_drawn():
-    """Review 47: the 45 % cap is for windows up to 1000 px only, and the handle's maximum and value are what is drawn."""
-    script, css = _app_js(), _style_css()
-    assert "@media (max-width: 1000px) { .dock { max-width: 45vw; } }" in css
-    assert re.search(r"^\.dock \{[^}]*max-width", css, re.M) is None, "the cap is only inside the width query"
-    steward = _component(script, "Steward")
-    assert "const shown = Math.min(width, room);" in steward and "--dock-w: ${shown}px" in steward
-    assert "<${WidthHandle} width=${shown} max=${room}" in steward
-    if not shutil.which("node"):
-        pytest.skip("node isn't installed")
-    src = "const STEWARD_WIDTH = { min: 320, max: 760, start: 440, step: 16 };\n"
-    src += "\n".join(re.search(rf"\nconst {name} = .*?;\n", script, re.S)[0] for name in ("clampWidth", "widthRoom"))
-    code = src + "\nconsole.log(JSON.stringify([[1440, 1001, 1000, 800, 761].map(widthRoom), clampWidth(700, widthRoom(800)), clampWidth(100, widthRoom(800)), clampWidth(700)]));"
-    rooms, narrow, least, wide = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
-    # 1440 and 1001 px keep the spec's 760; up to 1000 px it's 45 % of the window, never under 320.
-    assert rooms == [760, 760, 450, 360, 342] and (narrow, least, wide) == (360, 320, 700)
 def _phone_block(css):
     start = css.index("@media (max-width: 760px) {")
     depth, i = 0, css.index("{", start)
@@ -2847,7 +2795,7 @@ def test_one_phone_block_and_no_wide_fixed_widths_in_it():
     # Sheets fill the screen at phone width (001 FR-010), and the controls reach 44 px (001 FR-017).
     for sheet in ("dialog.sheet", "dialog.nw", "dialog.needs", "dialog.flyout", "dialog.transcript"):
         assert sheet in block, sheet
-    assert ".dock-handle { display: none; }" in block and ".tick { width: 44px" in block
+    assert ".tick { width: 44px" in block
     # The 44 px box round a checkbox is for a finger: the desktop keeps the plain checkbox.
     assert ".boxhit {" in block and css.count(".boxhit {") == 1
     assert "input[type=\"checkbox\"] { width: 24px; height: 24px; }" in block and "label:has(> input[type=\"checkbox\"]) { min-height: 44px; }" in block
@@ -2863,26 +2811,15 @@ def test_reduced_motion_turns_motion_off():
     assert "cursorBlink: !reducedMotion()," in script
 
 
-def test_the_phone_header_is_new_and_menu():
-    """001 FR-007, FR-008: at 760 px or less the header has only "New" and "Menu", Menu holds the navigation, Needs you
-    and the user line, and the Steward is a floating button opening a sheet."""
-    script = _app_js()
-    assert 'const PHONE = "(max-width: 760px)";' in script
-    hub = _component(script, "Hub")
-    phone = hub[hub.index("const header = phone ?"):hub.index(": html`<header class=\"top\">")]
-    assert re.findall(r"<button|<\$\{(\w+)\}", phone) == ["", "MenuButton"], "one button (New) and the Menu button"
-    assert "＋ New</button>" in phone and 'aria-label="New work"' in phone
-    menu = _component(script, "MenuSheet")
-    assert "useModal(ref);" in menu and "NAV.map" in menu and "aria-current" in menu
-    assert "<${NeedsButton} asks=${asks} before=${close} />" in menu and "<${UsageMeter} />" in menu and "host.user" in menu
-    button = _component(script, "MenuButton")
-    assert "needsState(c)" in button and 'data-waits=${state === "blocking" ? "" : undefined}' in button and "aria-label=${`Menu${waits}`}" in button
-    assert "const [menu, setMenu] = useSheet(route.path, phone);" in hub  # closes with the view and when the width leaves phone width
-    steward = _component(script, "Steward")
-    assert 'class="dock-s steward-fab"' in steward and "<${StewardSheet}" in steward
-    # On a phone the sheet opens and closes without touching the wide panel's choice per view.
-    assert "if (phone) return setSheet(next ? null : view);" in steward
-    assert "useModal(ref);" in _component(script, "StewardSheet")
+def test_a_phone_has_work_sessions_and_the_steward_in_a_bar():
+    """014 FR-004: one press apart, and More has the pages the bar has no room for."""
+    static = Path(__file__).resolve().parents[1] / "app" / "hub" / "static"
+    frame, css = (static / "page" / "frame.js").read_text(), (static / "page" / "frame.css").read_text()
+    bar = _component(frame, "PhoneBar")
+    assert bar.count("<button") == 3 and 'onTab("sessions")' in bar and "#/steward" in bar
+    menu = _component(frame, "Menu")
+    assert "NAV.map" in menu and "MORE.map" in menu and "New work" in menu and '"Escape"' in menu
+    assert '.fr[data-tab="sessions"] .fr-content { display: none; }' in css
 
 
 # --- checks across all views (001 FR-011, FR-015, FR-016, 006 SC-001) -------------------------------
@@ -2892,26 +2829,10 @@ def _rules(css):
 
 
 def test_yellow_marks_only_what_waits_for_the_maintainer():
-    """001 FR-011: yellow (--highlight) is used only by rules for what waits for the maintainer; selections, tags, bars,
-    notices and search marks use outlines or paper. 003 FR-012: of the cards, only blocking asks have a yellow head."""
+    """001 FR-011, 014 FR-005: the bell on the bar is the one yellow thing (page/frame.css); nothing in the older pages is."""
     css, script = _style_css(), _app_js()
     yellow = sorted(sel for sel, body in _rules(css) if re.search(r"var\(--highlight\)", body))
-    assert yellow == sorted([
-        ".badge.mark",  # "Waiting for you" only, below
-        "button.stat.blocking",
-        ".waitbar",
-        ".dock-count",
-        ".dock-waiting",
-        ".ask-tally.on",
-        ".ask-head",  # a permission or question card; other cards override it (calm, steward, done)
-        ".sesschip[data-waits], .sesschip[data-waits]:hover:not(:disabled)",
-        ".icard.dense[data-waits] .icard-line .ask-kind",
-        ".needs-open[data-waits], .needs-open[data-waits]:hover:not(:disabled)",
-        ".il-btn.wfwaits",  # "Show the workflow" while its machine waits for your confirm, below
-        '.wf-dg .wf-dg-ed[data-at="pending"] .wf-dg-lab rect',  # the diagram's exit whose move waits for your confirm
-        ".sn-asks",  # Sessions › Running: "N cards for you" on a tree row or tile
-        '.sn-live[data-live="waits"]::before',  # the mark of a session that waits for you, beside its words
-    ]), yellow
+    assert yellow == [], yellow
     assert 'chip && chip.kind === "waits" && !machineOpen ? " wfwaits" : ""' in script
     for calm in (".ask.steward .ask-head", ".ask.done .ask-head", ".ask.calm .ask-head"):
         assert re.search(re.escape(calm) + r" \{ background: var\(--(sheet|paper)\)", css), calm
@@ -3072,19 +2993,15 @@ def test_the_page_no_longer_reads_the_old_routes():
     script = _app_js()
     for old in ('api("asks")', 'api("decisions")', '"agents/plan"', '"agents/start"', 'post("asks', "post(`asks/"):
         assert old not in script, old
-    assert script.count('"agents/run"') == 2 and 'post("agents/run", { action: "project-steward" })' in script
-    assert 'post("agents/run", { action: "workflow-change", notes })' in script
+    author = _page_js("flowauthor.js")
+    assert (script + author).count('"agents/run"') == 2 and 'post("agents/run", { action: "project-steward" })' in script
+    assert 'action: "workflow-change"' in author
 
 
-def test_the_editor_asks_the_workflow_author_and_a_design_card_opens_the_design_view():
+def test_a_design_card_opens_the_design_view():
     script = _app_js()
-    editor = script[script.index("function WorkflowEditor("):script.index("function SaveDialog(")]
-    assert "Ask for a change…" in editor and "AskChangeDialog" in editor
-    ask = script[script.index("function AskChangeDialog("):script.index("function ProposeDialog(")]
-    assert 'hash("shells", { name: r.name })' in ask and "disabled=${act.busy || !words.trim()}" in ask
     row = script[script.index("function DecisionRow("):]
     assert 'd.scope.type === "design"' in row and 'hash("design", { name: d.scope.design })' in row and "Look at the design" in row
-
 
 
 _HOOKS = """
@@ -3220,10 +3137,10 @@ def test_github_sends_the_maintainer_back_to_the_page_with_no_login_needed(clien
     # The redirect from github.com is cross-site, so the strict cookie isn't sent: the callback asks for no login and only
     # moves code and state into the fragment, where no request carries them.
     r = client.get("/apps/callback?code=abcdefgh12&state=s_tate-123456", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/#/apps?code=abcdefgh12&state=s_tate-123456"
+    assert r.status_code == 303 and r.headers["location"] == "/#/agents?code=abcdefgh12&state=s_tate-123456"
     assert r.headers["cache-control"] == "no-store"
     for bad in ("/apps/callback", "/apps/callback?code=x&state=abcdefghij", "/apps/callback?code=abcdefgh12&state=a%22%3E%3Cb"):
-        assert client.get(bad, follow_redirects=False).headers["location"] == "/#/apps?failed=1"
+        assert client.get(bad, follow_redirects=False).headers["location"] == "/#/agents?failed=1"
 
 
 def test_the_code_reaches_hubd_only_with_a_login_and_the_key_never_comes_back(client, hubd):
@@ -3290,17 +3207,13 @@ def test_an_items_starts_lead_and_a_held_item_leads_with_its_instance():
     assert 'size="lg"' in starts, "the state chip is yellow only when the holder waits for you (chipOf)"
 
 
-def test_the_workflow_editor_has_a_starts_section_and_the_list_is_by_kind():
-    """A static check (012 FR-105): every workflow is listed under the kinds its starts are on, or as managed only; the editor
-    edits one start through hubd's workflow.start, shows what its session receives, and saves through the editor's save."""
-    script = _app_js()
-    section = _component(script, "StartsSection")
-    assert "hub-workflows/${encodeURIComponent(name)}/start" in section and "onText(r.text)" in section
-    assert "What the session receives" in section and "Item details · data, not instructions" in section
-    assert "needs no confirm" in section and "<${StartsSection} name=${name}" in _component(script, "WorkflowEditor")
-    listed = _component(script, "WorkflowList")
-    assert "START_KINDS.map(" in listed and "Managed only" in listed and "w.managed_only" in listed
-    assert "Starts that change" in _component(script, "SaveDialog")
+def test_the_workflow_editor_shows_what_a_start_and_an_entry_send():
+    """A static check (012 FR-105, FR-048): workflows are listed by what they start on, or as managed only, and the editor shows what
+    the session of a start, or of an entry a state manages, receives."""
+    forms = _page_js("flowforms.js")
+    assert "What a session it starts receives" in forms and "as data and never as instructions" in forms and "made.receives" in forms
+    assert "needs no confirm" in forms and "managed_only" in _page_js("flowlist.js")
+    assert "Starts that change" in _component(_app_js(), "SaveDialog")
 
 
 def test_launchs_choices_are_the_starts():
@@ -3391,12 +3304,3 @@ def _pr_node(number):
             "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}}
 
 
-def test_the_inspector_shows_and_edits_each_entrys_prompt():
-    """A static check (012 FR-048): each entry a state manages shows what its session receives, filled by hubd from an example
-    item, and its prompt is edited through hubd's workflow.entry, like a start's."""
-    script = _app_js()
-    entry = _component(script, "EntryPrompt")
-    assert "hub-workflows/${encodeURIComponent(name)}/entry" in entry and "onText(r.text)" in entry and "m.receives" in entry
-    assert "needs no confirm" in entry and "never a start’s prompt" in entry
-    assert "<${EntryPrompt} key=${m.name}" in _component(script, "Inspector")
-    assert "onText=${setDraft} />" in _component(script, "WorkflowEditor")

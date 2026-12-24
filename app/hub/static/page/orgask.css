@@ -1,0 +1,231 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* OrgAsk: how an agent asks you something. Colours are orgwork.css's. Yellow (the head band and the outline) only
+   says "waits for you"; inside, the card is white and calm, and blue marks what you chose.
+   The layout follows the card's own width. A page with a bar of its own at the bottom sets --oa-foot-bottom. */
+.ow.oa { min-height: 0; padding: 0; background: transparent; container-type: inline-size; }
+.ow.oa[data-alone="true"] { min-height: 100vh; padding: 24px; background: var(--ground); }
+.ow .oa-card { width: 100%; max-width: 1100px; margin: 0 auto; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
+.ow .oa-card:focus-visible, .ow .oa-q h3:focus-visible { outline: 2px solid var(--pen); outline-offset: 4px; }
+.oa-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 24px; border-radius: 14px 14px 0 0; background: var(--ground); }
+.oa-head .oa-who { flex: 1 1 200px; font-weight: 600; }
+.oa-head .oa-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; }
+.oa-body { display: flex; flex-direction: column; gap: 20px; padding: 20px 24px 24px; }
+.ow.oa h2 { font-size: 21px; font-weight: 600; line-height: 1.3; }
+.ow.oa h3 { font-size: 17px; font-weight: 600; line-height: 1.4; }
+.oa-why { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: 70ch; }
+.oa-title { display: flex; flex-direction: column; gap: 8px; }
+.ow.oa .oa-link { min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--go); font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+
+.oa-steps-now { display: none; }
+.oa-steps { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.ow.oa .oa-step { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: center; gap: 0 10px; flex: 1 1 0; min-height: 56px; padding: 6px 8px 8px; border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; background: none; text-align: left; }
+.ow.oa .oa-step:hover { background: var(--ground); }
+.ow.oa .oa-step[aria-current="step"] { border-bottom-color: var(--go); }
+.oa-step i { grid-row: span 2; display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--ink-soft); border-radius: 50%; font-style: normal; font-size: 13px; font-weight: 600; }
+.oa-step[aria-current="step"] i { border-color: var(--go); background: var(--go); color: var(--on-go); }
+.oa-step b { font-weight: 600; font-size: 14px; line-height: 1.3; }
+.oa-step span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; color: var(--ink-soft); }
+.oa-step[data-done="true"] span { color: var(--pass); font-weight: 600; }
+
+/* every step lies in the same cell, so the card is as tall as its tallest step and the footer stays put */
+.oa-stage { display: grid; }
+.oa-stage > * { grid-area: 1 / 1; }
+.oa-stage > [data-on="false"] { visibility: hidden; }
+.oa-q { display: flex; flex-direction: column; gap: 12px; align-self: start; }
+.oa-qhead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.oa-qhead > div { flex: 1 1 260px; }
+.oa-qhead p { font-size: 14px; color: var(--ink-soft); }
+
+.oa-choose { display: flex; flex-direction: column; gap: 8px; max-width: 70ch; }
+.oa-choose[data-has="true"] { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: 16px; max-width: none; }
+.oa-choose[data-compare="true"] { grid-template-columns: minmax(0, 1fr); }
+.oa-choose[data-compare="true"] > .oa-opts { display: none; }
+.oa-opts { display: flex; flex-direction: column; gap: 8px; }
+.oa-opt { border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); }
+.oa-opt:hover { border-color: var(--ink-soft); }
+.oa-opt[data-picked="true"] { border-color: var(--go); background: var(--go-bg); box-shadow: inset 0 0 0 1px var(--go); }
+.oa-opts[data-preview="true"] .oa-opt[data-shown="true"]:not([data-picked="true"]) { border-color: var(--ink-soft); background: var(--ground); }
+.ow.oa .oa-pick { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 0 12px; width: 100%; min-height: 48px; padding: 12px 14px; border: 0; border-radius: 12px; background: none; text-align: left; }
+.oa-mark { width: 20px; height: 20px; margin-top: 2px; border: 2px solid var(--ink-soft); border-radius: 50%; background: var(--card); }
+.oa-pick[role="checkbox"] .oa-mark { border-radius: 5px; }
+.oa-pick[aria-checked="true"] .oa-mark { border: 6px solid var(--go); }
+.oa-pick[role="checkbox"][aria-checked="true"] .oa-mark { display: grid; place-items: center; border-width: 2px; background: var(--go); }
+.oa-pick[role="checkbox"][aria-checked="true"] .oa-mark::after { content: ""; width: 5px; height: 10px; margin-top: -2px; border: solid var(--on-go); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.oa-words { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.oa-label { font-weight: 600; line-height: 1.4; }
+.oa-rec { padding: 0 8px; border-radius: 999px; background: var(--go-bg); color: var(--go); font-size: 13px; font-weight: 600; }
+.oa-opt[data-picked="true"] .oa-rec { background: var(--card); }
+.oa-desc { font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.ow.oa .oa-field { display: block; width: 100%; min-height: 44px; padding: 10px 12px; border: 1.5px solid var(--ink-soft); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+/* reached by keyboard or script, an option comes to rest above the footer, not behind it */
+.oa-pick, .oa-note, .oa-choose .oa-field { scroll-margin-bottom: 140px; }
+.oa-else > label { display: block; padding: 0 14px 12px 46px; }
+
+/* a preview: one pane beside the options, or all of them side by side */
+.oa-panes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.oa-choose[data-compare="true"] > .oa-panes { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+.ow.oa .oa-pane { display: flex; flex-direction: column; margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.oa-pane figcaption { display: flex; flex-direction: column; justify-content: center; min-height: 56px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--ground); line-height: 1.35; }
+.oa-pane figcaption b { font-weight: 600; font-size: 14px; }
+.oa-pane figcaption span { font-size: 13px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.oa-pbody { height: 300px; overflow: auto; }
+.oa-pane[data-full="true"] .oa-pbody { height: auto; max-height: 300px; }
+.oa-pane > button { margin: 10px; }
+/* the chosen one in compare: pressed buttons turn light, which would leave white words on it */
+.ow.oa .ow-btn.oa-choosethis[data-main="true"] { background: var(--go); border-color: var(--go); color: var(--on-go); }
+.ow.oa .oa-pbody pre { margin: 0; padding: 12px 14px; font: 400 13px/1.7 var(--font-mono); white-space: pre; width: max-content; min-width: 100%; }
+.ow.oa .oa-lines { padding: 8px 0; font: 400 13px/1.7 var(--font-mono); }
+.ow.oa .oa-lines { width: max-content; min-width: 100%; }
+.oa-lines > span { display: block; padding: 0 14px 0 30px; white-space: pre; }
+.oa-lines i { display: inline-block; width: 16px; margin-left: -16px; font-style: normal; font-weight: 600; }
+.oa-lines [data-tone="add"] { background: var(--pass-bg); color: var(--pass); }
+.oa-lines [data-tone="del"] { background: var(--fail-bg); color: var(--fail); }
+.oa-note { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 70ch; }
+.oa-note label, .oa-note .oa-field { width: 100%; }
+
+.oa-review { align-self: start; display: flex; flex-direction: column; gap: 8px; }
+.oa-review ul { max-width: 70ch; }
+.oa-review li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.oa-review li small { grid-column: 1 / -1; font-size: 13.5px; color: var(--ink-soft); }
+.oa-review li b { font-weight: 600; }
+.oa-review li em { grid-column: 1; font-style: normal; font-size: 14px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.oa-review li b[data-missing="true"] { color: var(--back); }
+.oa-review li button { grid-column: 2; grid-row: 2; }
+
+.oa-cover { font-size: 14px; color: var(--ink-soft); max-width: 70ch; }
+.oa-foot { display: flex; flex-direction: column; gap: 10px; padding: 14px 24px; border-top: 1px solid var(--line); border-radius: 0 0 14px 14px; background: var(--card); }
+.oa-open { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.oa-open label { flex: 1 1 320px; font-size: 14px; font-weight: 600; }
+.oa-open label .oa-field { margin-top: 4px; font-weight: 400; }
+.oa-open small { flex-basis: 100%; font-size: 13px; color: var(--ink-soft); }
+.oa-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.oa-reason { flex: 1 1 140px; margin-left: auto !important; text-align: right; font-size: 14px; color: var(--back); }
+.oa-go { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-left: auto; }
+.oa-reason + .oa-go { margin-left: 0; }
+.ow.oa .ow-btn:disabled { border-style: dashed; border-color: var(--ink-soft); background: var(--card); color: var(--ink-soft); box-shadow: none; cursor: default; }
+.ow.oa .ow-btn[aria-expanded="true"], .ow.oa .ow-btn[aria-pressed="true"] { background: var(--ground); box-shadow: inset 0 0 0 1px var(--ink); }
+.oa-foot > .oa-open { order: 1; }
+.oa-waits { order: 2; font-size: 13.5px; color: var(--ink-soft); }
+
+/* where you answer stays in view: a long question scrolls behind it */
+.oa-foot:not(:has(.oa-go[data-stack="true"])) { position: sticky; bottom: var(--oa-foot-bottom, 0px); z-index: 1; }
+
+/* sent: quiet, no yellow left */
+.ow .oa-card[data-sent="true"] { border: 1px solid var(--line); }
+.oa-done { display: flex; flex-direction: column; gap: 10px; padding: 16px 24px; }
+.oa-done header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.oa-done header b { flex: 1 1 240px; font-weight: 600; }
+.oa-done header span { font-size: 13.5px; color: var(--pass); font-weight: 600; }
+.oa-done li { display: flex; flex-wrap: wrap; gap: 0 8px; padding: 4px 0; overflow-wrap: anywhere; }
+.oa-done li span { color: var(--ink-soft); }
+.oa-done li em { flex-basis: 100%; font-style: normal; font-size: 14px; color: var(--ink-soft); }
+
+/* one line of a list */
+.oa-stack { display: flex; flex-direction: column; gap: 12px; max-width: 900px; margin: 0 auto; }
+
+/* in the list of work: a yellow strip of the card it is in, not a card in a card */
+
+@container (max-width: 640px) {
+  .oa-head, .oa-body, .oa-foot, .oa-done { padding-inline: 14px; }
+  .oa-steps-now { display: block; }
+  .ow.oa .oa-steps-now { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); font-weight: 600; text-align: left; }
+  .oa-steps-now i { width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+  .oa-steps-now[aria-expanded="true"] i { transform: translateY(2px) rotate(225deg); }
+  .oa-steps { display: none; flex-direction: column; margin-top: -16px; border: 0; }
+  .oa-steps[data-open="true"] { display: flex; }
+  .ow.oa .oa-step { flex: none; border: 0; border-radius: 8px; }
+  .ow.oa .oa-step[aria-current="step"] { background: var(--go-bg); }
+  .oa-stage > [data-on="false"] { display: none; }
+  /* the options and the pane share one column, and the pane sits under the option it shows */
+  .oa-choose[data-has="true"] { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+  .oa-choose[data-has="true"] > .oa-opts { display: contents; }
+  .oa-choose[data-has="true"] > .oa-panes { order: var(--ord); }
+  .oa-choose[data-compare="true"] > .oa-opts { display: none; }
+  .oa-choose[data-compare="true"] > .oa-panes { grid-template-columns: minmax(0, 1fr); }
+  .oa-pbody { height: 240px; }
+  .oa-foot { position: sticky; bottom: var(--oa-foot-bottom, 0px); z-index: 1; max-height: 80vh; overflow-y: auto; }
+  /* stacked choices are too tall to stick: they would cover what you are allowing. What they open goes below them */
+  .oa-foot:has(.oa-go[data-stack="true"]) { position: static; max-height: none; }
+  /* in a footer that sticks, a field opens above the bar, so the bar stays where your thumb is */
+  .oa-foot:not(:has(.oa-go[data-stack="true"])) > .oa-open { order: -1; }
+  .oa-bar > .oa-go { order: 3; }
+  .oa-reason { order: -1; flex-basis: 100%; text-align: left; }
+  .oa-reason:empty { display: none; }
+  .oa-bar > .oa-go[data-stack="true"] { flex-basis: 100%; flex-direction: column; }
+  /* stacked choices sit right under what Deny opens; the quiet links go below them */
+  .oa-bar:has(> .oa-go[data-stack="true"]) > .oa-link { order: 4; }
+  .oa-review li button { grid-row: auto; grid-column: 2; }
+}
+@container (max-width: 640px) { .oa-back { order: 3; } .oa-bar > .oa-go { margin-left: auto; } }
+@media (max-width: 640px) { .ow.oa[data-alone="true"] { padding: 8px; } }
+
+/* on a phone the bar that stays is one row; a wait with an end keeps its meter */
+@media (max-width: 759px) {
+  .oa-foot:not(:has(.oa-go[data-stack="true"], .oa-open)) { padding-block: 8px; }
+  .oa-foot:not(:has(.oa-go[data-stack="true"], .oa-open)) > .oa-waits:not(:has(.oa-meter)) { display: none; }
+}
+
+/* a wait with an end */
+.oa-meter { display: inline-block; width: 64px; height: 8px; margin-right: 8px; border: 1.5px solid var(--ink-soft); border-radius: 999px; overflow: hidden; vertical-align: middle; }
+.oa-meter span { display: block; height: 100%; background: var(--ink-soft); }
+.oa-meta { align-items: center; }
+.oa-meta a, .oa-done p a { display: inline-flex; align-items: center; min-height: 32px; }
+.ow .oa-card a { color: inherit; text-underline-offset: 3px; }
+.oa-done header span[data-tone="soft"] { color: var(--ink-soft); }
+
+/* a merge or a device that waits for your word: what it covers, for how long, your words */
+.ow .oa-plain { border: 0; padding: 0; margin: 0; } .oa-plain legend { font-weight: 600; padding: 0 0 8px; }
+.ow .oa-num { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; } .ow input.oa-num { width: 6em; }
+/* a drafted workflow change keeps the record's card */
+.ow .oa-card:has(.oa-dec .oa-badge[data-done="true"]) { border: 1px solid var(--line); }
+.ow .oa-card:has(.oa-dec .oa-badge[data-done="true"]) .oa-head { background: none; }
+.oa-dec { gap: 10px; }
+.oa-dstate { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.oa-badge { padding: 0 10px; border-radius: 999px; background: var(--ground); color: var(--ink); font-size: 13px; font-weight: 600; }
+.oa-badge[data-done="true"] { background: var(--ground); color: var(--ink); }
+.oa-label2 { display: flex; flex-direction: column; gap: 4px; max-width: 70ch; font-size: 14px; font-weight: 600; }
+.oa-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ow.oa .oa-whynot { flex: 1 1 200px; width: auto; }
+
+/* Needs you: the one window for everything that waits for you. The bell opens it; it opens by itself when something new comes.
+   On the left what waits, on the right one of them, whole. */
+.ny-head { display: flex; align-items: center; gap: 8px 14px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+.ny-head h2:focus, .ny-one:focus { outline: none; }
+.ny-status { flex: 1 1 auto; min-width: 0; font-size: 14px; color: var(--ink-soft); }
+.ny-split { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; }
+.ny-split[data-one="true"] { grid-template-columns: minmax(0, 1fr); }
+.ny-split[data-one="true"] > .ny-list { display: none; }
+.ow .ny-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 10px; overflow-y: auto; list-style: none; border-right: 1px solid var(--line); background: var(--ground); }
+.ow .ny-item { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px 10px; align-items: start; width: 100%; min-height: 44px; padding: 10px; border: 0; border-left: 3px solid transparent; border-radius: 10px; background: none; color: var(--ink); text-align: left; font: inherit; cursor: pointer; }
+.ow .ny-item:hover { background: var(--card); }
+.ow .ny-item[aria-current="true"] { border-left-color: var(--go); background: var(--card); }
+.ny-item b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.ny-item small { display: block; font-size: 13px; color: var(--ink-soft); }
+.ny-one { min-width: 0; overflow-y: auto; background: var(--card); }
+.ow .ny-one .oa-card { max-width: none; border: 0; border-radius: 0; }
+.ow .ny-one .oa-head { border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
+.ny-one > .hub-old { padding: 16px 20px; }
+.ny-pager { display: none; }
+.ny-pager .ow-btn { min-width: 56px; font-size: 20px; line-height: 1; }
+.ny-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; padding: 4px 20px; border-top: 1px solid var(--line); background: var(--card); font-size: 14px; color: var(--ink-soft); }
+.ow .ny-foot .ow-back { min-height: 44px; }
+.ny-past { flex: 1; display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; padding: 16px 20px 22px; background: var(--ground); }
+.ny-past > * { flex: none; }
+.ow .ny-past h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.ny-past section { display: flex; flex-direction: column; gap: 10px; }
+.ny-clear { padding: 48px 24px; text-align: center; }
+@media (max-width: 759px) {
+  .ny-split { display: flex; flex-direction: column; }
+  .ow .ny-list { display: none; }
+  .ny-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--ground); font-size: 14px; }
+  .ny-split[data-one="true"] .ny-pager { display: none; }
+  .ny-one { flex: 1; min-height: 0; }
+  .ny-head, .ny-foot { padding-inline: 12px; }
+}
+/* the board draws the window itself; the hub has a dialog */
+.ow .ny { width: min(1120px, 100%); height: min(820px, calc(100vh - 32px)); display: flex; flex-direction: column; border: 1.5px solid var(--ink); border-radius: 16px; background: var(--ground); overflow: hidden; padding: 0; min-height: 0; }
+.ow .ny[data-one="true"] { height: auto; max-height: calc(100vh - 32px); }
+.ow .ny h2 { margin: 0; }
+.ow .ny .ny-head h2 { flex: none; font-size: 20px; font-weight: 600; }
+@media (max-width: 759px) { .ow-veil:has(.ny) { padding: 0; } .ow .ny, .ow .ny[data-one="true"] { height: 100%; max-height: 100vh; border: 0; border-radius: 0; } }
+.ow .oa-card.oa-done { border: 1px solid var(--line); }

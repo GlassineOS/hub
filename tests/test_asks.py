@@ -182,6 +182,52 @@ def test_several_picks_reach_claude_as_one_answer(tmp_path, fake_gh):
     run(go())
 
 
+def test_a_note_and_the_chosen_preview_go_along_as_annotations(tmp_path, fake_gh):
+    """Claude Code's AskUserQuestion takes `annotations` {question: {notes, preview}} and shows both to Claude."""
+    async def go():
+        options = [{"label": "Tea", "description": "", "preview": "-coffee\n+tea"}, {"label": "Coffee", "description": ""}]
+        tool_input = {"questions": [{**QUESTION["questions"][0], "options": options}], "annotations": {"Tea or coffee?": {"notes": "the session's own"}}}
+        event = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": tool_input}
+        async with harness(tmp_path, fake_gh, wait=None) as h, Hook(tmp_path, h.path, event) as hook:
+            token = await h.login()
+            [ask] = await open_asks(h)
+            assert ask["input"]["questions"][0]["options"][0]["preview"] == "-coffee\n+tea", "shown as it was sent"
+            answer = {"verdict": "answer", "answers": {"Tea or coffee?": "Tea"}}
+            for bad in ({"Other?": "x"}, {"Tea or coffee?": 3}, {"Tea or coffee?": "x" * (asks_module.MAX_NOTE + 1)}, "words"):
+                assert not (await h.call(op="ask.answer", token=token, id=ask["id"], **answer, notes=bad))["ok"]
+            reply = await h.call(op="ask.answer", token=token, id=ask["id"], **answer, notes={"Tea or coffee?": " No milk. "})
+            assert reply["ask"]["notes"] == {"Tea or coffee?": "No milk."}
+            updated = (await hook.printed())["hookSpecificOutput"]["updatedInput"]
+            assert updated["annotations"] == {"Tea or coffee?": {"notes": "No milk.", "preview": "-coffee\n+tea"}}
+    run(go())
+
+
+def test_asking_back_closes_the_question_with_your_words(tmp_path, fake_gh):
+    async def go():
+        event = {"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_input": QUESTION}
+        async with harness(tmp_path, fake_gh, wait=None) as h, Hook(tmp_path, h.path, event) as hook:
+            token = await h.login()
+            [ask] = await open_asks(h)
+            for bad in (None, " ", 3, "x" * (asks_module.MAX_REASON + 1)):
+                assert not (await h.call(op="ask.answer", token=token, id=ask["id"], verdict="back", reason=bad))["ok"]
+            h.hubd.agents = None  # the list behind this op reads the real ones' actions, which these lack
+            reply = await h.call(op="interaction.answer", token=token, id=f"a:{ask['id']}", verdict="back", reason="Which is cheaper?")
+            assert reply["ok"] and reply["item"]["status"] == "answered" and reply["item"]["detail"]["state"] == "back"
+            out = (await hook.printed())["hookSpecificOutput"]
+            assert out["permissionDecision"] == "deny" and "updatedInput" not in out
+            assert out["permissionDecisionReason"] == asks_module.ASKED_BACK + "Which is cheaper?"
+    run(go())
+
+
+def test_a_permission_is_not_asked_back_about():
+    async def go():
+        a = Asks()
+        ask = a.add("s", "PermissionRequest", "Bash", {"command": "a"}, None, None, 600)
+        with pytest.raises(AskError):
+            a.answer(ask.id, "back", "why?")
+    run(go())
+
+
 def test_card_ids_arent_reused_after_a_restart():
     async def go():
         first, second = Asks(), Asks()

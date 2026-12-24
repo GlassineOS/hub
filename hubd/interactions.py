@@ -20,6 +20,7 @@ STATUSES = ("pending", "allowed", "always", "denied", "answered", "started", "di
 # Where a page says an answer came from. A claim, checked against the list and shown as such, never trusted for anything.
 WHERE = (*SCREENS, "Needs you", "SessionView")
 ASK_STATUS = {"pending": "pending", "allowed": "allowed", "always": "always", "denied": "denied", "answered": "answered",
+              "back": "answered",  # you asked back: it is closed, and the session has your words
               "terminal": "terminal", "timeout": "timeout", "stopped": "ended"}
 WORK_WAITS = ("offered", "planned", "done", "failed")  # what the old Needs you counted
 WORK_RUNS = ("planning", "starting", "running", "started")

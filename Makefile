@@ -5,7 +5,7 @@ NODE ?= node
 
 .PHONY: check test-env
 check:
-	$(NODE) --check app/hub/static/app.js
+	for f in app/hub/static/app.js app/hub/static/page/*.js; do $(NODE) --check $$f || exit 1; done
 	$(PYTHON) -m pytest -q
 
 # The tests' tools, in .venv (git ignores it; it can always be made again).

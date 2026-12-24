@@ -3,6 +3,7 @@
 **Feature Branch**: `001-hub-app`
 **Created**: 2026-11-06
 **Status**: Draft
+**Changed by**: [014](../014-work-home/spec.md), for the navigation and the phone layout. The rules about reading, writing and asking hold.
 **Input**: "The frame of the hub web app: header and navigation, the phone layout, the rules that hold across every view, and the security and trust rules."
 
 ## Context
@@ -64,9 +65,7 @@ desktop layout comes first.
 
 - The host service cannot be reached: the header says so plainly, and the app shows that
   its data may be out of date.
-- Nothing waits for the maintainer: the "Needs you" button is plain, not yellow.
-- Things wait but none of them blocks: the button is outlined, not yellow; only its count
-  is yellow.
+- Nothing waits for the maintainer: the bell is plain, not yellow, and has no number.
 - A list grows past one screen: it shows a count and loads more only on request.
 - Agent text claims to be the maintainer's approval: it is not treated as one.
 
@@ -81,12 +80,10 @@ that spec's name and number, as in "App frame (001) FR-011".
 
 - **FR-001**: The header shows the navigation: Overview, Roadmap, Work, Knowledge, Notes,
   Sessions, with the current view marked.
-- **FR-002**: The header shows a "Needs you N" button; it is yellow only when N > 0 and
-  something is blocking, outlined when N > 0 and nothing blocks, and plain when N = 0. Its
-  count N is a badge that is yellow and bold whenever N > 0: everything counted waits for
-  the maintainer, workflow decisions (a move's confirm, a start approval, a design to look at,
+- **FR-002**: The header shows a bell with the number of things that wait; it is yellow when
+  N > 0 and plain, without a number, when N = 0. Everything counted waits for the maintainer, workflow decisions (a move's confirm, a start approval, a design to look at,
   a proposed workflow change, a merge) included.
-- **FR-003**: The "Needs you" button opens the Needs you modal from any view.
+- **FR-003**: The bell opens the Needs you modal from any view.
 - **FR-004**: The header shows "＋ New work", which opens Launch with an empty brief.
 - **FR-005**: The header shows the signed-in maintainer and which host service the app is
   connected to, and shows plainly when the host service cannot be reached.
@@ -106,8 +103,8 @@ that spec's name and number, as in "App frame (001) FR-011".
 
 #### Cross-cutting rules
 
-- **FR-011**: Yellow (#ffd86b) marks only things that wait for the maintainer; no other
-  state uses it.
+- **FR-011**: Yellow (#ffd86b) marks only the bell while something waits for the maintainer;
+  nothing else uses it.
 - **FR-012**: Severity is shown by outline, not colour: double = high or failed, heavy =
   medium or blocked, solid = low, dashed = info, running or draft.
 - **FR-013**: Pen blue (#2747b8) marks the one primary agent action of a place (Launch

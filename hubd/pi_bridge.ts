@@ -225,10 +225,20 @@ export default function (pi: any) {
     totals.output = before.context_window.total_output_tokens;
   } catch {}
 
+  // What a tool call was about, for the page's conversation: the short fields hubd's history.py looks for, never what was written.
+  function about(input: any) {
+    const kept: Record<string, string> = {};
+    for (const key of ["description", "command", "file_path", "path", "pattern", "query", "url", "title"]) {
+      if (typeof input?.[key] === "string") kept[key] = input[key].slice(0, 200);
+    }
+    return kept;
+  }
+
   pi.on("message_end", async (event: any, ctx: any) => {
     const message = event.message;
     if (message.role !== "user" && message.role !== "assistant") return;
-    const content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content.filter((b: any) => b.type === "text");
+    const content = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content.filter((b: any) => b.type === "text" || b.type === "toolCall")
+      .map((b: any) => (b.type === "text" ? { type: "text", text: b.text } : { type: "tool_use", name: String(b.name), input: about(b.arguments) }));
     if (config.transcript && content.length) {
       mkdirSync(dirname(config.transcript), { recursive: true, mode: 0o700 });
       appendFileSync(config.transcript, JSON.stringify({ type: message.role, message: { content }, timestamp: new Date().toISOString() }) + "\n", { mode: 0o600 });
@@ -273,8 +283,9 @@ export default function (pi: any) {
     return answers;
   }
 
-  const answered = (answers: unknown) => ({
-    content: [{ type: "text", text: answers ? JSON.stringify({ answers }) : "No answer. Carry on without it, and say that you did." }],
+  // `annotations` are the person's notes and the preview they chose, by question. `why` is what they said instead of answering.
+  const answered = (answers: unknown, annotations?: unknown, why?: string) => ({
+    content: [{ type: "text", text: answers ? JSON.stringify({ answers, ...(annotations ? { annotations } : {}) }) : why || "No answer. Carry on without it, and say that you did." }],
     details: {},
   });
 
@@ -298,7 +309,8 @@ export default function (pi: any) {
                 question: { type: "string" },
                 header: { type: "string" },
                 multiSelect: { type: "boolean" },
-                options: { type: "array", items: { type: "object", required: ["label"], properties: { label: { type: "string" }, description: { type: "string" } } } },
+                options: { type: "array", items: { type: "object", required: ["label"], properties: { label: { type: "string" }, description: { type: "string" },
+                  preview: { type: "string", description: "Optional: what choosing it gives, shown beside the choices, such as a diff, a snippet or a small text sketch. Only for a question with one answer." } } } },
               },
             },
           },
@@ -306,8 +318,7 @@ export default function (pi: any) {
       },
       async execute(_id: string, params: any, signal: AbortSignal, _update: unknown, ctx: any) {
         // A limited session's question is its card's alone: the hook in tool_call already put the answers in.
-        if (params.answers) return answered(params.answers);
-        if (config.locked) return answered(undefined);
+        if (config.locked) return answered(params.answers, params.annotations);
         asking = true;
         const card = new AbortController();
         const screen = new AbortController();
@@ -317,11 +328,11 @@ export default function (pi: any) {
           // Neither half ending with nothing may end the other's wait.
           const never = new Promise<never>(() => {});
           const fromCard = hooks("PermissionRequest", { tool: QUESTION, input: params }, card.signal).then((v) =>
-            v.deny ? { answers: undefined } : v.input?.answers ? { answers: v.input.answers } : never,
+            v.deny ? { answers: undefined, why: v.deny } : v.input?.answers ? { answers: v.input.answers, annotations: v.input.annotations } : never,
           );
           const fromScreen = ctx.hasUI ? terminal(params.questions, ctx, screen.signal).then((answers) => ({ answers })) : never;
-          const { answers } = await Promise.race([fromCard, fromScreen]);
-          return answered(answers);
+          const said: { answers?: unknown; annotations?: unknown; why?: string } = await Promise.race([fromCard, fromScreen]);
+          return answered(said.answers, said.annotations, said.why);
         } finally {
           asking = false;
           card.abort();
