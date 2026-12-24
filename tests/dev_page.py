@@ -375,6 +375,14 @@ def build(work: Path | None, empty: bool, port: int, with_board: str = "", folde
         example_triggers(real, hubd)
     if os.environ.get("PROBLEMS") and not empty:
         example_problems(real)
+    if os.environ.get("TOOLCARD"):  # a session's message that waits for you, with "Always allow"; answering it works here too
+        real.agents.session_id_of = lambda _n: "example"
+        real._asks_first_now = lambda *_a: ["message_session"]
+        real._tell_and_wake = lambda *_a, **_k: None
+        real.decisions.ask_request({"session": "steward", "session_id": "example", "tool": "message_session", "state": None,
+                                    "arguments": {"name": "repo-maintainer-pim", "text": "Please take pim#8 to the point where the person can merge it."},
+                                    "always": {"to": None, "below": True, "covers": "messages to sessions it started"}},
+                                   "steward's workflow state asks you before it calls message_session. Allow lets this one call through once.")
     if os.environ.get("DECISIONS") and not empty:
         real.decisions.request("merge", {"repo": "ui", "number": 96, "head": "4be19a0c2d77" + "0" * 28}, "All checks pass, and the review found nothing open.", "ui-96-review")
         real.decisions.request("go", {"actions": ["reboot", "eye-test"], "session": "any", "device": "tablet"}, "Cold boot with a kernel that can't start, then a normal boot. About 8 minutes.", "images-147", {"runs": 2})

@@ -619,6 +619,83 @@ def test_other_cards_make_no_decision(steward):
         ask = hubd.asks.add("steward", "PreToolUse", "mcp__glassine-hub__comment_pr", {"repo": "hub", "number": 7, "head": HEAD}, None, None, 600)
         return await hubd.request({"op": "ask.answer", "token": login, "id": ask.id, "verdict": "allow"})
     assert asyncio.run(go())["ok"] and store.list() == []
+
+
+# --- "Always allow" on a tool call's card (012 FR-128) ---
+ASKS = ["merge_pr", "message_session", "comment_pr"]
+
+
+@pytest.fixture
+def locked(world, monkeypatch):
+    """A locked session named steward, which started `mine`; `mine` started `below`, and `yours` is the maintainer's own."""
+    hubd, *_rest = world
+    scope = {"session": "steward", "instance": "conversation-4", "tools": ASKS, "persona": None, "asks_first": ASKS}
+    monkeypatch.setattr(Agents, "started_by", lambda _s, n: "steward" if n == "mine" else None, raising=False)
+    monkeypatch.setattr(Agents, "chain_of", lambda _s, n: {"below": ["below", "mine", "steward"]}.get(n, [n]), raising=False)
+    monkeypatch.setattr(Agents, "_scopes_of", lambda _s, _n: [scope], raising=False)
+    monkeypatch.setattr(Agents, "is_session", lambda _s, _n: False, raising=False)
+    monkeypatch.setattr(Agents, "library", type("L", (), {"actions": {}}), raising=False)
+    hook = lambda tool, **a: asyncio.run(hubd._lasting_ask(scope, tool, a))["hookSpecificOutput"]["permissionDecision"]  # noqa: E731
+    return (*world, hook)
+
+
+def waiting(store, tool):
+    return next(r for r in store.list() if r["kind"] == "machine.ask" and r["state"] == "requested" and r["scope"]["tool"] == tool)
+
+
+def test_always_allow_lets_later_calls_through_until_you_end_it(locked):
+    hubd, store, _clock, login, hook = locked
+    assert hook("comment_pr", number=1) == "deny" and hook("comment_pr", number=2) == "deny"
+    first, second = (r for r in store.list() if r["kind"] == "machine.ask")
+    assert first["scope"]["always"]["covers"] == "every call of comment_pr"
+    assert call(hubd, op="interaction.answer", token=login, id=first["id"], verdict="approve", always=True, where="Needs you")["ok"], "as the page sends it"
+    assert store._get(second["id"])["approved"], "one that waited already is answered with it"
+    assert hook("comment_pr", number=3) == "allow" and hubd.asks.use_grant("steward", "comment_pr", {"number": 3})
+    assert hook("message_session", name="yours", text="x") == "deny", "only that tool"
+    [standing] = [r for r in store.list() if r["kind"] == "machine.always"]
+    assert standing["state"] == "current" and "every call of comment_pr" in standing["says"]
+    assert call(hubd, op="decision.end", token=login, id=standing["id"])["ok"]
+    assert hook("comment_pr", number=4) == "deny"
+
+
+def test_always_allow_for_messages_reaches_the_sessions_it_started_and_no_other(locked):
+    hubd, store, _clock, login, hook = locked
+    assert hook("message_session", name="mine", text="a") == "deny"
+    assert call(hubd, op="decision.approve", token=login, id=waiting(store, "message_session")["id"], always=True)["ok"]
+    assert hook("message_session", name="mine", text="b") == hook("message_session", name="below", text="c") == "allow"
+    assert hook("message_session", name="yours", text="d") == "deny"
+    card = waiting(store, "message_session")
+    assert card["scope"]["always"]["covers"] == "messages to yours"
+    assert call(hubd, op="decision.approve", token=login, id=card["id"], always=True)["ok"]
+    assert hook("message_session", name="yours", text="e") == "allow" and hook("message_session", name="other", text="f") == "deny"
+
+
+def test_a_merge_is_never_always_allowed_and_a_session_cant_allow_itself(locked):
+    hubd, store, _clock, login, hook = locked
+    assert hook("merge_pr", **CARD) == "deny"
+    card = waiting(store, "merge_pr")
+    assert card["scope"]["always"] is None
+    assert "each time" in call(hubd, op="decision.approve", token=login, id=card["id"], always=True)["error"]
+    assert not [r for r in store.list() if r["kind"] in ("machine.always", "merge")]
+    hook("comment_pr", number=1)
+    assert call(hubd, op="decision.approve", agent_token="steward-token", id=waiting(store, "comment_pr")["id"], always=True)["denied"]
+    for made in (store.add, store.request):
+        with pytest.raises(DecisionError):
+            made("machine.always", "x", {}, {}) if made == store.add else made("machine.always", {}, "x", "steward")
+
+
+def test_always_allow_ends_with_its_conversation_and_survives_a_restart(locked, tmp_path, monkeypatch):
+    hubd, store, clock, login, hook = locked
+    hook("comment_pr", number=1)
+    call(hubd, op="decision.approve", token=login, id=waiting(store, "comment_pr")["id"], always=True)
+    again = Decisions(tmp_path / "decisions", clock=clock)
+    assert again.always_allows("steward", "conversation-4", "comment_pr", None, False)
+    assert not again.always_allows("steward", "conversation-9", "comment_pr", None, False)
+    again.session_id_of = lambda _n: "conversation-9"
+    [ended] = [r for r in again.list() if r["kind"] == "machine.always"]
+    assert ended["state"] == "ended" and "conversation" in ended["why_ended"]
+
+
 # --- the exact lines the workspace's `dev` sends (tools/devlib.py), over the socket. Any other reply counts as hub down there ---
 def over_the_socket(hubd, tmp_path, line: bytes) -> dict:
     async def go():

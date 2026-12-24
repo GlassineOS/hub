@@ -69,8 +69,11 @@ export function NeedsYouModal({ initial, data, nodes, host, asks, onClose }) {
     return () => { clearTimeout(timer); el.inert = false; };
   }, [id]);
   const close = () => ref.current.close();
+  const n = rows.length, before = useRef(n);
+  // the last one was answered: there is nothing left to look at. Opened with nothing waiting, or on what's past, it stays
+  useEffect(() => { const was = before.current; before.current = n; if (was > 0 && n === 0 && !past) close(); }, [n]);
   const go = (step) => setChosen((rows[at.current + step] || item).id);
-  const n = rows.length, held = rows.filter((r) => r.blocking).length, problems = host ? hostProblems(host).length : 0;
+  const held = rows.filter((r) => r.blocking).length, problems = host ? hostProblems(host).length : 0;
   const status = n ? `${count(n, "thing")} ${n === 1 ? "waits" : "wait"}${held ? `, ${held} ${held === 1 ? "holds" : "hold"} up a session` : ""}` : "Nothing waits";
   const single = !past && n < 2;
   return html`<dialog ref=${ref} class="needs" aria-labelledby="needs-h" data-one=${single ? "true" : "false"} onClose=${() => { forgetSent(); onClose(); }}>

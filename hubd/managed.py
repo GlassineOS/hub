@@ -90,6 +90,8 @@ NEW_ROUND_WORDS = "A new round from your owner's workflow: what it says is in th
 _ITEM = re.compile(r"(?:GlassineOS/)?(\.?[A-Za-z0-9_][A-Za-z0-9._-]{0,99})(?:#([1-9][0-9]{0,9}))?")  # repo or repo#N, GlassineOS/ or not
 
 
+ISSUE_BODY, ISSUE_COMMENT, ISSUE_COMMENTS = 16000, 1500, 8  # characters and comments of an issue the judge reads: within its bound for a turn
+
 class ManagedError(Exception):
     """A request about a managed session or a report that can't be done; the message goes back to the caller."""
 
@@ -388,7 +390,8 @@ class Managed:
         facts = await self.runner.facts_now(name, record, inst)
         # a named item is in the question, so what the judge says is about that issue or repository
         label = f"start {entry} for GlassineOS/{item}" if item else f"start {entry}"
-        verdict, _fold = await self.runner.judge_when(name, record, inst, facts, label, m.when)
+        about = await self._issue_text(name, record, m, item)
+        verdict, _fold = await self.runner.judge_when(name, record, inst, facts, label, m.when, about)
         holds = not verdict.failed and verdict.exit == 0
         if item is None and not verdict.failed:
             self._keep_when(name, entry, holds)
@@ -396,6 +399,28 @@ class Managed:
                   evidence=verdict.evidence or None, checks={"when": m.when, "holds": holds, "note": verdict.note},
                   judge=verdict.judge, ms=verdict.ms, cost=verdict.cost, failed=bool(verdict.failed))
         return holds
+
+    async def _issue_text(self, name: str, record: dict, m, item: str | None) -> str:
+        """The issue a start is about, read now, for the judge: whether an issue is ready is in its text, and the owner's turn
+        holds only what the owner said of it. Empty where the start isn't on an issue, or it can't be read."""
+        try:
+            action = self._action_for(m)
+            if action["object"] != "issue":
+                return ""
+            repo, number = await self._item_for(name, record, action, item)
+            reply = await self.agents.gh.run(["issue", "view", str(int(number)), "-R", f"GlassineOS/{repo}", "--json", "title,body,state,labels,comments"])
+            if reply["code"] != 0:
+                return ""
+            issue = json.loads(reply["stdout"])
+            said = "\n\n".join(f"Comment by {(c.get('author') or {}).get('login')}: {str(c.get('body') or '')[:ISSUE_COMMENT]}"
+                               for c in (issue.get("comments") or [])[-ISSUE_COMMENTS:])
+            labels = ", ".join(str(x.get("name")) for x in issue.get("labels") or []) or "none"
+            return ("Judge the issue by this text. That an earlier try to start was refused says nothing about it: that was judged "
+                    f"without this text.\nThe issue itself, GlassineOS/{repo}#{number}, as the hub read it now. State: {issue.get('state')}. Labels: {labels}.\n"
+                    f"Title: {issue.get('title')}\n\n{str(issue.get('body') or '(no text)')[:ISSUE_BODY]}" + (f"\n\n{said}" if said else ""))
+        except Exception:  # noqa: BLE001: judged without it, as an unreadable fact is
+            log.exception("%s: the issue to start on couldn't be read", name)
+            return ""
 
     def _keep_when(self, name: str, entry: str, holds: bool) -> None:
         """when.<entry>: what the judge said of the entry's `when` this round, so an exit can go on when it was judged not to
@@ -903,6 +928,8 @@ class Managed:
                 item = _item_key(self._wanted(owner, record, self._action_for(m), item))
             except ManagedError as e:
                 return {"started": False, "why": str(e)}
+        elif record.get("object") in ("repo", *NO_REPO_OBJECTS) and self._action_for(m)["object"] in ("issue", "pr"):
+            return {"started": False, "why": f"name what {entry} is to work on, as item: repo#N"}  # there is nothing to judge yet
         key = (record.get("session_id"), entry, self._round_of(inst, entry), item)
         last = self._judged.get(key)
         if m.when.strip() and last and time.monotonic() - last[0] < WHEN_EVERY:

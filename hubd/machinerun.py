@@ -495,13 +495,14 @@ class Runner:
         """The facts an evaluation would see now, for a managed session's `when` (managed.py)."""
         return await self._facts_now(name, record, inst)
 
-    async def judge_when(self, name: str, record: dict, inst, facts: dict, label: str, question: str):
+    async def judge_when(self, name: str, record: dict, inst, facts: dict, label: str, question: str, about: str = ""):
         """Puts one plain-language question to the judge, as the one exit of the state it is in: whether a managed session's
-        `when` holds. The verdict, with the summary fold, as an exit's judgement has them."""
+        `when` holds. The verdict, with the summary fold, as an exit's judgement has them. `about`: the text of the item it is
+        about, as data after the turn, since a turn holds what the session said and not what its tools read."""
         d = inst.definition()
-        return await self._judge(name, record, d, inst.state, facts, [(0, machine.Exit(to=label, decided_by="judge", when=question))])
+        return await self._judge(name, record, d, inst.state, facts, [(0, machine.Exit(to=label, decided_by="judge", when=question))], about)
 
-    async def _judge(self, name, record, d, state, facts, offered):
+    async def _judge(self, name, record, d, state, facts, offered, about=""):
         try:
             table = self._judges()
         except judgelib.ConfigError as e:
@@ -517,7 +518,7 @@ class Runner:
             fold = await summary.update(directory, turn, judge)
             self._folded[key] = digest
         request = judgelib.JudgeRequest(d.name, state, tuple((i, e.to, e.when) for i, e in offered), dict(facts),
-                                        summary.read(directory), turn)
+                                        summary.read(directory), f"{turn}\n\n{about}" if about else turn)
         return await judgelib.decide(table, d.judge, request), fold
 
     def _turn_of(self, name: str, record: dict) -> str:

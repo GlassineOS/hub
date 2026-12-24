@@ -853,6 +853,9 @@ once with the card's id, and a yes lets the same call, with the same arguments, 
 (the hook allows it and the one-call yes is made then). A move to a state that doesn't ask about the tool withdraws the card
 and an unused yes. Allowing a merge records your merge decision for that head only. A planner, a locked session that
 can post, and a read-only one never see them. Full sessions list every tool, as they do any other. A test reads every action's grant for this.
+"Always allow" on such a card (`machine.always`, made only from a login's answer) lets that conversation's later calls of that tool through
+without a card, until you end it: from then on nothing but the session's own judgement and what the tool itself refuses stands between
+outsiders' text it reads and that tool. A merge never offers it, and for messages it covers only the sessions it started, or the one named.
 They are marked as hard to undo. What they refuse is checked in the app, on the text GitHub has at that moment and not on the work store's:
 
 - **A guard on what was read.** `get_issue` returns a `version`, a hash of the title and body. `edit_issue` and `tick_item` need it as `expected`,

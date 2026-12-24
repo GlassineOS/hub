@@ -237,7 +237,8 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         move = p(r, "move")
         if move not in ("approve", "deny", "end"):
             raise BadRequest(f"can't {move} a decision")
-        return (await hubd.call(op=f"decision.{move}", token=token, id=p(r, "id"), words=b.get("words"), scope=b.get("scope"), ends=b.get("ends"), why=b.get("why")))["decision"]
+        return (await hubd.call(op=f"decision.{move}", token=token, id=p(r, "id"), words=b.get("words"), scope=b.get("scope"), ends=b.get("ends"), why=b.get("why"),
+                                always=b.get("always") is True))["decision"]
 
     async def device_holding(_r, b, token):
         if not isinstance(b.get("holding"), bool):
@@ -500,7 +501,7 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         return reply
 
     async def interaction_answer(r, b, token):
-        fields = {k: b.get(k) for k in ("verdict", "reason", "answers", "notes", "words", "scope", "ends", "why", "where", "indexes", "index", "found", "changes")}
+        fields = {k: b.get(k) for k in ("verdict", "reason", "answers", "notes", "words", "scope", "ends", "why", "where", "indexes", "index", "found", "changes", "always")}
         return {"item": (await hubd.call(op="interaction.answer", token=token, id=p(r, "id"), **fields))["item"]}
 
     async def agent_actions(r, _b, token):

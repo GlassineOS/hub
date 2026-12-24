@@ -895,6 +895,38 @@ def test_an_on_request_when_is_judged_at_most_once_a_minute(hub):
     asyncio.run(go())
 
 
+def test_the_judge_reads_the_issue_itself_not_only_what_the_owner_said_of_it(hub):
+    """The first real maintainer could never start an implementor: the judge saw its turn, and the issue's text was in none of it."""
+    h, a, judge = hub
+
+    async def go():
+        name = await owner(h, a)
+        ran = []
+
+        async def run(argv, stdin=None, timeout=None, token=None):
+            ran.append(argv)
+            return {"code": 0, "stderr": "", "stdout": json.dumps({"title": "Restore is undone", "body": "A restore must survive a sync." + "x" * 40_000,
+                    "state": "OPEN", "labels": [{"name": "bug"}], "comments": [{"author": {"login": "ann"}, "body": "Agreed."}]})}
+        a.gh.run = run
+        await op(h, "managed.start", token(a, name), entry="asked")
+        seen = judge.asked[-1]
+        assert "A restore must survive a sync." in seen and "Comment by ann: Agreed." in seen and "State: OPEN. Labels: bug" in seen
+        assert len(seen) < 30_000 and [x for x in ran if x[:2] == ["issue", "view"]][-1][2:5] == ["7", "-R", "GlassineOS/boot"]
+        body = seen.index("A restore must")
+        assert seen.index("<<<TURN") < body < seen.index("TURN", seen.index("<<<TURN") + 8), "as data, between the marks"
+    asyncio.run(go())
+
+
+def test_an_issue_that_cant_be_read_is_judged_without_it(hub):
+    h, a, judge = hub
+
+    async def go():
+        name = await owner(h, a)
+        got = await op(h, "managed.start", token(a, name), entry="asked")
+        assert got["ok"] and not got["started"] and "The issue itself" not in judge.asked[-1]
+    asyncio.run(go())
+
+
 def test_the_sweep_passes_over_a_record_that_isnt_an_object(hub):
     h, a, _ = hub
 

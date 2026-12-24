@@ -151,6 +151,8 @@ that spec's name and number, as in "App frame (001) FR-011".
   the maintainer is typing and over the Steward's own sheet on a phone. Focus goes to the
   heading, so a key meant for the field can't answer the card. Another open dialog still
   holds it back until it closes.
+- **FR-027**: Needs you closes by itself when the last thing in it is answered. Opened with nothing waiting, or on what
+  was allowed and answered, it stays open.
 
 ### Key Entities
 
