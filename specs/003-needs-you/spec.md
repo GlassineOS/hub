@@ -153,6 +153,10 @@ that spec's name and number, as in "App frame (001) FR-011".
   holds it back until it closes.
 - **FR-027**: Needs you closes by itself when the last thing in it is answered. Opened with nothing waiting, or on what
   was allowed and answered, it stays open.
+- **FR-028**: A question that asks nothing (a stand-in for words, or only one answer to choose) isn't shown. The session is
+  told why at once, and to ask properly or carry on.
+- **FR-029**: When the card the maintainer is looking at goes without their answer, Needs you says that it is no longer
+  needed and why, until they have read it. It doesn't close or change to another card by itself.
 
 ### Key Entities
 

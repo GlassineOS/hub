@@ -3,7 +3,7 @@
 // when something new comes. What waits is listed on the left; one of them stands on the right, whole.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { count, handledWords, KIND_LABEL, useModal, waitedWords, hostProblems } from "../app.js";
-import { AskCard, askedOf, forgetSent, whoName } from "./ask.js";
+import { AskCard, askedOf, forgetSent, wentWhy, whoName } from "./ask.js";
 import { Face, forWords, sessionHref, titleOf, waitingOf, whoOf } from "./frame.js";
 
 // What holds up a session comes first, the oldest first; then decisions, suggested work and results.
@@ -45,6 +45,7 @@ export function NeedsYouModal({ initial, data, nodes, host, asks, onClose }) {
     || (initial.prompted && rows.find((r) => initial.shown.includes(r.id))) || rows[0]; return first ? first.id : null; });
   const [past, setPast] = useState(!!initial.past);
   const [said, setSaid] = useState("");
+  const [left, setLeft] = useState(null), stay = useRef(false); // the one you were looking at went by itself: it says why until you have read it
   const seen = useRef(new Map()); // id → how it was when this view first showed it
   for (const r of [...data.items, ...data.grants]) if (!seen.current.has(r.id)) seen.current.set(r.id, r.status);
   useModal(ref);
@@ -60,6 +61,8 @@ export function NeedsYouModal({ initial, data, nodes, host, asks, onClose }) {
     if (one.current) one.current.scrollTop = 0;
     if (rows.some((r) => r.id === was)) { setSaid(""); return undefined; } // you went to another one yourself
     const gone = data.items.find((r) => r.id === was) || data.grants.find((r) => r.id === was);
+    const why = wentWhy(gone);
+    if (why) { stay.current = true; setLeft({ title: askedOf(gone), why }); setSaid(`${askedOf(gone)} No longer needed. ${why}`); setChosen(id); return undefined; }
     setSaid(gone ? `${askedOf(gone)} ${handledWords(gone)}.` : "The last one no longer waits.");
     setChosen(id);
     const el = one.current;
@@ -71,8 +74,10 @@ export function NeedsYouModal({ initial, data, nodes, host, asks, onClose }) {
   const close = () => ref.current.close();
   const n = rows.length, before = useRef(n);
   // the last one was answered: there is nothing left to look at. Opened with nothing waiting, or on what's past, it stays
-  useEffect(() => { const was = before.current; before.current = n; if (was > 0 && n === 0 && !past) close(); }, [n]);
-  const go = (step) => setChosen((rows[at.current + step] || item).id);
+  useEffect(() => { const was = before.current; before.current = n; if (was > 0 && n === 0 && !past && !stay.current) close(); }, [n]);
+  const read = () => { stay.current = false; setLeft(null); if (!n) close(); };
+  const choose = (to) => { stay.current = false; setLeft(null); setChosen(to); };
+  const go = (step) => choose((rows[at.current + step] || item).id);
   const held = rows.filter((r) => r.blocking).length, problems = host ? hostProblems(host).length : 0;
   const status = n ? `${count(n, "thing")} ${n === 1 ? "waits" : "wait"}${held ? `, ${held} ${held === 1 ? "holds" : "hold"} up a session` : ""}` : "Nothing waits";
   const single = !past && n < 2;
@@ -82,10 +87,12 @@ export function NeedsYouModal({ initial, data, nodes, host, asks, onClose }) {
       <button type="button" class="ow-btn" data-plain="true" onClick=${close}>${n ? "Later" : "Close"}</button></div>
     <div class="ow-sr" role="status">${said}</div>
     ${past ? html`<${Past} data=${data} seen=${seen.current} asks=${asks} leave=${close} />` : html`<div class="ny-split" data-one=${single ? "true" : "false"}>
-      <ul class="ny-list" aria-label="What waits for you">${rows.map((r) => html`<li key=${r.id}><button type="button" class="ny-item" aria-current=${r.id === id ? "true" : "false"} onClick=${() => setChosen(r.id)}>
+      <ul class="ny-list" aria-label="What waits for you">${rows.map((r) => html`<li key=${r.id}><button type="button" class="ny-item" aria-current=${r.id === id && !left ? "true" : "false"} onClick=${() => choose(r.id)}>
         <${Face} node=${r.node || { persona: r.persona, live: "waits" }} live=${false} /><span><b>${askedOf(r)}</b><small>${whoName(r)} · ${r.node ? forWords(r.node.seconds) : `waiting ${waitedWords(r.waited)}`}</small></span></button></li>`)}</ul>
       <div class="ny-pager"><button type="button" class="ow-btn" data-plain="true" aria-label="The one before" disabled=${at.current <= 0} onClick=${() => go(-1)}>‹</button><span>${at.current + 1} of ${n}</span><button type="button" class="ow-btn" data-plain="true" aria-label="The one after" disabled=${at.current >= n - 1} onClick=${() => go(1)}>›</button></div>
-      <div class="ny-one" ref=${one} tabindex="-1" aria-label="What is asked">${!item ? html`<p class="ny-clear">Nothing waits for you. Sessions keep working, and anything new shows up here.</p>`
+      <div class="ny-one" ref=${one} tabindex="-1" aria-label="What is asked">${left ? html`<div class="ow oa"><article class="oa-card"><div class="oa-body"><div class="oa-title"><h2>${left.title}</h2><p><b>No longer needed.</b> ${left.why}</p></div></div>
+          <footer class="oa-foot"><div class="oa-bar"><div class="oa-go"><button type="button" class="ow-btn" data-main="true" onClick=${read}>${n ? "Go on to what waits" : "Close"}</button></div></div></footer></article></div>`
+        : !item ? html`<p class="ny-clear">Nothing waits for you. Sessions keep working, and anything new shows up here.</p>`
         : item.kind === "terminal" ? html`<${InTerminal} key=${id} item=${item} leave=${close} />` : html`<${AskCard} key=${id} item=${item} where="Needs you" reload=${asks.reload} />`}</div></div>`}
     <div class="ny-foot"><button type="button" class="ow-back" aria-expanded=${past ? "true" : "false"} onClick=${() => setPast(!past)}>${past ? "Back to what waits" : "What you allowed and answered"}</button>
       ${problems > 0 && html`<a href="#/status" onClick=${close}>${count(problems, "host problem")}</a>`}</div>

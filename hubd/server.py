@@ -41,7 +41,7 @@ from .instances import MAX_ASKED
 from .machine import START_ON
 from .agents import MAX_ALSO, MAX_NOTES, NOTES_TOOL, PLANNER_MODELS, RESULTS as RESULTS_WORDS, SCREENS, AgentError, Agents, Library, _full, load_environment, screen_of, validate, with_also
 from .apps import AppError, Apps, Creation, is_write
-from .asks import GRANT_LIFE, MAX_INPUT, QUESTION_TOOL, TOOL_PREFIX, AskError, Asks
+from .asks import GRANT_LIFE, MAX_INPUT, QUESTION_TOOL, TOOL_PREFIX, AskError, Asks, asks_nothing
 from .ghpolicy import ORG, Refused, check, is_merge, merge_request
 from .ghrun import Gh
 from .health import Health
@@ -786,6 +786,8 @@ class Hubd:
     async def _before_asking(self, scope: dict, tool, tool_input) -> str | None:
         """Why this isn't worth your time: said at once, and nothing comes up."""
         name = tool.removeprefix(TOOL_PREFIX) if isinstance(tool, str) else None
+        if name == QUESTION_TOOL:
+            return asks_nothing(tool_input)
         if name not in (scope.get("asks_first") or ()):
             return None
         # A card has to show all of it, and this session has no terminal prompt to fall back on.

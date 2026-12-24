@@ -86,3 +86,13 @@ def test_a_tool_calls_card_offers_always_only_where_the_hub_does():
     assert 'd.kind === "machine.ask" && d.scope.always && html`<button' in ASK and "send({ ...a.body, always: true })" in ASK
     fields = re.search(r"async def interaction_answer.*?fields = .*? in \((.*?)\)\}", (STATIC.parent / "web.py").read_text(), re.S)[1]
     assert '"always"' in fields, "and the web API hands it on"
+
+
+@needs_node
+def test_a_card_that_went_by_itself_says_why_and_one_you_answered_doesnt():
+    source = re.search(r"^export (function wentWhy\(.*?^})$", ASK, re.S | re.M).group(1).replace("sent = SENT", "sent")
+    row = {"id": "d-1", "kind": "decision", "status": "denied", "handled": None, "detail": {"why_ended": "withdrawn: the implementor is running."}}
+    calls = [(row, []), (row, ["d-1"]), ({**row, "handled": {"by": "me"}}, []), ({**row, "status": "pending"}, []), (None, [])]
+    script = source + "\nconsole.log(JSON.stringify([" + ", ".join(f"wentWhy({json.dumps(r)}, new Set({json.dumps(s)}))" for r, s in calls) + "]));"
+    got = json.loads(subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout)
+    assert got == ["The implementor is running.", None, None, None, None]

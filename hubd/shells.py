@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import json
+import logging
 import os
 import pty
 import re
@@ -18,8 +19,11 @@ import shutil
 import signal
 import struct
 import subprocess
+import tempfile
 import termios
 from pathlib import Path
+
+log = logging.getLogger("hubd")
 
 TMUX_SERVER = "glassine-hub"
 PASTE_SETTLE = 0.4  # seconds
@@ -93,6 +97,10 @@ def frame(kind: int, payload: bytes = b"") -> bytes:
     return _HEADER.pack(kind, len(payload)) + payload
 
 
+def _tmux_quote(value: str) -> str:
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
 def _check_name(name) -> str:
     if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
         raise ShellError("a session name is 1-40 letters, digits, _ or -")
@@ -104,6 +112,7 @@ class Shells:
         self.program = program
         self.env = dict(env or {})
         self.default_cwd = default_cwd or str(Path.home())
+        self._private: Path | None = None
 
     def available(self) -> bool:
         return shutil.which(self.program) is not None
@@ -139,22 +148,40 @@ class Shells:
             raise ShellError(f"no such directory: {cwd}")
         shell = os.environ.get("SHELL", "/bin/sh")
         args = ["new-session", "-d", "-s", name, "-c", cwd, "-x", "120", "-y", "40"]
-        for key, value in {**self.env, "GLASSINE_HUB_SESSION": name}.items():  # the name `dev --as` defaults to
-            args += ["-e", f"{key}={value}"]
+        env = {**self.env, "GLASSINE_HUB_SESSION": name}  # the name `dev --as` defaults to
         if command:
             if not isinstance(command, str):
                 raise ShellError("command must be text")
             # A login shell, so the session gets the user's normal environment; the shell
             # stays when the command ends, with its output still on screen.
             script = f"{command}\nexec {shlex.quote(shell)} -l"
-            args += [shell, "-lc", script]
+            run = [shell, "-lc", script]
         else:
-            args += [shell, "-l"]
-        rc, _, err = await self._tmux(*args)
+            run = [shell, "-l"]
+        # The environment holds a token, and any account on the computer can read a command line: the tmux server keeps its
+        # first one for as long as it runs. So it goes by a file only this account can read, which the shell removes.
+        folder = self._folder()
+        fd, path = tempfile.mkstemp(dir=folder, prefix=f"{name}-")
+        with os.fdopen(fd, "w") as f:  # 0600, by mkstemp
+            f.writelines(f"export {k}={shlex.quote(str(v))}\n" for k, v in env.items())
+        rc, _, err = await self._tmux(*args, "/bin/sh", "-c", '. "$0"; rm -f -- "$0"; exec "$@"', path, *run)
         if rc != 0:
+            Path(path).unlink(missing_ok=True)
             raise ShellError(err.strip() or "tmux failed")
+        # for a window opened in it later: on stdin, for the same reason
+        lines = "".join(f"set-environment -t {name} {k} {_tmux_quote(str(v))}\n" for k, v in env.items() if "\n" not in str(v))
+        rc, _, err = await self._tmux("source-file", "-", stdin=lines.encode())
+        if rc != 0:
+            log.warning("%s: a new window in it won't have the hub's environment: %s", name, err.strip()[:200])
         await self._terminal_options()
         return {"name": name}
+
+    def _folder(self) -> Path:
+        """Where a shell's environment waits for it: in memory where the system has such a place, and only this account's."""
+        if self._private is None or not self._private.is_dir():
+            runtime = os.environ.get("XDG_RUNTIME_DIR")
+            self._private = Path(tempfile.mkdtemp(prefix="glassine-hub-env-", dir=runtime if runtime and os.path.isdir(runtime) else None))
+        return self._private
 
     async def _terminal_options(self) -> None:
         """The same terminal whatever the host's tmux config says, and again for each new server."""

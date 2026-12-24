@@ -748,7 +748,8 @@ class Managed:
             if action["object"] in machine.START_ON and action.get("when_held", "ask") != "beside":
                 holder = self.agents.foreign_holder(action["object"], item[0], item[1], self.agents.chain_of(owner))
             self._ask_above(owner, record, inst, entry, m, extra, item_key, holder, item)
-            raise ManagedError(f"{m.workflow} holds more than {owner} does ({_words(extra)}): it waits for an approval above {owner}")
+            raise ManagedError(f"{m.workflow} holds more than {owner} does ({_words(extra)}): it waits for an approval above {owner}. "
+                               "That is asked for already, and it starts by itself once given: don't report it, and don't call again.")
         capped = machine.cap(child_grant, owner_grant, allowed)
         head = await self._head(*item) if action["object"] == "pr" else None
         wants_checks = "checks" in m.with_ or "checks.failing" in m.with_ or "{checks}" in self.template(m)
@@ -1135,6 +1136,9 @@ class Managed:
         if len([r for r in self.log.reports(from_sid=sid, state="open") if r["kind"] != "approval"]) >= MAX_OPEN:
             raise ManagedError(f"you have {MAX_OPEN} reports waiting for an answer: wait for one")
         chain, parent = [name], None
+        if forward is None and action is None and (start := self._asked_already(sid, f"{evidence}\n{proposal}")):
+            raise ManagedError(f"starting {start} waits for a yes already, and it starts by itself once that is given. A report would ask for "
+                               "the same thing twice, so nothing was sent. End your turn: the hub wakes you.")
         if forward is not None:
             original = self.log.get_report(forward)
             if not original or original["to_sid"] != sid or original["state"] != "open":
@@ -1156,6 +1160,18 @@ class Managed:
             self._card(report, name, sid, TYPE_REPORT, f"Report from {name}: a {kind} sent up through {' › '.join(chain)}",
                        self._card_words(report), **self._card_action(report))
         return {"id": report["id"], "to": to_name, **({"proposes": does(proposed)} if proposed else {})}
+
+    def _asked_already(self, sid, text: str) -> str | None:
+        """The start this report is about, where its approval is asked for and still waits: the item by name, or the entry
+        for a start without one."""
+        for r in self.log.reports(from_sid=sid, state="open") if sid else ():
+            a = r.get("action") or {}
+            if r["kind"] != "approval" or a.get("type") != "start" or a.get("owner_sid") != sid:
+                continue
+            named = a.get("item") or a.get("entry")
+            if named and re.search(rf"(?<![\w-]){re.escape(named)}(?![\w-])", text):
+                return f"{a['entry']} for {a['item']}" if a.get("item") else a["entry"]
+        return None
 
     def _proposed(self, name: str, raw, reasons: str) -> dict:
         """A report's proposed action as it is kept (FR-055), checked against the instance it names as it stands now: its own

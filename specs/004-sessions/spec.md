@@ -168,6 +168,9 @@ that spec's name and number, as in "App frame (001) FR-011".
   "Resume a past session" (opens Worktrees (015)).
 - **FR-031**: A session without an item of its own is listed by where it works and as what ("pim maintainer"), never by
   the words of the button that started it.
+- **FR-032**: An idle session says what it waits for where that is known ("Waiting for GitHub's checks on pim#12", "Waiting for
+  its engineer"), and "Idle" only where nothing is.
+- **FR-033**: Every session can be stopped, and its workflow opened, from the top of its page, in its chat as in its terminal.
 - **FR-030**: On a phone, the tree is a list that drills into an owner; a session opens alone,
   with switches to its owner, the sessions under it and its siblings.
 

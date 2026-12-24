@@ -398,6 +398,9 @@ def build(work: Path | None, empty: bool, port: int, with_board: str = "", folde
         said = {"from": "repo-maintainer-pim", "kind": "blocker", "evidence": "1 open issue, 0 open pull requests, no implementor running.", "proposal": "Start the implementor for pim#8, so the fix can begin."}
         real.decisions.approve_request({"type": "report", "session": "repo-maintainer-pim", "session_id": "example", "report": "rp-2", "says": "Report from repo-maintainer-pim", "chain": ["repo-maintainer-pim", "steward"],
             "reports": [said, said], "does": "start repo-maintainer-pim's implementor on pim#8", "proposal_type": "begin", "target": "repo-maintainer-pim"}, "The reporters' own words.")
+        if os.environ.get("WITHDRAW"):  # after so many seconds the hub takes the start's card back, as when it is no longer needed
+            card = next(c for c in real.decisions.open_approvals("repo-maintainer-pim") if c["scope"].get("report") == "rp-1")
+            asyncio.get_running_loop().call_later(float(os.environ["WITHDRAW"]), real.decisions.settle, card["id"], False, "withdrawn: the implementor for pim#8 is running")
     if os.environ.get("DECISIONS") and not empty:
         real.decisions.request("merge", {"repo": "ui", "number": 96, "head": "4be19a0c2d77" + "0" * 28}, "All checks pass, and the review found nothing open.", "ui-96-review")
         real.decisions.request("go", {"actions": ["reboot", "eye-test"], "session": "any", "device": "tablet"}, "Cold boot with a kernel that can't start, then a normal boot. About 8 minutes.", "images-147", {"runs": 2})

@@ -52,4 +52,10 @@ def test_it_is_put_away_with_one_button_and_starts_on_its_heading():
 
 
 def test_it_closes_when_the_last_thing_is_answered():
-    assert "if (was > 0 && n === 0 && !past) close();" in NEEDS, "opened with nothing waiting, or on what is past, it stays"
+    assert "if (was > 0 && n === 0 && !past && !stay.current) close();" in NEEDS, "opened with nothing waiting, or on what is past, it stays"
+
+
+def test_a_card_that_goes_while_you_look_at_it_says_why_until_you_have_read_it():
+    """003 FR-029: one vanished after three seconds, and nothing said what had happened."""
+    assert "const why = wentWhy(gone);" in NEEDS and "No longer needed." in NEEDS
+    assert "const read = () => { stay.current = false; setLeft(null); if (!n) close(); };" in NEEDS

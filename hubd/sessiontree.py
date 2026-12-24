@@ -145,6 +145,45 @@ def strip_words(inst: Instance | None, cards: int, running_under: dict[str, list
     return ((f"{', '.join(held)}" if held else "its turn, or a signal its exits wait on"), nxt)
 
 
+def idle_for(inst: Instance | None, working_under: list[str], prs: list[dict]) -> str:
+    """What a session at its prompt waits for, for "Waiting for …" in a list (004 FR-032), or "" where nothing says. From its
+    workflow's next move: what is known to hold already isn't named."""
+    if working_under:
+        return "its " + " and ".join(working_under)
+    if inst is None:
+        return ""
+    d = inst.definition()
+    if d.states[inst.state].final:
+        return ""
+    pr = next((f"{p['repo']}#{p['number']}" for p in reversed(prs) if p.get("number") and p.get("state") in (None, "OPEN")), None)
+    exits = [e for sid in machine.ancestors(d, inst.state) for e in d.states[sid].exits]
+    first = next((e for e in exits if e.move == "auto" and e.decided_by == "facts"), None)
+    wants = []
+    for text in first.requires if first else ():
+        terms = machine.parse_requires(text).terms
+        if "not " in text or any(_holds_already(t, inst) for t in terms):
+            continue  # one that holds while nothing has happened isn't what it waits for
+        wants.append(next((t.name for t in terms if t.name.startswith("managed.")), terms[0].name))
+    for name in wants:
+        if name.startswith("managed."):
+            return f"its {name.split('.')[1]}"
+    on = f" on {pr}" if pr else ""
+    if "pr.open" in wants and not pr:
+        return "a pull request"
+    for name, words in (("pr.checks", f"GitHub's checks{on}"), ("pr.review", f"a review{on}"), ("pr.merged", f"{pr or 'its pull request'} to be merged"),
+                        ("report.answered", "an answer to its report"), ("design.accepted", "the design to be accepted")):
+        if name in wants:
+            return words
+    return ""
+
+
+def _holds_already(term, inst: Instance) -> bool:
+    bits = term.name.split(".")
+    if bits[0] == "managed" and len(bits) == 3:
+        return term.op == "==" and ((inst.managed.get(bits[1]) or {}).get("returns") or {}).get(bits[2]) == term.value
+    return False
+
+
 def _returned_words(checks: dict) -> str:
     facts = checks.get("returns") if isinstance(checks.get("returns"), dict) else {}
     bits = [str(v) for v in facts.values()]
@@ -411,6 +450,8 @@ def arrange(collected: dict) -> dict:
             names = [k for k in r["sessions"] if nodes[k]["live"] in ("working", "idle", "waits")]
             if names:
                 under[r["name"]] = names
+        busy = [entry for entry, names in under.items() if any(nodes[k]["live"] == "working" for k in names)]
+        n["idle_for"] = idle_for(n.get("_inst"), busy, [i for i in n.get("items") or () if i.get("kind") == "pr"]) if n["live"] == "idle" and not n.get("plain") else ""
         n["waits_for"], n["next"] = ("", "") if n.get("plain") else strip_words(n.get("_inst"), n.get("cards", 0), under, n["live"])
     # roots, in FR-012's order: the Steward, repository maintainers, workflows started from an item, quick tasks by item, shells
     roots = [k for k, n in nodes.items() if not n["parent"]]

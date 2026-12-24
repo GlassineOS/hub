@@ -407,15 +407,29 @@ def test_shell_round_trip(tmp_path, fake_gh, monkeypatch):
     monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path))
     monkeypatch.setenv("SHELL", "/bin/sh")
     name = "t" + uuid.uuid4().hex[:8]
+    secret = "agent-" + uuid.uuid4().hex
 
     async def go():
-        shells = Shells(env={"GLASSINE_HUB_MCP_TOKEN": "agent-secret"}, default_cwd=str(tmp_path))
+        shells = Shells(env={"GLASSINE_HUB_MCP_TOKEN": secret}, default_cwd=str(tmp_path))
         async with Harness(tmp_path, fake_gh, shells) as h:
             token = await h.login()
             assert (await h.call(op="shell.new", token=token, name="bad name"))["ok"] is False
             assert (await h.call(op="shell.new", token=token, name=name))["ok"]
             listed = (await h.call(op="shell.list", token=token))["sessions"]
             assert [s["name"] for s in listed] == [name]
+            # no command line on the computer shows the token, the tmux server's own least of all, and no file keeps it
+            for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+                try:
+                    assert secret.encode() not in cmdline.read_bytes()
+                except OSError:
+                    pass  # it ended, or isn't ours
+            for _ in range(50):
+                if not list(shells._folder().iterdir()):
+                    break
+                await asyncio.sleep(0.05)
+            assert not list(shells._folder().iterdir())
+            _rc, later, _err = await shells._tmux("show-environment", "-t", name, "GLASSINE_HUB_MCP_TOKEN")
+            assert later.strip() == f"GLASSINE_HUB_MCP_TOKEN={secret}", "a window opened later has it too"
 
             async def attach():
                 r, w = await asyncio.open_unix_connection(str(h.path))
@@ -428,7 +442,7 @@ def test_shell_round_trip(tmp_path, fake_gh, monkeypatch):
             r, w = await attach()
             w.write(frame(FRAME_DATA, b'echo "tok=$GLASSINE_HUB_MCP_TOKEN"; stty size\n'))
             await w.drain()
-            seen = await _read_until(r, b"tok=agent-secret")
+            seen = await _read_until(r, f"tok={secret}".encode())
             w.close()
 
             # the session outlives the client: attach again and it is still there
