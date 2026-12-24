@@ -47,7 +47,7 @@ class Session:
         self.fake.steps = list(steps)
         (self.folder / "settings.json").write_text(json.dumps({"hooks": self.hooks}))
         (self.folder / "pi.json").write_text(json.dumps(self.config))
-        tools = [] if not self.locked else ["--tools", harness.pi_tools(("Read", "Grep", "Glob", "Bash"), "glassine-hub") + ",StructuredOutput,write"]
+        tools = [] if not self.locked else ["--tools", harness.pi_tools(("Read", "Grep", "Glob", "Bash"), "glassine-hub") + ",StructuredOutput,write" + (",AskUserQuestion" if self.config["question"] else "")]
         done = subprocess.run(
             ["pi", "-p", "--offline", "--agent-dir", str(self.agent), "--no-session", "--model", "fake/m", "--no-approve", "--no-context-files",
              "--no-extensions", "--extension", "builtin:mcp", "--extension", str(HUBD / "pi_bridge.ts"), *tools, *extra, "--", "go"],
@@ -82,6 +82,9 @@ def test_the_hubs_hooks_and_files(tmp_path, fake):
     assert "the hub says hello" in json.dumps(fake.requests[0]["messages"])
     said = [json.loads(line) for line in (s.folder / "t.jsonl").read_text().splitlines()]
     assert said[0]["type"] == "user" and said[-1]["message"]["content"][0]["text"] == "all done"
+    # what ran is in it for the page's conversation (014), without what it wrote
+    ran = [b for row in said for b in row["message"]["content"] if b["type"] == "tool_use"]
+    assert ran == [{"type": "tool_use", "name": "bash", "input": {"command": "echo ran > ran"}}]
     status = json.loads((s.folder / "status.json").read_text())
     assert status["context_window"]["total_input_tokens"] == 200 and status["cost"]["total_cost_usd"] > 0
 
@@ -117,3 +120,27 @@ def test_a_bridge_that_cant_start_starts_no_work(tmp_path, fake):
                           env={"PATH": "/usr/bin:/bin:" + str(Path(shutil.which("pi")).parent), "HOME": str(s.folder),
                                "GLASSINE_PI_CONFIG": str(tmp_path / "missing.json")}, stdin=subprocess.DEVNULL)
     assert done.returncode != 0 and fake.requests == []
+
+
+QUESTION = {"questions": [{"question": "Which?", "options": [{"label": "A", "preview": "+ a"}, {"label": "B"}]}]}
+
+
+@pytest.mark.parametrize("locked", [True, False])
+def test_your_notes_and_a_question_asked_back_reach_the_session(tmp_path, fake, locked):
+    s = Session(tmp_path, fake, locked=locked, question=True)
+    print_it = lambda out: shlex.join([sys.executable, "-c", f"print({json.dumps(json.dumps({'hookSpecificOutput': out}))})"])  # noqa: E731
+    name = "PreToolUse" if locked else "PermissionRequest"
+
+    def hook(allow):
+        said = {**QUESTION, "answers": {"Which?": "A"}, "annotations": {"Which?": {"notes": "but small", "preview": "+ a"}}}
+        if locked:
+            out = {"hookEventName": name, **({"permissionDecision": "allow", "updatedInput": said} if allow else {"permissionDecision": "deny", "permissionDecisionReason": "They ask you: why?"})}
+        else:
+            out = {"hookEventName": name, "decision": {"behavior": "allow", "updatedInput": said} if allow else {"behavior": "deny", "message": "They ask you: why?"}}
+        s.hooks[name] = [{"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": print_it(out)}]}]
+    hook(True)
+    results = s.run(("AskUserQuestion", QUESTION), extra=())
+    assert "but small" in results[0] and '"A"' in results[0].replace("\\", "")
+    hook(False)
+    fake.requests.clear()
+    assert "They ask you: why?" in s.run(("AskUserQuestion", QUESTION))[-1]

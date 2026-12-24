@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* What the real Knowledge page needs beyond the board's orgknow.css: long private text that wraps, and lists the board doesn't have. */
+.kn-wrap { overflow-wrap: anywhere; min-width: 0; }
+.ok-claim, .ok-meta small, .ok-op p, .ok-ba p, .ok-buddy p { overflow-wrap: anywhere; }
+.kn-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 80ch; max-height: 40vh; overflow-y: auto; }
+.kn-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kn-line > :first-child { flex: 1 1 240px; }
+.kn-pad { margin: 12px 20px; }
+.ok-map h2.kn-private { border: 1.5px dashed var(--ink); border-radius: 4px; background: none; color: var(--ink); }
+.ok-map h2.kn-private::before { content: "▣ "; }
+.ok-main .ok-acts a.ow-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.ok-detail .hub-old { min-width: 0; overflow-wrap: anywhere; }
+.ok-trayopen li > .kn-wrap { max-height: 3.2em; overflow: hidden; }
+.ok-main .ok-reply:empty { display: none; }
+.ow.ok .ok-chip[disabled] { cursor: default; }
+.ok-tries { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.ow .kn-told { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 44px; padding: 10px 20px; border: 1px solid var(--pass); border-radius: 12px; background: var(--pass-bg); }

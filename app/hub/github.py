@@ -16,8 +16,10 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import diffbudget
+from . import goals
 from . import mergequeue
 from . import openwork
+from . import pieces
 from . import workflowfile
 from .workstore import part_of
 from .hubd_client import ALL_REPOS, CALLER, INSTANCE, SESSION, GhError, Hubd, HubdError
@@ -353,6 +355,95 @@ class GitHub:
                     item["verdict"] = TREE_REVIEWS.get((row or {}).get("reviewDecision")) or verdicts.get(f"{repo}#{number}")
                 item["title"] = (row or {}).get("title")
         return tree
+
+    async def work_home(self, tree: dict) -> dict:
+        """014: the organization's open items and the sessions of `tree` as pieces of work, with each repository's counts."""
+        view = await self.overview()
+        rows = [{"name": r["name"], "title": g["title"], "issues": r["issues"], "prs": r["prs"], "ci": r["ci"], "url": r.get("url")}
+                for g in view["groups"] for r in g["repos"]]
+        prs, issues = await self.prs(None, "open", MAX_OPEN), await self.issues(None, "open", limit=MAX_OPEN)
+        if self._serving():  # the listings carry no bodies, and what an item says it fixes is in its body
+            prs, issues = self.store.with_bodies("pr", "OPEN"), self.store.with_bodies("issue", "OPEN")
+        return {"synced_at": self.sync.status()["synced_at"] if self._serving() else None, "repos": rows,
+                **pieces.arrange(prs, issues, (tree or {}).get("nodes") or {}, part_of)}
+
+    async def goals(self) -> dict:
+        """014: the roadmap as goals: the board's issues, in its order, each with its plan. With nothing on the board, the open
+        issues of the strategy repositories that say when they're done stand in. Those that aren't on the board have item None."""
+        if not self._serving():
+            return {"ready": False, "goals": [], "loose": [], "says": "The work store hasn't synced yet."}
+        board = await self._board()
+        issues = self.store.with_bodies("issue", "OPEN") + self.store.with_bodies("issue", "CLOSED")
+        prs = [p for s in ("OPEN", "MERGED", "CLOSED") for p in self.store.with_bodies("pr", s)]
+        index = goals.Index(issues, prs, part_of)
+        by_ref = {f"{r['repo']}#{r['number']}": r for r in issues}
+        out = []
+        # in the board's own order, across its columns: that's the order order_goal changes
+        for column, item in sorted(((c, i) for c in board.get("columns") or () for i in c["items"]), key=lambda x: x[1].get("at", 0)):
+            row = by_ref.get(f"{item['repo']}#{item['number']}")
+            if row is None or item["kind"] != "Issue":
+                continue
+            subs = [f"{s['repo']}#{s['number']}" for s in item.get("subs") or ()]
+            out.append({**goals.goal(row, index, subs), "version": _version(row["title"], row.get("body") or ""), "stage": column["key"],
+                        "item": item["id"], "note": item.get("note"), "assignees": item["assignees"]})
+        strategy = [r for g in self.config["group"] if g["key"] == "strategy" for r in g["repos"]]
+        have = {g["ref"] for g in out}
+        rest = [r for r in issues if r["repo"] in strategy and r.get("state") == "OPEN" and f"{r['repo']}#{r['number']}" not in have]
+        rest.sort(key=lambda r: r["number"])
+        taken = {p["ref"] for g in out for s in g["steps"] for p in s["parts"]}
+        # an issue that says when it's done is a goal before it's on the board too: adding one must not hide the others
+        for r in rest:
+            if part_of(r.get("body"), r["repo"]) or f"{r['repo']}#{r['number']}" in taken:
+                continue
+            if goals.read(r.get("body"))["done"] or index.of.get(f"{r['repo']}#{r['number']}".lower()):
+                out.append({**goals.goal(r, index), "version": _version(r["title"], r.get("body") or ""), "stage": "planned", "item": None, "note": None,
+                            "assignees": [a["login"] for a in r.get("assignees") or ()]})
+        taken = {p["ref"] for g in out for s in g["steps"] for p in s["parts"]}
+        have = {g["ref"] for g in out}
+        loose = [{"ref": f"{r['repo']}#{r['number']}", "repo": r["repo"], "number": r["number"], "title": r["title"], "url": r.get("url")} for r in rest
+                 if f"{r['repo']}#{r['number']}" not in have | taken]
+        for g in out:  # what the store read is what a save is checked against
+            row = by_ref[g["ref"]]
+            self._know(g["repo"], g["number"], g["version"], row["title"], row.get("body") or "")
+        return {"ready": True, "synced_at": self.sync.status()["synced_at"], "goals": out, "loose": loose, "strategy": strategy,
+                "board": {k: board.get(k) for k in ("id", "title", "url", "status_field", "unmapped", "needs_scope", "command", "missing")},
+                "stages": [{"key": c["key"], "name": c["name"], "options": c["options"]} for c in board.get("columns") or ()]}
+
+    async def save_goal(self, repo, number, expected, plan) -> dict:
+        """014: writes a goal's plan into its issue, if nobody changed the issue since. A step that asks for one gets its issue
+        filed first, as part of the goal, so a body that then can't be saved loses none of them."""
+        expected = _expected(expected)
+        try:
+            plan = goals.checked(plan)
+        except goals.GoalError as e:
+            raise BadRequest(str(e)) from e
+        row = await self._issue_now(repo, number)
+        self._ours_to_edit(repo, number, row)
+        if _version(row["title"], row["body"]) != expected:  # the person on the page reads this, so no tool names
+            raise BadRequest(f"{repo}#{number} has changed since you started editing, so nothing was saved and nothing filed")
+        filed = []
+        for step in plan["steps"]:
+            if step["file"] and not step["parts"]:
+                try:
+                    made = await self.create_issue(step["file"], step["title"], step["words"], None, False, f"{repo}#{_num(number)}")
+                except (HubdError, BadRequest) as e:
+                    raise BadRequest(f"“{step['title']}” couldn't be filed in {step['file']}: {e}. " + (f"Filed before it: {', '.join(filed)}. They are part of the goal. " if filed else "")
+                                     + "The plan wasn't saved") from e
+                ref = f"{step['file']}#{made['number']}"
+                step["parts"] = [ref]
+                filed.append(ref)
+        done = await self._edit(repo, number, row, None, goals.written(row["body"], plan))
+        return {**done, "version": done.get("version") or expected, "filed": filed}
+
+    async def order_goal(self, item, after=None) -> dict:
+        """014: puts a goal after another one on the board, or first."""
+        board = await self._board()
+        known = {i["id"] for c in board.get("columns") or () for i in c["items"]}
+        if item not in known or (after is not None and after not in known) or item == after:
+            raise BadRequest("that isn't an item of the roadmap")
+        await self.hubd.graphql("project_place_item", projectId=board["id"], itemId=item, afterId=after)
+        self.store.forget("roadmap")
+        return {"ok": True}
 
     def _kept(self, key: str, stamp: str):
         return self.store.answer(key, stamp) if self._serving() else None
@@ -1515,11 +1606,11 @@ def _board(project: dict, stages: dict[str, str] | None = None) -> dict:
             unmapped.append(o["name"])
         columns[key or "planned"]["options"].append({"id": o["id"], "name": o["name"], "mapped": key is not None})
         by_option[o["id"]] = (key or "planned", o["name"], key is not None)
-    for node in project["items"]["nodes"]:
+    for at, node in enumerate(project["items"]["nodes"]):
         content = node.get("content") or {}
         option = next((v.get("optionId") for v in node["fieldValues"]["nodes"]
                        if v and (v.get("field") or {}).get("name") == "Status"), None)
-        item = {"id": node["id"], "kind": content.get("__typename"), "title": content.get("title") or "(no title)",
+        item = {"id": node["id"], "at": at, "kind": content.get("__typename"), "title": content.get("title") or "(no title)",
                 "number": content.get("number"), "url": content.get("url"), "state": content.get("state"),
                 "repo": (content.get("repository") or {}).get("name"),
                 "labels": [x["name"] for x in (content.get("labels") or {}).get("nodes", [])],

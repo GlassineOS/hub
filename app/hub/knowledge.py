@@ -188,6 +188,62 @@ async def search(docs, github, query, mode="meaning", domains=None, repos=None, 
     return {"query": query, "mode": mode, "results": results, "domains": states, "good": good, "good_score": GOOD_SCORE}
 
 
+# The docs site's own groups, by the first folder of a page (its nav), and the order it has them in.
+GROUPS = (("devices", "Devices"), ("guides", "Guides"), ("architecture", "Architecture"), ("decisions", "Decisions"),
+          ("dead-ends", "Dead ends"), ("contributing", "Contributing"))
+_VERIFIED = re.compile(r"verified (\d{4}-\d{2}-\d{2})")
+
+
+def _group(rel: str) -> str:
+    if "://" in rel:
+        return "Other repositories"
+    return dict(GROUPS).get(rel.split("/")[0], "Overview")
+
+
+def _order(name: str) -> int:
+    names = [n for _, n in GROUPS]
+    return names.index(name) if name in names else len(names)
+
+
+def _verified(texts: list[str]) -> str | None:
+    """The newest "verified DATE" the text itself says; the index keeps no date of its own."""
+    return max((d for t in texts for d in _VERIFIED.findall(t)), default=None)
+
+
+async def pages(docs) -> dict:
+    """The docs' pages, grouped as the site groups them. A page is what a claimless docs can show: its title and sections."""
+    commit, rows = await docs.chunks()
+    found: dict[str, dict] = {}
+    for c, link in rows:
+        rel = c["url"].split("#")[0]
+        page = found.setdefault(rel, {"url": rel, "title": c["title"], "link": link.split("#")[0], "group": _group(rel), "sections": set(), "texts": []})
+        page["sections"].add(c["heading"])
+        page["texts"].append(c.get("text") or "")
+    out = [{**{k: p[k] for k in ("url", "title", "link", "group")}, "sections": len(p["sections"]), "verified": _verified(p["texts"])}
+           for p in found.values()]
+    out.sort(key=lambda p: (_order(p["group"]), p["url"]))
+    return {"commit": commit, "pages": out}
+
+
+async def page(docs, url: str | None) -> dict:
+    """One page's sections, its long ones joined again (the index cuts them into parts with the same link)."""
+    if not url or len(url) > MAX_QUERY:
+        raise BadRequest("name a docs page")
+    commit, rows = await docs.chunks()
+    sections: dict[str, dict] = {}
+    title = link = None
+    for c, full in rows:
+        if c["url"].split("#")[0] != url:
+            continue
+        title, link = c["title"], full.split("#")[0]
+        s = sections.setdefault(c["url"], {"heading": c["heading"], "link": full, "texts": []})
+        s["texts"].append(c.get("text") or "")
+    if not sections:
+        raise BadRequest("the docs index has no such page")
+    out = [{"heading": s["heading"], "link": s["link"], "text": "\n".join(s["texts"]), "verified": _verified(s["texts"])} for s in sections.values()]
+    return {"commit": commit, "url": url, "title": title, "link": link, "sections": out}
+
+
 async def indexes(docs, github) -> list[dict]:
     """008 FR-009: each index with its state and age, and what the page can do about it."""
     now = time.time()
@@ -221,4 +277,4 @@ async def indexes(docs, github) -> list[dict]:
     return [docs_row, work_row, code_row]
 
 
-__all__ = ["search", "indexes", "marks", "DOMAINS", "PLANNED", "GOOD_SCORE"]
+__all__ = ["search", "indexes", "pages", "page", "marks", "DOMAINS", "PLANNED", "GOOD_SCORE"]

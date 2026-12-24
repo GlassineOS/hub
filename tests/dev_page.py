@@ -1,0 +1,372 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The page with example sessions, for looking at it and for driving it in a browser: no host, no login, no GitHub.
+
+    .venv/bin/python tests/dev_page.py --port 19094 [--work PATH/work.sqlite] [--empty]
+
+The app's own code answers, and behind it a real Hubd in a temporary folder, so the workflows, the checker and the rules are the
+real ones. The sessions, what they say and what they ask are made up here. Every gh call is refused, so nothing leaves the
+computer. --work serves a copy of a work store, so the issues and pull requests are real ones; without it there are a few of
+its own. Never serve this to others: any password signs in.
+"""
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "app"), str(ROOT / "tests")]
+
+import uvicorn  # noqa: E402
+
+import dev_hubd  # noqa: E402
+from hub import web  # noqa: E402
+from hub.github import GitHub  # noqa: E402
+from hub.hubd_client import GhError, Hubd, HubdError  # noqa: E402
+from hub.workstore import WorkStore  # noqa: E402
+from hubd import interactions  # noqa: E402
+from hubd.asks import AskError, Asks  # noqa: E402
+from hubd.sessiontree import arrange  # noqa: E402
+
+NOW = time.time()
+MIN = 60
+PEOPLE = {"repo-maintainer": ("Repo maintainer", "Ma", "organise"), "implementor": ("Implementor", "Im", "build"), "qa-engineer": ("QA engineer", "QA", "review"),
+          "reviewer": ("Code reviewer", "Re", "review"), "engineer": ("Engineer", "En", "build"), "ci-fixer": ("CI fixer", "CI", "investigate"),
+          "docs-writer": ("Docs writer", "Do", "write"), "archivist": ("Archivist", "AV", "organise"), "steward": ("Steward", "St", "organise")}
+
+
+def session(name, persona, live, minutes, title, items=(), owner=None, entry=None, action="issue-implement"):
+    who, initials, family = PEOPLE[persona]
+    return {"name": name, "plain": False, "conversations": [name], "persona": {"id": persona, "name": who, "initials": initials, "family": family}, "model": "example",
+            "title": title, "action": action, "object": items[0][0] if items else "project", "origin": None, "started_by": owner or "you", "owner": owner, "owner_sid": owner,
+            "entry": entry, "child_round": None, "machine": {"workflow": persona, "state": "working", "one_state": persona != "implementor"}, "version": 1, "pending_to": None,
+            "rounds": {}, "steward": persona == "steward", "maintainer": persona == "repo-maintainer", "live": live, "running": live != "ended", "cards": 0,
+            "items": [{"kind": k, "repo": r, "number": n, "role": "covers"} for k, r, n in items], "started": NOW - minutes * MIN, "ended_at": None,
+            "seconds": minutes * MIN, "cost": None, "_inst": None, "_entries": []}
+
+
+SESSIONS = [
+    session("steward", "steward", "idle", 300, "Steward", action="project-steward"),
+    session("images-maintainer", "repo-maintainer", "working", 60, "images", [("repo", "images", None)]),
+    session("images-147", "implementor", "waits", 44, "Board keys for the kernel hand-off", [("pr", "images", 147)], "images-maintainer", "implementor"),
+    session("images-147-qa", "qa-engineer", "working", 11, "Test the hand-off", (), "images-147", "qa"),
+    session("images-147-review", "reviewer", "idle", 62, "Review the hand-off", (), "images-147", "reviewer"),
+    session("images-177", "ci-fixer", "working", 6, "Refresh the image locks", [("pr", "images", 177)], "images-maintainer", "fixer"),
+    session("ui-96-review", "reviewer", "waits", 26, "Review the planner boards", [("pr", "ui", 96)], action="pr-review"),
+    session("shell-118", "engineer", "waits", 38, "The revoked password test is flaky", [("issue", "shell", 118)]),
+    session("installer-51", "docs-writer", "working", 2, "Bring the README up to date", [("issue", "installer", 51)], action="issue-docs"),
+]
+TALK = {
+    "steward": [("assistant", "Three things wait for you. **ui#96** is the quickest: it's ready to merge."), ("assistant", "Nobody is on the kernel reproducibility work, and it blocks publishing kernels. I'd start there next.")],
+    "shell-118": [("user", "Find out why shell#118 is flaky."), ("tools", ["Bash: pytest test/accounts -k revoked --count 200", "Read: test/accounts/test_sync.py"]),
+                  ("assistant", "It fails when the sync takes longer than a second: the account still says `Syncing`. There are two ways to fix it.")],
+    "images-147": [("user", "Take images#147 to a mergeable state."), ("tools", ["Bash: scripts/build noteair-base"]), ("assistant", "The build is ready. The test needs the Note Air for about 8 minutes, with two restarts.")],
+}
+ASKS = [
+    ("shell-118", "AskUserQuestion", {"questions": [{"header": "Fix", "question": "Which fix do you want for the flaky test?", "multiSelect": False, "options": [
+        {"label": "Wait for the state (Recommended)", "description": "The test waits until the account leaves Syncing, at most 10 seconds. Only the test changes.",
+         "preview": "-    time.sleep(1)\n+    wait_for(lambda: account.state != \"syncing\", timeout=10)\n     assert account.state == \"signed-out\""},
+        {"label": "Show it sooner", "description": "The shell shows the revoked password before the sync ends. A real improvement, but a larger change.",
+         "preview": " def on_auth_error(account):\n-    account.pending_error = \"revoked\"\n+    account.state = \"signed-out\"\n+    account.emit(\"changed\")"}]}]}),
+    ("images-147", "AskUserQuestion", {"questions": [
+        {"header": "Device", "question": "May I use the Note Air for this test?", "multiSelect": False, "options": [{"label": "Yes, now", "description": "About 8 minutes, two restarts. Open apps close."}, {"label": "Not now", "description": "I go on with the review and ask again later."}]},
+        {"header": "Checks", "question": "Which extra checks should run with it?", "multiSelect": True, "options": [{"label": "Cold boot"}, {"label": "Suspend and resume"}, {"label": "Pen after resume"}]}]}),
+    ("ui-96-review", "Bash", {"command": "gh pr comment 96 -R GlassineOS/ui --body-file review.md", "description": "Posts the review on the pull request"}),
+]
+
+
+class PageHubd(Hubd):
+    def __init__(self, real, empty: bool):
+        super().__init__("/nonexistent")
+        self.real, self.asks, self.said = real, Asks(), {}
+        self.sessions = [] if empty else SESSIONS
+        for name, tool, args in () if empty else ASKS:
+            self.asks.add(name, "PermissionRequest" if tool == "Bash" else "PreToolUse", tool, args, [], self._agent(name), 3000 if tool == "Bash" else None)
+
+    def _agent(self, name):
+        s = next((x for x in self.sessions if x["name"] == name), None)
+        if s is None:
+            return None
+        return {"title": s["title"], "persona": s["persona"]["id"], "persona_name": s["persona"]["name"], "initials": s["persona"]["initials"], "family": s["persona"]["family"],
+                "action": s["action"], "object": s["object"], "model": s["model"], "ended": s["live"] == "ended", "waiting": s["live"] == "waits", "machine": s["machine"], "started_by": s["started_by"],
+                "repo": s["items"][0]["repo"] if s["items"] else None, "number": s["items"][0]["number"] if s["items"] else None,
+                "covers": [{"repo": i["repo"], "number": i["number"]} for i in s["items"] if i["number"]], "prs": [], "view": None}
+
+    def _tree(self):
+        waits = {a.session for a in self.asks._open.values()}
+        nodes = {s["name"]: {**s, "cards": 1 if s["name"] in waits else 0, "live": "working" if s["live"] == "waits" and s["name"] not in waits else s["live"],
+                             "items": [dict(i) for i in s["items"]]} for s in self.sessions}
+        return arrange({"nodes": nodes, "events": {}, "now": time.time()})
+
+    async def call(self, **req):
+        op, name = req["op"], req.get("name")
+        known = any(s["name"] == name for s in self.sessions)
+        if op.startswith("gh"):
+            raise GhError("this is the example page: it asks GitHub nothing")
+        if op == "shell.tree":
+            return {"ok": True, "tree": self._tree(), "sessions": await self._shells()}
+        if op == "shell.list":
+            return {"ok": True, "sessions": await self._shells()}
+        if op == "interaction.list":
+            listed = interactions.project(self.asks.list(), self.real.decisions.list() if self.real.decisions else [], [], {s["name"]: self._agent(s["name"]) for s in self.sessions}, {}, req.get("session"),
+                                          results=self.real.results.all() if self.sessions else [])
+            return {"ok": True, **listed, "holding": self.real.decisions.holding_view() if self.real.decisions else None}
+        if op == "interaction.answer" and str(req.get("id")).startswith("a:"):
+            try:
+                view = self.asks.answer(str(req.get("id")).removeprefix("a:"), req.get("verdict"), req.get("reason"), req.get("answers"), req.get("notes"))
+            except AskError as e:
+                raise HubdError(str(e)) from e
+            return {"ok": True, "item": interactions.from_ask(view, time.time())}
+        if op == "agent.talk" and known:
+            rows = [{"role": r, "lines": t} if r == "tools" else {"role": r, "text": t} for r, t in [*TALK.get(name, ()), *self.said.get(name, ())]]
+            stamp = f"{name}:{len(rows)}"
+            return {"ok": True, "stamp": stamp, "same": True} if req.get("since") == stamp else {"ok": True, "stamp": stamp, "messages": rows, "cut": 0}
+        if op == "agent.say" and known:
+            self.said.setdefault(name, []).append(("user", req.get("text")))
+            return {"ok": True, "sent": True, "queued": 0}
+        if op == "agent.state" and known:
+            s = next(x for x in self.sessions if x["name"] == name)
+            return {"ok": True, "state": {"waits": "Waiting for you", "working": "Working", "idle": "Idle"}[s["live"]], "queued": 0, "model": s["model"], "sees": [], "machine": s["machine"]}
+        if op == "auth.login":  # any name and password: there is nothing here to protect
+            req["user"] = self.real.sessions.own_user()
+        reply = await self.real.request(req)
+        if not reply.get("ok"):
+            raise HubdError(reply.get("error", "failed"), reply.get("refused", False), reply.get("denied", False))
+        return reply
+
+    async def _shells(self):
+        return [{"name": s["name"], "attached": 0, "cwd": "/example", "created": s["started"], "agent": self._agent(s["name"])} for s in self.sessions]
+
+
+# Invented docs passages, so that Knowledge has pages to group: not what the docs say.
+DOC_PAGES = [("devices/example-board/", "Example board", [("Example board", "An example board for this page."), ("Storage", "Storage is flash, verified 2026-09-27. An example section.")]),
+             ("guides/boot/", "Booting an example", [("Booting an example", "Hold the button, then power on. Example text only, verified 2026-10-04.")]),
+             ("architecture/storage/", "Storage", [("Storage", "How the example keeps its data."), ("Open questions", "Which layout an installed system gets is not decided in this example.")]),
+             ("decisions/0001-example-choice/", "0001: An example choice", [("0001: An example choice", "Accepted, as an example.")]),
+             ("dead-ends/", "Dead ends", [("A counter in firmware variables", "Tried in the example: the variables do not survive a reset.")])]
+
+
+class NoDocs:
+    cache = None
+
+    def _rows(self):
+        return [({"title": title, "heading": h, "url": url + ("" if h == title else "#" + h.lower().replace(" ", "-")), "text": text}, h == title)
+                for url, title, sections in DOC_PAGES for h, text in sections]
+
+    async def chunks(self):
+        return "example0000000", [(c, "https://docs.glassine.org/" + c["url"]) for c, _ in self._rows()]
+
+    async def search(self, query="", k=5):
+        words = [w for w in query.lower().split() if len(w) > 2]
+        hits = [{"title": c["title"], "heading": c["heading"], "text": c["text"], "url": "https://docs.glassine.org/" + c["url"], "meaning": 0.62}
+                for c, _ in self._rows() if any(w in (c["title"] + " " + c["text"]).lower() for w in words)]
+        return {"results": hits[:k]}
+
+    async def exact(self, query, keep, k=8):
+        return {"results": [r for r in (await self.search(query, 20))["results"] if keep(r)][:k]}
+
+    async def status(self):
+        return {"state": "current", "sections": 0, "chunks": 8, "searcher": "example"}
+
+    async def reindex(self):
+        return {"started": False}
+
+
+# Invented notes in a workspace of their own, written by the host's real tools/notes where there is one (else the page shows
+# "the notes tool isn't here"). HOME moves too, so the tool's search index never touches yours.
+EXAMPLE_NOTES = [("noteair/storage", "--user", "Example: keep home on the shared partition until the layout is decided."),
+                 ("noteair/storage", "--seen=base=example-1, cmd=read the bus settings", "Example: storage runs at the faster mode."),
+                 ("noteair/storage", "--inferred=c2", "Example: writing a whole image should take less time."),
+                 ("noteair/storage", "open", "Example: does the faster mode stay stable across suspend?"),
+                 ("noteair/display", "--seen=base=example-1, cmd=resume ten times", "Example: no full refresh is needed after resume."),
+                 ("noteair/display", "open", "Example: the faint ghost may come from the panel temperature."),
+                 ("boot/recovery", "--user", "Example: there is one recovery for every example machine.")]
+
+
+def example_notes(root: Path, home: Path) -> bool:
+    real = Path(os.environ.get("HUBD_WORKSPACE") or Path.home() / "GlassineOS").expanduser()
+    scan = Path(".glassine/org/scripts/safety-scan.sh")
+    if not (real / "tools" / "notes").is_file() or not (real / scan).is_file():
+        return False
+    (root / "tools").mkdir()
+    for name in ("notes", "noteslib.py", "notesindex.py", "wslib.py", "artstore.py"):
+        shutil.copy2(real / "tools" / name, root / "tools" / name)
+    (root / scan).parent.mkdir(parents=True)
+    shutil.copy2(real / scan, root / scan)
+    (root / "workspace.toml").write_text('[identity]\nname = "Example"\nemail = "example@example.org"\n')
+    home.mkdir()
+    os.environ["HOME"] = str(home)
+
+    def run(*args):
+        subprocess.run([sys.executable, "-I", str(root / "tools" / "notes"), *args], check=True, capture_output=True,
+                       env={"PATH": os.environ["PATH"], "HOME": str(home), "GLASSINE_WORKSPACE": str(root)})
+    for topic, how, words in EXAMPLE_NOTES:
+        if how == "open":
+            run("add", "--open", "--guess", "--", topic, words)
+        else:
+            run("set", how, "--", topic, words)
+    run("add", "--", "noteair/storage", "Example: tried the older kernel, same result.")
+    run("set", "--retract=c3", "--by=c2", "--why=example: it was not measured", "--", "noteair/storage")
+    return True
+
+
+def example_results(results):
+    """One proposal from an Archivist and one kept report, as sessions would have handed them in."""
+    results.submit("notes", {"summary": "Example proposals.", "ops": [
+        {"op": "answer", "topic": "noteair/display", "ids": ["c2"], "why": "example: a later run shows it is not the temperature"},
+        {"op": "add", "topic": "noteair/storage", "words": "Example: compacted on request."}]},
+        session="example-archivist", session_id="x1", launch=None, items=[], action="notes-compact", persona="archivist")
+    report = results.submit("report", {"question": "Example: can the recovery be tried without writing its partition?",
+                                       "answer": "Not yet, in this example.", "unsettled": [], "sources": [], "followups": []},
+                            session="example-researcher", session_id="x2", launch=None, items=[], action="knowledge-research", persona="researcher")
+    results.keep(report["id"], True)
+
+
+def example_workflows(real, hubd):
+    """A Workflow author with a draft to keep or undo, a session standing in its review, and one past run of the implementor."""
+    a = real.agents
+    for s in hubd.sessions:
+        if s["name"] == "images-147":
+            s["machine"] = {"workflow": "implementor", "state": "review", "one_state": False}
+    hubd.sessions = [*hubd.sessions, {**session("wf-implementor", "archivist", "idle", 3, "Change the implementor", action="workflow-change"),
+                                      "persona": {"id": "workflow-author", "name": "Workflow author", "initials": "Wa", "family": "author"}}]
+    TALK["wf-implementor"] = [("user", "Ask me before a fix round starts."), ("assistant", "I drafted it: the exit from review to fix now waits for your approval. Nothing is saved until you save it.")]
+    folder = a.sessions / "wf-implementor"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "session.json").write_text(json.dumps({"session_id": "example-author", "config": {"action": "workflow-change", "notes": "The workflow: implementor, for the organisation."}}))
+    text = (ROOT / "agents" / "workflows" / "implementor.toml").read_text()
+    head, tail = text.split("[state.review]", 1)
+    tail = tail.replace('to = "fix"\n', 'to = "fix"\napprove = "me"\n', 1)
+    real.drafts.make({"session": "wf-implementor", "instance": "example-author"}, "implementor", None, head + "[state.review]" + tail, "A fix round waits for you.")
+    version = next(iter(a.workflow_store.known_versions("implementor")))
+
+    def ran(state, signal, exits, moved=None):
+        a.machines.log.evaluation("example-run", "images-140", signal, state, version,
+                                  checks={"exits": [{"exit": i, "to": to, "decided_by": "facts", "holds": held, "checks": [{"requires": r, "holds": held, "terms": []}]} for i, to, held, r in exits],
+                                          **({"move": {"moved": True, "to": moved}} if moved else {})})
+    ran("implement", "hub:managed.return", [(0, "review", True, "managed.engineer.status == done")], "review")
+    ran("review", "hub:managed.return", [(0, "escalated", False, "rounds.fix >= 3"), (1, "fix", True, "managed.reviewer.verdict == fail or pr.checks == fail")], "fix")
+    ran("fix", "turn.end", [(0, "review", True, "managed.engineer.status == done")], "review")
+
+
+class Synced:
+    def __init__(self, store=None):
+        self.store = store
+
+    def ready(self):
+        return True
+
+    async def search(self, query, **filters):  # by words only, as before the model is there
+        return {"results": self.store.search(query, **filters)}
+
+    def status(self):
+        return {"synced_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "ready": True, "error": None}
+
+    def wake(self):
+        pass
+
+
+def few_items(store):
+    def add(kind, repo, number, title, body="", **more):
+        store.upsert({"__typename": kind, "id": f"{repo}{number}", "number": number, "title": title, "body": body, "state": "OPEN", "url": f"https://github.com/GlassineOS/{repo}/issues/{number}",
+                      "createdAt": "2026-12-20T00:00:00Z", "updatedAt": "2026-12-22T00:00:00Z", "author": {"login": "someone"}, "repository": {"name": repo}, **more})
+    pr = {"isDraft": False, "headRefOid": "a" * 40, "mergeable": "MERGEABLE", "baseRefName": "main", "reviewDecision": None}
+    add("Issue", "hub", 53, "Kernel hand-off", "Try a kernel safely.\n\n## Done when\n\n- A broken kernel falls back\n- [x] The docs say so\n")
+    add("Issue", "hub", 57, "Test with a broken kernel", "Part of hub#53")
+    add("PullRequest", "images", 147, "Board keys for the hand-off", "Fixes hub#57", headRefName="handoff", **pr)
+    add("PullRequest", "images", 177, "Locks: refresh", headRefName="locks", **pr)
+    add("PullRequest", "ui", 96, "Planner boards", headRefName="boards", **pr, commits={"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]})
+    add("Issue", "shell", 118, "A revoked password is flaky")
+    add("Issue", "installer", 51, "README is out of date")
+
+
+def example_board(store):
+    """A project board in github._board's shape over real issues. Its writes are refused like every other GitHub call."""
+    rows = {f"{r['repo']}#{r['number']}": (kind, r) for kind in ("pr", "issue") for state in ("OPEN", "CLOSED", "MERGED") for r in store.with_bodies(kind, state)}
+    refs = {"planned": ["hub#3", "hub#107", "hub#2"], "in_progress": ["hub#53", "hub#7", "hub#8", "images#147"], "in_review": ["hub#52"], "done": []}
+    at, columns = 0, []
+    for key, name in (("planned", "Planned"), ("in_progress", "In progress"), ("in_review", "In review"), ("done", "Done")):
+        items = []
+        for ref in refs[key]:
+            if ref not in rows:
+                continue
+            kind, r = rows[ref]
+            items.append({"id": f"item-{ref}", "at": at, "kind": "Issue" if kind == "issue" else "PullRequest", "title": r["title"], "number": r["number"], "url": r.get("url"), "state": r["state"],
+                          "repo": r["repo"], "labels": [], "assignees": [], "sub_issues": [], "subs": [], "status": name})
+            at += 1
+        columns.append({"key": key, "name": name, "options": [{"id": f"opt-{key}", "name": name, "mapped": True}], "items": items})
+    return {"id": "example", "title": "GlassineOS roadmap", "url": "https://github.com/orgs/GlassineOS/projects/1", "status_field": "status", "columns": columns, "unmapped": ["Icebox"]}
+
+
+def build(work: Path | None, empty: bool, port: int, with_board: str = "", folder: Path | None = None):
+    folder = folder or Path(tempfile.mkdtemp(prefix="hub-page-"))
+    (folder / "ws").mkdir()
+    real = dev_hubd.build(folder / "hubd.sock", {"DEV_PASSWORD": "example", "DEV_STATE": str(folder / "state"), "DEV_CLAUDE": "false", "DEV_WORKSPACE": str(folder / "ws")})
+    real.authenticate = lambda *_a: True
+    hubd = PageHubd(real, empty)
+    if os.environ.get("ARCHIVIST") and not empty:  # a running Archivist, for the field that then sends to it
+        hubd.sessions = [*hubd.sessions, session("example-archivist", "archivist", "idle", 4, "Keeps the notes", action="notes-compact")]
+    if os.environ.get("WORKFLOWS") and not empty:  # an author with a draft and a past run, for the workflow pages
+        example_workflows(real, hubd)
+    if os.environ.get("DECISIONS") and not empty:
+        real.decisions.request("merge", {"repo": "ui", "number": 96, "head": "4be19a0c2d77" + "0" * 28}, "All checks pass, and the review found nothing open.", "ui-96-review")
+        real.decisions.request("go", {"actions": ["reboot", "eye-test"], "session": "any", "device": "tablet"}, "Cold boot with a kernel that can't start, then a normal boot. About 8 minutes.", "images-147", {"runs": 2})
+    if not empty:
+        if example_notes(folder / "ws", folder / "home"):
+            example_results(real.results)
+    copy = folder / "work.sqlite"
+    if work:
+        shutil.copy(work, copy)
+    store = WorkStore(copy)
+    if not work and not empty:
+        few_items(store)
+    github = GitHub(hubd, ROOT / "config" / "repos.toml", store=store)
+    github.sync = Synced(store)
+
+    # what the page would ask GitHub for on every load, from the store
+    async def overview(fresh=False):
+        rows = {}
+        for kind in ("issue", "pr"):
+            for r in store.with_bodies(kind, "OPEN"):
+                rows.setdefault(r["repo"], {"issue": 0, "pr": 0})[kind] += 1
+        nodes = [{"name": n, "description": "", "url": f"https://github.com/GlassineOS/{n}", "isPrivate": False, "isArchived": False, "pushedAt": "2026-12-23T00:00:00Z",
+                  "issues": {"totalCount": c["issue"]}, "pullRequests": {"totalCount": c["pr"]}, "defaultBranchRef": None} for n, c in rows.items()]
+        return github._arrange(nodes)
+
+    async def board():
+        if with_board == "scope":
+            return {"needs_scope": True, "command": "gh auth refresh -h github.com -s project"}
+        if with_board:
+            return example_board(store)
+        return {"missing": True, "title": "GlassineOS roadmap", "projects": []}
+    github.overview, github._board = overview, board
+    return web.build(hubd, github, NoDocs(), secure_cookie=False, allowed_hosts={f"127.0.0.1:{port}", f"localhost:{port}"})
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--port", type=int, default=19094)
+    a.add_argument("--work", type=Path)
+    a.add_argument("--empty", action="store_true")
+    a.add_argument("--board", nargs="?", const="yes", default=os.environ.get("BOARD", ""), help="an example project board ('scope': a login that can't see it)")
+    o = a.parse_args()
+
+    folder = Path(tempfile.mkdtemp(prefix="hub-page-"))
+
+    async def run():  # a question waits on the running loop, so the page is built inside it
+        await uvicorn.Server(uvicorn.Config(build(o.work, o.empty, o.port, o.board, folder), host="127.0.0.1", port=o.port, log_level="warning")).serve()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # uvicorn hands the signal on once it has closed
+    try:
+        asyncio.run(run())
+    finally:  # it holds a copy of the whole work store
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

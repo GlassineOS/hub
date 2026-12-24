@@ -3,6 +3,7 @@
 **Feature Branch**: `001-hub-app`
 **Created**: 2026-11-06
 **Status**: Draft
+**Changed by**: [014](../014-work-home/spec.md), for the navigation and the phone layout. The rules about reading, writing and asking hold.
 **Input**: "The frame of the hub web app: header and navigation, the phone layout, the rules that hold across every view, and the security and trust rules."
 
 ## Context

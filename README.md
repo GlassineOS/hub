@@ -6,12 +6,14 @@ tool server that gives those agents the same project management and the doc sear
 
 | Part | What it does |
 |---|---|
-| **Overview** | Every repository, grouped by its place in the project (`config/repos.toml`), with open issues, PRs, CI state, last commit, release |
-| **Roadmap** | The organization project that tracks strategy; its issues live in this repository |
-| **Issues, Pull requests, Actions** | Read and manage them across all repositories: comment, close, merge, rerun, cancel, start workflows, read logs |
-| **Docs search** | Semantic search over the docs, and the state of its index against the docs repository's CI |
-| **Shells** | Interactive host shells in the browser, in tmux, so they outlive the page and the app |
-| **Tool server** | All of the above but the shells, over MCP, for agents |
+| **Work** | The start page: issues and pull requests that belong together as one piece of work, with the sessions on it, what waits for you first, and the repositories as the project groups them (`config/repos.toml`) |
+| **Sessions** | On every page, at the side: who started whom, as threads. Each opens as a conversation, with its terminal one press away |
+| **Roadmap** | The goals and the steps to them, from issues in this repository, and the same as a board by stage from the organization project |
+| **Knowledge** | The docs and the notes on this computer, by topic, with one search over both and over issues and pull requests |
+| **Workflows** | What starts what, each workflow's steps, and an editor for them with the Workflow author beside it |
+| **Devices** | What each device last said, its screen, and what you allow sessions to do with it |
+| **More** | Lists of issues, pull requests and runs across all repositories, the merge queue, all sessions side by side, ended ones, host shells in tmux, GitHub Apps, repositories and host checks |
+| **Tool server** | The same data and actions but the shells, over MCP, for agents |
 
 ## How it fits together
 
@@ -122,7 +124,7 @@ one of five families in `agents/personas/families.toml`, and hubd won't start if
   that isn't on GitHub keeps its worktrees.
 
 **Repository copies.** hubd keeps its own clone of each repository in the organization under its state folder,
-refreshed every 30 minutes and before a session starts, and Overview says if a refresh failed. A session with file
+refreshed every 30 minutes and before a session starts, and Repositories says if a refresh failed. A session with file
 tools gets a whole tree in its own folder with `request_repository`: read-only, or for a full session a worktree on
 its own branch. The Steward and planners read through `list_repo_files` and `read_repo_file`. On Btrfs a tree is a
 snapshot, at no real cost even for `linux`; elsewhere it's `cp --reflink=auto`, so a plain copy where sharing isn't
@@ -136,7 +138,7 @@ holds it, with a guess at whether each use reads or writes. With no repository n
 as `work_search` does, and list what they skipped. It's by name, so approximate, and the replies say so. It reads
 C, Python, JavaScript, Shell and Rust. Forks stay out (GitHub's own flag: `linux` and TWRP today), as mostly someone else's
 code, and `request_repository` still reaches them. The builder (`codemap/`) needs tree-sitter, so `deploy/install.sh` gives
-it a virtualenv pinned by `deploy/codemap-requirements.txt`, and hubd stays standard library only. Overview shows failures.
+it a virtualenv pinned by `deploy/codemap-requirements.txt`, and hubd stays standard library only. Repositories shows failures.
 
 **Code search.** `code_search` runs ripgrep over the copies: a string, or with `regex` a regular expression, optionally in
 one repository or path (a folder, a file or a glob), with the line, a little context and the commit of each copy. It reads
@@ -157,7 +159,7 @@ roadmap item, a docs sweep or a dependency review. You read its plan and press S
 file, or send them to the Steward. Sessions can suggest such work too; a suggestion waits in Needs you and
 runs nothing until you start it.
 
-Overview's Device card shows each device's last report in words with its age, and whether it is on USB. You can ask the
+The Devices page shows each device's last report in words with its age, and whether it is on USB. You can ask the
 device for its state, and take a picture of its screen (it holds the lock for that moment, and the picture is shown to you only and kept nowhere).
 Both go through the workspace's `dev`, and only to a device on USB in its system mode. A session waiting in a device's queue is woken when its lock is
 reported free, and a holder past its time is told; when a holder's session has ended, you can break the lock, with a reason. A
@@ -185,7 +187,7 @@ Sessions use the workspace this checkout sits in (`HUBD_WORKSPACE`, by default `
 worktrees come from its main checkouts, which are cloned if missing and otherwise only fetched
 into. The exception is the `workspace` repository, whose checkout is that folder itself: a session on it
 needs that clone there already, and the hub says so if it isn't. A session never moves a main checkout's files or takes a branch with unpushed commits, and
-its commit identity and credentials are set for its worktree only. Overview shows what's in the
+its commit identity and credentials are set for its worktree only. Repositories shows what's in the
 workspace; `./ws` there manages tasks by hand.
 
 A session keeps running if the browser, the app or `hubd` goes away. If Claude ends, or its terminal
@@ -235,7 +237,7 @@ and kept in `steward-events.json` in the state folder until then. `/api/changes`
 systemctl --user restart glassine-hubd
 ```
 
-Without `CLAUDE_CONFIG_DIR`, agents use the default login in `~/.claude`. The Overview page shows
+Without `CLAUDE_CONFIG_DIR`, agents use the default login in `~/.claude`. The Repositories page shows
 which one is in use. Don't keep secrets in this file: its values are written to each session's
 start script.
 
@@ -248,7 +250,7 @@ first; name another binary with `HUBD_PI` in `agents.env`. Claude models run in 
 `SECURITY.md`, Harnesses: a full pi session runs commands unasked.
 
 Personas can post as GitHub Apps of their own, not as you. Create one from the GitHub Apps page
-(Overview, GitHub Apps), or, without a running hub:
+(More, GitHub Apps), or, without a running hub:
 
 ```sh
 deploy/create-app.py reviewer      # any persona of agents/personas
@@ -263,11 +265,15 @@ token in its shell, which GitHub doesn't limit to the session's repositories or 
 "you (no App for <persona>)". A session on a pull request from a fork gets no such token and doesn't start; one whose App
 exists but fails doesn't start either.
 
+A session's page shows its conversation: what was said, and what ran as one line each. A question or a permission it asks for
+stands there as a card, with each choice explained and its preview beside it. You can add a note, or ask back, which closes the
+question so that the session answers you first and asks again.
+
 The terminal takes all keys, Shift+Tab included, while it has focus; a message says when it
 doesn't, and clicking it brings it back. Drag to select and copy, and use the wheel to scroll. If a program in the
 pane takes the mouse, hold Shift while dragging; that selects what's on screen.
 
-To run an agent by hand, choose **New shell** with the command `claude` and the project's
+To run an agent by hand, choose **New terminal** (under the sessions) with the command `claude` and the project's
 directory. From a normal terminal: `tmux -L glassine-hub attach -t NAME`. Shells started
 from there don't have the two variables unless you export them; the token is in
 `~/.config/glassine-hub/agent-token`.

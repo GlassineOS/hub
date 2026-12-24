@@ -188,7 +188,7 @@ def test_without_a_store_it_says_so(tmp_path):
 
 def test_an_unknown_op_is_refused_behind_the_login(tmp_path, workspace):
     hubd, login = world(tmp_path, workspace)
-    assert call(hubd, op="notes.write", token=login)["error"] == "unknown request: notes.write"
+    assert call(hubd, op="notes.delete", token=login)["error"] == "unknown request: notes.delete"
 
 
 def test_hubd_never_imports_the_tool_and_uses_only_the_standard_library():
@@ -577,3 +577,173 @@ def test_a_sessions_search_leaves_your_totals_alone(tmp_path, workspace):
     assert call(hubd, op="notes.totals", token=login)["rows"] == 2
     assert call(hubd, op="notes_tool.find", agent_token="compact-token", words="fault")["ok"]
     assert call(hubd, op="notes.totals", token=login)["rows"] == 2
+
+
+# --- the page's list of topics, one topic, and your own writes ---------------------------------------------------------
+TOPIC = """# gpu/hang
+
+## Current
+- c1 [seen: base=b1, cmd=run it [twice]] Faults start with r106.
+- c2 [inferred: c1] So r105 is
+  the last good one.
+- c3 [inferred: c2] Ship r105.
+- c4 [user] Keep the old one too.
+
+## Open
+- c5 [guess] Is it the clock?
+
+## Log
+### 2026-12-01
+- tried the other kernel
+- c6 [seen: base=b0, art=cap-1] Faults never happen. RETRACTED 2026-12-02 by c1: a newer run
+- c7 [user] Use r104. REPLACED 2026-12-02 by c4.
+- c8 [guess] Is it the fan? CLOSED 2026-12-03: it isn't
+- c9 [inferred: c6] All is well. OUT 2026-12-02: rested on c6.
+- c10 DELETED 2026-12-04 by c1: wrong table
+"""
+
+
+def _topics(workspace, text=TOPIC, name="gpu/hang"):
+    path = workspace / "notes" / f"{name}.md"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_no_token_reaches_the_topics_or_your_writes(tmp_path, workspace):
+    _topics(workspace)
+    hubd, _login = world(tmp_path, workspace)
+    for op in ("notes.topics", "notes.topic", "notes.write"):
+        for token in ("full-token", "locked-token", "general-token", "wrong", None):
+            for field in ("agent_token", "token"):
+                reply = call(hubd, op=op, topic="gpu/hang", fields={"action": "close", "topic": "gpu/hang", "id": "c5", "why": "x"}, **{field: token})
+                assert reply == {"ok": False, "error": "login required", "denied": True}
+    assert not (workspace / "seen.json").exists(), "the tool never ran"
+
+
+def test_topics_are_counted_from_the_files(tmp_path, workspace):
+    _topics(workspace)
+    hubd, login = world(tmp_path, workspace)
+    reply = call(hubd, op="notes.topics", token=login)
+    assert reply["here"] and reply["topics"] == [{"topic": "gpu/hang", "area": "gpu", "name": "hang", "counts": {"known": 4, "open": 1, "history": 6},
+                                                  "open": [{"id": "c5", "text": "Is it the clock?"}], "updated": "2026-12-04", "unread": 0}]
+
+
+def test_a_topics_claims_say_how_they_are_known_and_what_goes_with_them(tmp_path, workspace):
+    _topics(workspace)
+    hubd, login = world(tmp_path, workspace)
+    reply = call(hubd, op="notes.topic", token=login, topic="gpu/hang")
+    claims = {c["id"]: c for c in reply["claims"] if c["id"]}
+    assert reply["unread"] == []
+    assert claims["c1"]["evidence"] == {"base": "b1", "cmd": "run it [twice]"} and claims["c1"]["state"] == "current"
+    assert claims["c2"]["text"] == "So r105 is the last good one." and claims["c2"]["rests"] == ["c1"]
+    assert claims["c1"]["falls"] == ["c2", "c3"] and claims["c4"]["falls"] == []
+    assert "c6, c10" in claims["c1"]["delete_blocked"] and claims["c4"]["delete_blocked"] is None and claims["c2"]["delete_blocked"] is None
+    assert [claims[i]["state"] for i in ("c5", "c6", "c7", "c8", "c9", "c10")] == ["open", "retracted", "replaced", "closed", "out", "deleted"]
+    assert claims["c6"]["by"] == "c1" and claims["c6"]["why"] == "a newer run" and claims["c6"]["text"] == "Faults never happen."
+    assert claims["c10"]["why"] == "wrong table" and claims["c10"]["text"] == ""
+    assert [c["text"] for c in reply["claims"] if not c["id"]] == ["tried the other kernel"]
+
+
+@pytest.mark.parametrize("line, why", [("- c2 [rumour] w", "provenance"), ("- c2 no tag", "no provenance"), ("- c2 [user", "never closes"),
+                                       ("Just words.", "neither"), ("- c1 [user] again", "used twice"), ("- c2 [guess] w", "can't be in Current"),
+                                       ("- c2 [user]", "nothing is said"), ("- c2 [user] w RETRACTED 2026-12-02 by c1: y", "belongs in Log")])
+def test_a_line_that_cant_be_read_is_said_to_be_one(line, why):
+    claims, unread = notes.parse_topic(f"# a/b\n\n## Current\n- c1 [user] fine\n{line}\n## Open\n## Log\n")
+    assert [c["id"] for c in claims] == ["c1"] and len(unread) == 1 and unread[0]["line"] == 5 and why in unread[0]["why"]
+
+
+def test_nothing_is_read_through_a_link_or_past_the_size(tmp_path, workspace, monkeypatch):
+    secret = tmp_path / "secret"
+    secret.mkdir()
+    (secret / "x.md").write_text(TOPIC)
+    (workspace / "notes" / "linked").symlink_to(secret)
+    _topics(workspace)
+    (workspace / "notes" / "gpu" / "link.md").symlink_to(secret / "x.md")
+    os.mkfifo(workspace / "notes" / "gpu" / "pipe.md")
+    hubd, login = world(tmp_path, workspace)
+    assert [t["topic"] for t in call(hubd, op="notes.topics", token=login)["topics"]] == ["gpu/hang"]
+    for topic in ("gpu/link", "linked/x", "gpu/pipe", "../secret", "gpu/..", "gpu/hang/x", None, 3):
+        assert not call(hubd, op="notes.topic", token=login, topic=topic)["ok"]
+    monkeypatch.setattr(notes, "MAX_FILE", 100)
+    got = call(hubd, op="notes.topic", token=login, topic="gpu/hang")
+    assert got["claims"] == [] and "larger than" in got["unread"][0]["why"]
+
+
+def test_a_missing_tool_is_said_by_the_topics_too(tmp_path, workspace):
+    (workspace / "tools" / "notes").unlink()
+    _topics(workspace)
+    hubd, login = world(tmp_path, workspace)
+    reply = call(hubd, op="notes.topics", token=login)
+    assert reply["here"] is False and "notes tool isn't" in reply["says"] and reply["topics"] == []
+    assert "Nothing was written" in call(hubd, op="notes.write", token=login, fields={"action": "close", "topic": "a/b", "id": "c1", "why": "x"})["error"]
+
+
+@pytest.mark.parametrize("fields, argv", [
+    ({"action": "add", "topic": "a/b", "words": "-x  y", "how": "user", "open": False}, ["set", "--user", "--", "a/b", "-x y"]),
+    ({"action": "add", "topic": "a/b", "words": "w", "how": "guess", "open": True}, ["add", "--open", "--guess", "--", "a/b", "w"]),
+    ({"action": "add", "topic": "a/b", "words": "w", "how": "seen", "base": "b1", "cmd": "cat x", "open": False},
+     ["set", "--seen=base=b1, cmd=cat x", "--", "a/b", "w"]),
+    ({"action": "add", "topic": "a/b", "words": "w", "how": "inferred", "rests": ["c1", "c2"], "open": False}, ["set", "--inferred=c1,c2", "--", "a/b", "w"]),
+    ({"action": "correct", "topic": "a/b", "words": "w", "id": "c1", "open": True}, ["set", "--replaces=c1", "--user", "--open", "--", "a/b", "w"]),
+    ({"action": "retract", "topic": "a/b", "id": "c1", "by": "c2", "why": "y"}, ["set", "--retract=c1", "--by=c2", "--why=y", "--", "a/b"]),
+    ({"action": "close", "topic": "a/b", "id": "c1", "why": "y"}, ["set", "--close=c1", "--why=y", "--", "a/b"]),
+    ({"action": "delete", "topic": "a/b", "id": "c1", "why": "y", "by": ""}, ["set", "--delete=c1", "--why=y", "--", "a/b"])])
+def test_each_write_of_yours_is_one_tool_run(fields, argv):
+    assert notes.write_argv(fields) == argv
+
+
+@pytest.mark.parametrize("fields", [
+    {"action": "drop", "topic": "a/b"}, "x", {"action": "close", "topic": "../b", "id": "c1", "why": "y"},
+    {"action": "close", "topic": "a/b", "id": "--all", "why": "y"}, {"action": "close", "topic": "a/b", "id": "c1"},
+    {"action": "close", "topic": "a/b", "id": "c1", "why": "y", "by": "c2"}, {"action": "close", "topic": "a/b", "id": "c1", "why": "two\u200blines"},
+    {"action": "add", "topic": "a/b", "words": "w", "how": "guess", "open": False}, {"action": "add", "topic": "a/b", "words": "w", "how": "seen", "base": "b1", "open": False},
+    {"action": "add", "topic": "a/b", "words": "w", "how": "seen", "base": "b=1", "cmd": "c", "open": False},
+    {"action": "add", "topic": "a/b", "words": "w", "how": "user", "base": "b1", "open": False},
+    {"action": "add", "topic": "a/b", "words": "w", "how": "inferred", "open": False}, {"action": "add", "topic": "a/b", "words": "w", "how": "archive", "open": True},
+    {"action": "retract", "topic": "a/b", "id": "c1", "by": "c1", "why": "y"}])
+def test_a_write_outside_the_shape_runs_nothing(tmp_path, workspace, fields):
+    hubd, login = world(tmp_path, workspace)
+    assert not call(hubd, op="notes.write", token=login, fields=fields)["ok"]
+    assert not (workspace / "seen.json").exists()
+
+
+def test_the_real_tool_takes_your_writes_and_the_parser_reads_what_it_wrote(real_tool):
+    tool, topic = real_tool
+
+    def write(**fields):
+        return asyncio.run(tool.write(fields))
+
+    write(action="add", topic="gpu/hang", words="Is it the clock?", how="guess", open=True)  # c7
+    write(action="add", topic="gpu/hang", words="It follows.", how="inferred", rests=["c1"], open=False)  # c8
+    write(action="correct", topic="gpu/hang", id="c2", words="r108 runs clean.", open=False)  # c9
+    write(action="retract", topic="gpu/hang", id="c3", by="c4", why="the hangs differ")
+    write(action="close", topic="gpu/hang", id="c7", why="settled")
+    write(action="delete", topic="gpu/hang", id="c5", why="wrong")
+    write(action="add", topic="new/topic", words="A new one.", how="user", open=False)
+    with pytest.raises(notes.NotesError, match="isn't in Current"):
+        write(action="retract", topic="gpu/hang", id="c6", by="c2", why="x")
+    claims, unread = notes.parse_topic(topic.read_text())
+    states = {c["id"]: c["state"] for c in claims if c["id"]}
+    assert unread == []
+    assert states == {"c1": "current", "c2": "replaced", "c3": "retracted", "c4": "current", "c5": "deleted", "c6": "current",
+                      "c7": "closed", "c8": "current", "c9": "current"}
+    assert [t["topic"] for t in tool.topics()["topics"]] == ["gpu/hang", "new/topic"]
+
+
+def test_a_pinned_note_goes_only_to_an_action_that_only_reads():
+    from hubd.agents import AgentError, Library, validate
+    library = Library(LIBRARY if isinstance(LIBRARY, Path) else Path(__file__).resolve().parents[1] / "agents")
+    pins = [{"kind": "text", "label": "Private note gpu/hang c1: words"}]
+
+    def config(action_id):
+        a = library.action(action_id)
+        return {"action": action_id, "persona": a["personas"][0], "model": a["models"][0], "effort": a["efforts"][0] if a["efforts"] else None,
+                "tools": [], "hub_tools": [], "pins": pins, "notes": ""}
+
+    with pytest.raises(AgentError, match="pinned note can't go"):
+        validate(library, {**config("issue-triage"), "repo": "hub", "number": 1})
+    try:
+        validate(library, config("knowledge-research"))
+    except AgentError as e:  # whatever else this bare config lacks, the pin isn't what's refused
+        assert "pinned note" not in str(e)

@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* What the real Roadmap needs beyond orgroad.css: steps without an order, long done runs, goals off the board, conflicts. */
+.ow .rm-plainlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.rm-plainlist > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 10px; }
+.rm-plainlist > li > .of-dot { margin-top: 8px; }
+.rm-plainlist .of-at { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 0; padding: 0; border: 0; }
+/* many stations on one line would be unreadable: stand them up */
+.ow ol.of-track[data-many] { flex-direction: column; }
+.of-track[data-many] > li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0 10px; flex: none; }
+.of-track[data-many] > li > .of-dot { margin-top: 8px; }
+.of-track[data-many] > li::after { left: 7px; right: auto; top: 24px; bottom: -8px; border-top: 0; border-left: 2px solid var(--line); }
+.of-track[data-many] > li[data-s="done"]::after { border-left-color: var(--pass); }
+.of-track[data-many] .of-at { margin: 0; padding: 0 0 10px; border: 0; }
+.ow .rm-steps[data-unordered] .rm-step::before { display: none; }
+.ow .rm-inrun { margin: 0 0 0 28px; }
+.ow .rm-own { padding-left: 0; }
+.ow a.of-work { color: var(--ink); text-decoration: none; }
+.ow a.of-title { color: var(--ink); }
+.ow .rm-mark a.of-work > span { flex: 0 1 auto; }
+.rm-off, .rm-conflict, .rm-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.rm-off { padding: 0 20px 14px; color: var(--ink-soft); font-size: 14px; }
+.rm-conflict, .rm-confirm { flex-direction: column; align-items: flex-start; padding: 12px 14px; border-radius: 12px; background: var(--back-bg); }
+.rm-existing { display: flex; flex-direction: column; gap: 10px; }
+.rm-existing .rm-add .rm-input { max-width: 160px; }
+.ow .rm-existing a.ow-btn { display: inline-flex; align-items: center; text-decoration: none; color: var(--ink); }
+.rm-afterrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ow textarea.rm-input { flex: none; padding: 10px 12px; }
+.rm-parts li[data-fixed] > span:nth-child(3) { grid-column: 3 / -1; }
+.rm-unsaved .rm-error { flex-basis: 100%; overflow-wrap: anywhere; }
+.rm-goal { scroll-margin-top: 8px; }
+@media (max-width: 760px) {
+  .rm-off { padding-inline: 14px; }
+  .rm-station, .rm-run { min-height: 44px; }
+  .rm-parts li[data-fixed] > span:nth-child(3) { grid-column: 1 / -1; }
+  .ow .rm-inrun { margin-left: 12px; }
+}
+/* the board's titles and references are links: give them a target */
+.ow.rm .rm-tile a.of-title, .ow.rm .rm-tile .rm-meta a, .ow.rm .rm-loose a { display: inline-flex; align-items: center; min-height: 32px; }
+.ow.rm .rm-tile button.of-title { min-height: 32px; }
+.ow.rm a.ow-mono { color: inherit; }
+.ow.rm .rm-parts a.ow-mono { display: inline-flex; align-items: center; min-height: 32px; }
+@media (max-width: 760px) { .ow.rm .rm-tile a.of-title, .ow.rm .rm-tile button.of-title, .ow.rm .rm-tile .rm-meta a { min-height: 44px; } }

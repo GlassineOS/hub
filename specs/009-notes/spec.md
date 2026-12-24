@@ -3,6 +3,7 @@
 **Feature Branch**: `001-hub-app`
 **Created**: 2026-11-06
 **Status**: Draft
+**Changed by**: [014](../014-work-home/spec.md), for the page. The rules about reading, writing and asking hold.
 **Input**: "Notes: search with trust labels, the view's states, and upkeep (totals, compact and sweep, applying note operations)."
 
 ## Context

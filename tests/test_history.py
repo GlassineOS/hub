@@ -672,3 +672,31 @@ def test_a_plain_shell_in_a_worktree_keeps_it(world):
     assert removed["removed"] == [] and (a.work / name / "boot").exists()
     a.shells.cwds["shell-1"] = str(a.work / f"{name}-other")  # a neighbour whose name starts the same isn't inside
     assert row_of(a, name)["state"] == "safe"
+
+
+def test_a_running_session_shows_its_conversation(world):
+    """014: words and what ran between them, by the session's name; asked again with the same stamp, only that it's the same."""
+    a, _gh, tmp = world
+    name = full_session(a)
+    assert run(a.talk(name)) == {"stamp": None, "messages": [], "cut": 0}
+    record = json.loads((a.sessions / name / "session.json").read_text())
+    use = lambda tool, **args: {"type": "tool_use", "name": tool, "input": args}  # noqa: E731
+    transcript(tmp, record["session_id"], ("user", "Do it<system-reminder>not\nsaid</system-reminder>"),
+               ("assistant", [{"type": "thinking", "thinking": "hidden"}, {"type": "text", "text": "I look."}, use("Bash", command="make  check\nls")]),
+               ("user", [{"type": "tool_result", "content": "a long output"}]), ("assistant", [use("mcp__glassine-hub__get_issue", number=3)]), ("assistant", "Done"))
+    got = run(a.talk(name))
+    assert got["messages"] == [{"role": "user", "text": "Do it"}, {"role": "assistant", "text": "I look."},
+                               {"role": "tools", "lines": ["Bash: make check ls", "get_issue"]}, {"role": "assistant", "text": "Done"}]
+    assert run(a.talk(name, got["stamp"])) == {"stamp": got["stamp"], "same": True}
+    for bad in ("../x", None, "nobody"):
+        with pytest.raises(AgentError):
+            run(a.talk(bad))
+
+
+def test_a_turn_the_hub_or_a_session_typed_isnt_shown_as_yours(world):
+    a, _gh, tmp = world
+    name = full_session(a)
+    record = json.loads((a.sessions / name / "session.json").read_text())
+    transcript(tmp, record["session_id"], ("user", "From the hub, not from the person and not from a session. News."), ("user", "[From the hub, not from the person or a session] Free."),
+               ("user", "From the steward session, not from the person. It's a request: look."), ("user", "From the hub, look at this"))
+    assert [m.get("by") for m in run(a.talk(name))["messages"]] == ["the hub", "the hub", "steward", None]

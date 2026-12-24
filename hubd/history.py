@@ -15,6 +15,8 @@ MAX_MESSAGES = 200
 MAX_MESSAGE = 4000
 MAX_SEARCH_BYTES = 200 * 1024 * 1024  # across all transcripts, so one search can't run for minutes
 MAX_MATCHES = 50
+MAX_TOOL_LINE = 160
+_REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.S)
 _ID_RE = re.compile(r"[0-9a-fA-F-]{8,64}")
 
 
@@ -39,6 +41,43 @@ def _messages(path: Path):
             text = "\n".join(parts).strip()
             if text:
                 yield row["type"], text
+
+
+# What a tool call is about, in one line: the first of these its input has.
+_FROM_SESSION = re.compile(r"From the ([A-Za-z0-9._ -]{1,100}) session, not from the person\.")
+_ABOUT = ("description", "command", "file_path", "path", "pattern", "query", "url", "prompt", "title")
+
+
+def _talk(path: Path):
+    """("user"|"assistant", text) and ("tools", line) in order. What the harness adds to a person's turn isn't said by anyone."""
+    with path.open("rb") as f:
+        for line in f:
+            try:
+                row = json.loads(line)
+                if row.get("type") not in ("user", "assistant") or row.get("isMeta") or row.get("isSidechain"):
+                    continue
+                content = row["message"]["content"]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            for block in [{"type": "text", "text": content}] if isinstance(content, str) else content if isinstance(content, list) else ():
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text" and isinstance(block.get("text"), str):
+                    text = _REMINDER.sub("", block["text"]).strip()
+                    if text:
+                        yield row["type"], text
+                elif block.get("type") == "tool_use" and isinstance(block.get("name"), str):
+                    args = block.get("input") if isinstance(block.get("input"), dict) else {}
+                    about = next((args[k] for k in _ABOUT if isinstance(args.get(k), str) and args[k].strip()), "")
+                    yield "tools", _clip(" ".join(f"{block['name'].removeprefix('mcp__glassine-hub__')}: {about}".split()).removesuffix(":"), MAX_TOOL_LINE)
+
+
+def _sent_by(text: str) -> str | None:
+    """Who a turn came from when it wasn't the person: "the hub", or a session's name."""
+    if text.startswith(("From the hub, not from the person", "[From the hub, not from the person")):
+        return "the hub"
+    match = _FROM_SESSION.match(text)
+    return match[1] if match else None
 
 
 def _clip(text: str, limit: int) -> str:
@@ -118,6 +157,22 @@ class History:
         messages = list(_messages(path))
         return {"cut": max(0, len(messages) - MAX_MESSAGES),
                 "messages": [{"role": r, "text": _clip(t, MAX_MESSAGE)} for r, t in messages[-MAX_MESSAGES:]]}
+
+    @staticmethod
+    def talk(path: Path) -> dict:
+        """014: a running session's conversation. Tool calls that follow each other are one entry with a line each. What the hub or
+        another session typed for the person is marked `by`, from the words hubd puts before it: nobody else's text is theirs."""
+        out: list[dict] = []
+        for role, text in _talk(path):
+            if role == "tools":
+                if out and out[-1]["role"] == "tools":
+                    out[-1]["lines"].append(text)
+                else:
+                    out.append({"role": "tools", "lines": [text]})
+            else:
+                by = _sent_by(text) if role == "user" else None
+                out.append({"role": role, "text": _clip(text, MAX_MESSAGE), **({"by": by} if by else {})})
+        return {"cut": max(0, len(out) - MAX_MESSAGES), "messages": out[-MAX_MESSAGES:]}
 
     @staticmethod
     def search(paths: dict[str, Path], words: str) -> dict:

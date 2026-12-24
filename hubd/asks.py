@@ -22,6 +22,7 @@ MAX_INPUT = 60_000  # characters. Longer doesn't go on a card, as a card has to 
 MAX_OPEN = 8  # for one session, so a session can't bury everyone else's
 MAX_QUESTIONS = 8
 MAX_ANSWER = 2000
+MAX_NOTE = 2000
 MAX_REASON = 2000
 KEEP_ANSWERED = 50
 DENIED = "Not now."
@@ -29,6 +30,8 @@ GRANT_LIFE = 120  # seconds for the tool call to follow the hook's allow
 MAX_GRANTS = 16
 TOOL_PREFIX = "mcp__glassine-hub__"
 QUESTION_TOOL = "AskUserQuestion"
+# Claude Code has no way to put a question back on hold, so asking back closes it: the session reads this and has to ask again.
+ASKED_BACK = "The person has not answered. They ask you this first. Answer it, then ask your question again with AskUserQuestion:\n"
 HOW = ("PermissionRequest", "PreToolUse")
 
 
@@ -100,6 +103,7 @@ class Ask:
         self.made = time.time()
         self.state = "pending"
         self.said = None  # what Claude was told
+        self.notes = None  # a question: your notes with the answers, by question
         self.answered_at = None
         self.handled = None  # {by, where, at}: who answered it from a card, and where the page said it was
         self.future: asyncio.Future = asyncio.get_running_loop().create_future()
@@ -107,7 +111,7 @@ class Ask:
     def view(self) -> dict:
         now = time.time()
         return {"id": self.id, "session": self.session, "kind": self.kind, "tool": self.tool, "input": self.input, "too_long": self.too_long,
-                "always": self.always, "agent": self.agent, "state": self.state, "said": self.said, "answered_at": self.answered_at,
+                "always": self.always, "agent": self.agent, "state": self.state, "said": self.said, "notes": self.notes, "answered_at": self.answered_at,
                 "made": self.made, "handled": self.handled,
                 # When a PreToolUse hook holds the question, the terminal shows no prompt of its own.
                 "terminal": self.how == "PermissionRequest", "waited": round(now - self.made), "wait": self.wait,
@@ -211,7 +215,7 @@ class Asks:
         done = [a for a in self._done if time.strftime("%Y-%m-%d", time.localtime(a.answered_at)) == today]
         return {"open": [a.view() for a in sorted(self._open.values(), key=lambda a: a.made)], "answered": [a.view() for a in done]}
 
-    def answer(self, ask_id, verdict, reason=None, answers=None) -> dict:
+    def answer(self, ask_id, verdict, reason=None, answers=None, notes=None) -> dict:
         ask = self._open.get(ask_id) if isinstance(ask_id, str) else None
         if ask is None:
             raise AskError("that has already been answered, or isn't waiting any more")
@@ -238,8 +242,19 @@ class Asks:
             if ask.kind != "question":
                 raise AskError("only a question takes an answer")
             words = self._answers(ask, answers)
-            ask.future.set_result(ask.output("allow", updated_input={**ask.input, "answers": words}))
+            annotations = self._annotations(ask, words, notes)
+            # Only what a login sent: what the session put in either field is dropped.
+            updated = {k: v for k, v in ask.input.items() if k not in ("answers", "annotations")}
+            ask.future.set_result(ask.output("allow", updated_input={**updated, "answers": words, **({"annotations": annotations} if annotations else {})}))
+            ask.notes = {q: a["notes"] for q, a in annotations.items() if "notes" in a} or None
             self._settle(ask, "answered", words)
+        elif verdict == "back":
+            if ask.kind != "question":
+                raise AskError("only a question can be asked back about: deny a permission with your reason")
+            if not (isinstance(reason, str) and reason.strip() and len(reason.strip()) <= MAX_REASON):
+                raise AskError(f"asking back needs your words, at most {MAX_REASON} characters")
+            ask.future.set_result(ask.output("deny", message=ASKED_BACK + reason.strip()))
+            self._settle(ask, "back", reason.strip())
         else:
             raise AskError("not an answer this knows")
         return ask.view()
@@ -256,3 +271,26 @@ class Asks:
                 raise AskError("every question needs its answer")
             words[question] = text.strip()
         return words
+
+    @staticmethod
+    def _annotations(ask: Ask, words: dict, notes) -> dict:
+        """AskUserQuestion's `annotations`: {question: {notes, preview}}. The page sends only notes. The preview is taken
+        from the prompt, for the option you chose, as the terminal's own card does."""
+        if notes is None:
+            notes = {}
+        if not (isinstance(notes, dict) and set(notes) <= set(words)):
+            raise AskError("a note belongs to one of the questions")
+        out = {}
+        for q in _questions(ask.input):
+            entry, note = {}, notes.get(q["question"], "")
+            if not (isinstance(note, str) and len(note) <= MAX_NOTE):
+                raise AskError(f"a note is text, at most {MAX_NOTE} characters")
+            if note.strip():
+                entry["notes"] = note.strip()
+            options = q.get("options") if isinstance(q.get("options"), list) else []
+            chosen = [o for o in options if isinstance(o, dict) and o.get("label") == words[q["question"]]]
+            if chosen and not q.get("multiSelect") and isinstance(chosen[0].get("preview"), str):
+                entry["preview"] = chosen[0]["preview"]
+            if entry:
+                out[q["question"]] = entry
+        return out

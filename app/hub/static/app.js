@@ -2,6 +2,13 @@
 import { html, render, useState, useEffect, useRef, useCallback, useMemo } from "./vendor/preact-htm.js";
 import { Terminal } from "./vendor/xterm.mjs";
 import { FitAddon } from "./vendor/addon-fit.mjs";
+import { Frame } from "./page/frame.js";
+import { AskCard, useDraft, sentHere, forgetSent } from "./page/ask.js";
+import { DevicePage } from "./page/device.js";
+import { PiecePage, StewardChat, WorkHome } from "./page/work.js";
+import { RoadmapPage } from "./page/roadmap.js";
+import { KnowledgePage } from "./page/knowledge.js";
+import { FlowsPage } from "./page/workflows.js";
 
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -1006,16 +1013,6 @@ function Overview({ asks, host }) {
 }
 
 // --- roadmap ------------------------------------------------------------------------
-function AddToBoard({ onDone, onCancel }) {
-  const [repo, setRepo] = useState("hub");
-  const [number, setNumber] = useState("");
-  const act = useAct(onDone);
-  return html`<div class="notice quiet"><span>Add an existing issue or pull request of the org.</span>
-    <label class="field"><span>Repository</span><input value=${repo} onInput=${(e) => setRepo(e.target.value)} /></label>
-    <label class="field"><span>Number</span><input inputmode="numeric" value=${number} onInput=${(e) => setNumber(e.target.value)} /></label>
-    <button class="primary" disabled=${act.busy || !repo || !number} onClick=${() => act.run(() => post("project/add", { repo, number }))}>Add</button>
-    <button onClick=${onCancel}>Cancel</button><${Err} text=${act.error} /></div>`;
-}
 
 // 007 FR-011: "Plan issues…" opens Launch with the road action, on the roadmap item.
 // The item is already on the board: the notes say to plan its sub-issues under it, not a new strategic issue. The person reads and can edit them.
@@ -1023,90 +1020,6 @@ const planIssues = (repo, number, view) => launch({ action: "new-roadmap-item", 
   notes: `Plan the sub-issues of ${repo}#${number}, which is already on the roadmap. Draft no strategic issue: every draft's parent is ${repo}#${number}.`,
   pins: [{ kind: "ref", label: `${repo}#${number}` }], from: { view, ref: `${repo}#${number}` } });
 
-// 007 FR-010: progress per repository, a bar each with the counts in words.
-function Progress({ rows }) {
-  if (!rows.length) return html`<p class="small soft">No issues are part of it yet.</p>`;
-  return html`<ul class="stack tight progress">${rows.map((p) => {
-    const pct = p.total ? Math.round(p.done / p.total * 100) : 0;
-    const words = `${p.done} of ${p.total} done`;
-    return html`<li class="row" style="flex-wrap: nowrap; gap: 8px"><span class="mono" style="flex: 0 0 auto; font-size: 12.5px">${p.repo}</span>
-      <span class="bar grow" role="progressbar" aria-label=${`${p.repo}: ${words}`} aria-valuenow=${pct} aria-valuemin="0" aria-valuemax="100" style="height: 8px"><i style="width: ${pct}%"></i></span>
-      <span class="small" style="flex: 0 0 auto">${words}</span></li>`;
-  })}</ul>`;
-}
-
-function RoadmapCard({ item, sessions, left, right, busy, onMove, url }) {
-  const ref = item.repo ? `${item.repo}#${item.number}` : null;
-  const kind = item.kind === "PullRequest" ? "pr" : "issue";
-  const open = item.repo ? hash("work", { tab: kind === "pr" ? "prs" : "issues", repo: item.repo, item: item.number, ...(kind === "issue" ? { road: 1 } : {}) }) : url;
-  const on = item.repo ? sessionsOn({ kind, repo: item.repo, number: item.number }, sessions) : [];
-  const targets = item.progress.map((p) => p.repo).filter((r) => r !== item.repo);
-  return html`<article class="card keycap">
-    <div class="row" style="justify-content: space-between; align-items: baseline; gap: 4px 8px">
-      ${ref && html`<span class="ref">${ref}</span>`}
-      <span class="small soft">${targets.length ? `→ ${targets.join(", ")}` : item.repo ? `→ ${item.repo}` : "draft"}</span></div>
-    <a class="title" href=${open}>${item.title}</a>
-    ${item.note && html`<p class="small soft">${item.note}</p>`}
-    ${kind === "issue" && item.repo && html`<${Progress} rows=${item.progress} />`}
-    <div class="small"><span class="soft">Who: </span>${item.assignees.join(", ") || "nobody assigned"}</div>
-    ${on.length > 0 && html`<div class="row" style="gap: 6px">${on.slice(0, MAX_ROW_CHIPS).map((s) => html`<${SessionChip} key=${s.name} session=${s} />`)}
-      ${on.length > MAX_ROW_CHIPS && html`<a class="small" href=${hash("shells")}>${on.length - MAX_ROW_CHIPS} more</a>`}</div>`}
-    <div class="row" style="flex-wrap: nowrap; gap: 6px">
-      ${kind === "issue" && item.repo && html`<button type="button" class="pen grow" onClick=${() => planIssues(item.repo, item.number, "Roadmap")}><${TermIcon} />Plan issues…</button>`}
-      <span class=${kind === "issue" && item.repo ? "" : "grow"}></span>
-      <button class="icon" aria-label="Move left${left ? ` to ${left.name}` : ""}" disabled=${busy || !left} onClick=${() => onMove(left)}><${Chevron} /></button>
-      <button class="icon" aria-label="Move right${right ? ` to ${right.name}` : ""}" disabled=${busy || !right} onClick=${() => onMove(right)}><${Chevron} right /></button>
-    </div></article>`;
-}
-
-function Roadmap() {
-  const { data, error, reload } = useLoad(() => api("project"), [], 120000);
-  const hubIssues = useLoad(() => api("issues?repo=hub"), []);
-  const sessions = useSessions();
-  const [adding, setAdding] = useState(false);
-  const act = useAct(async () => { await reload(); await hubIssues.reload(); });
-  const title = html`<div class="stack tight" style="max-width: 68ch"><${Eyebrow} soft>Org project · ${data && data.title ? data.title : "GlassineOS roadmap"}<//>
-    <h1>Roadmap</h1>
-    <p class="soft" style="font-size: 17px; line-height: 1.65">Strategic issues live in GlassineOS/hub. A card's progress counts its sub-issues and the issues that say they're "Part of" it, per repository.</p></div>`;
-  if (data && data.needs_scope) {
-    return html`<main class="page close">${title}<div class="notice"><span>The host's GitHub login can't see Projects yet. Run this on the host, then reload:</span><pre class="mono">${data.command}</pre></div></main>`;
-  }
-  if (data && data.missing) {
-    return html`<main class="page close">${title}<div class="notice"><span>The organization has no open project called “${data.title}”. Create it once on the host:</span><pre class="mono">gh project create --owner GlassineOS --title "${data.title}"</pre></div></main>`;
-  }
-  const onBoard = new Set(data ? data.columns.flatMap((c) => c.items.filter((i) => i.repo === "hub").map((i) => i.number)) : []);
-  const orphans = data && hubIssues.data ? hubIssues.data.filter((i) => !onBoard.has(i.number)) : [];
-  // A move sets the Status to the first mapped option of the nearest column that way which has one (a column with none is
-  // skipped): an option the map doesn't name would land the card back under Planned.
-  const target = (index, step) => {
-    for (let i = index + step; i >= 0 && i < data.columns.length; i += step) {
-      const option = data.columns[i].options.find((o) => o.mapped);
-      if (option) return { name: data.columns[i].name, option: option.id };
-    }
-    return null;
-  };
-  const move = (item, to) => act.run(() => post("project/move", { project: data.id, item: item.id, field: data.status_field, option: to.option }));
-  return html`<main class="page close">
-    <div class="row" style="align-items: flex-end; justify-content: space-between">${title}
-      <div class="row">
-        <button onClick=${() => launch({ action: "new-roadmap-item", repos: ["hub"], from: { view: "Roadmap" } })}>＋ Roadmap item</button>
-        <button onClick=${() => setAdding(true)}>Add existing issue</button>
-        <a class="button primary" href=${hash("work", { tab: "issues", repo: "hub", new: 1, roadmap: 1 })}>New strategic issue</a>
-      </div></div>
-    <${Err} text=${error || act.error} />
-    ${adding && html`<${AddToBoard} onCancel=${() => setAdding(false)} onDone=${async () => { setAdding(false); await reload(); }} />`}
-    ${orphans.length > 0 && html`<div class="notice"><span>Strategic issues in hub that aren't on the board yet:</span>
-      ${orphans.slice(0, 6).map((o) => html`<button class="plain" disabled=${act.busy} onClick=${() => act.run(() => post("project/add", { repo: "hub", number: o.number }))}>Add <span class="mono">hub#${o.number}</span> · ${o.title}</button>`)}</div>`}
-    ${data && data.unmapped && data.unmapped.length > 0 && html`<p class="small soft">Status ${data.unmapped.length === 1 ? "option" : "options"} with no column, shown under Planned: ${data.unmapped.join(", ")}. The map is <code>[roadmap]</code> in <code>config/repos.toml</code>.</p>`}
-    ${!data && !error && html`<p class="soft">Loading…</p>`}
-    ${data && html`<div class="board">${data.columns.map((col, index) => html`<section class="column" aria-label=${col.name}>
-        <header class="dotted"><h2 class="eyebrow">${col.name}</h2><span class="mono" style="font-size: 13px; font-weight: 600">${col.items.length}</span></header>
-        ${col.items.map((item) => html`<${RoadmapCard} key=${item.id} item=${item} sessions=${sessions.data} url=${data.url} busy=${act.busy}
-          left=${target(index, -1)} right=${target(index, 1)} onMove=${(to) => move(item, to)} />`)}
-        ${!col.items.length && html`<p class="small soft">Nothing here.</p>`}</section>`)}</div>
-    <p class="small soft">Arrows move a card one column, past any column no Status option maps to. Progress counts an issue once, closed as done${data.from_store ? "" : "; without the work store only sub-issues count"}.</p>`}
-  </main>`;
-}
 
 // --- Launch: notes and pins for the planner ------------------------------------------------
 const STEER_CHIPS = {
@@ -1170,7 +1083,6 @@ const useKindActions = (kind) => useLoad(() => api(`agents/actions${params({ obj
 // and what it may do, then the quick tasks. An instance holds it: the page leads with that instance (its session, state and
 // next step), then what can be asked of its owner, the read-only tasks that run beside it, and the rest behind a disclosure.
 const useItemStarts = (kind, repo, number) => useLoad(() => post("agents/starts", { object: kind, repo, number }), [kind, repo, number]);
-const KIND_WORDS = { issue: "issues", pr: "pull requests", run: "runs", repo: "repositories", project: "the project", knowledge: "knowledge", notes: "notes" };
 
 function StartTile({ start, onOpen, plain }) {
   // a start that waits (whether a session holds the item isn't known yet) shows, but doesn't open Launch, and says why
@@ -2152,182 +2064,7 @@ function WorkLists({ query, asks }) {
 }
 
 // --- Knowledge -----------------------------------------------------------------------------------
-// 008 FR-002: the three domains; Code is shown, and can't be chosen until it is indexed.
-const KN_DOMAINS = [["docs", "Docs"], ["work", "Work items"], ["code", "Code"]];
-const KN_PLANNED = ["code"];
-const KN_TRY = ["how do I get back into recovery?", "why LUT version 3", "which repositories does the Steward read?", "e-ink refresh modes"];
-const KN_KIND = { docs: "Docs page", issue: "Issue", pr: "Pull request" };
-const KN_INDEX = { docs: "Docs", work: "Work items", code: "Code" };
-const KN_STATE = { ready: "", indexing: "dim", planned: "dim", failed: "bad" };
-const KN_LAYOUTS = [["ranked", "Ranked"], ["grouped", "By repository"]];
-const KN_DOCS_SITE = "docs.glassine.org";
 
-// What Knowledge searched for, from the address: a reload or a link gives the same page, and the Steward's
-// panel can see the chosen repositories (010 FR-004). Pins and the flyout stay on the page.
-function readKnowledge(q) {
-  const list = (v) => (v || "").split(",").filter(Boolean);
-  const domains = list(q.domains).filter((d) => KN_DOMAINS.some(([id]) => id === d) && !KN_PLANNED.includes(d));
-  return { q: (q.q || "").slice(0, 500), mode: q.mode === "exact" ? "exact" : "meaning", domains: domains.length ? domains : ["docs", "work"],
-    repos: seenRepos(q.repos), open: q.open === "1", layout: q.layout === "grouped" ? "grouped" : "ranked" };
-}
-const knowledgeHash = (k) => hash("knowledge", { q: k.q, mode: k.mode === "exact" ? "exact" : undefined,
-  domains: k.domains.join(",") === "docs,work" ? undefined : k.domains.join(","), repos: k.repos.join(","), open: k.open ? "1" : undefined,
-  layout: k.layout === "grouped" ? "grouped" : undefined });
-
-// 008 FR-004: the matched words marked, from hubd's own spans, never by HTML in the text.
-function Marked({ text, marks }) {
-  const parts = [];
-  let at = 0;
-  for (const [a, b] of marks || []) {
-    if (a < at || b > text.length) continue;
-    if (a > at) parts.push(text.slice(at, a));
-    parts.push(html`<mark>${text.slice(a, b)}</mark>`);
-    at = b;
-  }
-  parts.push(text.slice(at));
-  return parts;
-}
-
-const pinOf = (r) => (r.domain === "docs" ? { kind: "docs", label: r.link } : { kind: "ref", label: `${r.repo}#${r.number}` });
-
-function KnowledgeResult({ r, sessions, pinned, onPin }) {
-  const item = r.domain === "work" ? { kind: r.kind, repo: r.repo, number: r.number } : null;
-  const on = item ? sessionsOn(item, sessions) : [];
-  const open = item ? itemHref(item) : r.link;
-  return html`<li class="hit kn-hit">
-    <div class="row" style="gap: 4px 10px; align-items: baseline">
-      <span class="label" style="padding-right: 8px">${KN_KIND[r.kind] || r.kind}</span>
-      ${item ? html`<${ItemPill} ...${item} state=${pillState(r.kind, r)} href=${open} />` : html`<span class="mono soft small">${KN_DOCS_SITE}</span>`}
-      <b style="flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere"><${Marked} text=${r.title} marks=${r.title_marks} /></b>
-      ${r.score == null
-        ? html`<span class="small soft mono" title="Found by its words alone: no meaning score to show">words ${Math.round((r.words || 0) * 100)}%</span>`
-        : html`<span class="small soft mono" title="How close it is in meaning (cosine)">score ${r.score.toFixed(2)}</span>`}</div>
-    ${r.snippet && html`<p style="overflow-wrap: anywhere"><${Marked} text=${r.snippet} marks=${r.marks} /></p>`}
-    <div class="row" style="gap: 6px 10px">
-      ${on.map((s) => html`<${SessionChip} key=${s.name} session=${s} href=${open} />`)}
-      ${item ? html`<a class="button" href=${open}>Open</a>` : html`<a class="button" href=${r.link} target="_blank" rel="noreferrer noopener">Open</a>`}
-      <button aria-pressed=${pinned ? "true" : "false"} onClick=${onPin}>${pinned ? "Pinned ✓" : "Pin as context"}</button></div></li>`;
-}
-
-// 008 FR-009: each index with its state and age, and what starts it again.
-function KnowledgeIndexes() {
-  const { data, error, reload } = useLoad(() => api("knowledge/indexes"), [], 60000);
-  const act = useAct(reload);
-  const press = { reindex: ["Run docs CI now", () => post("docs/reindex")], sync: ["Ingest now", () => post("work/sync")] };
-  return html`<section class="stack" style="gap: 8px" aria-labelledby="kn-idx"><h3 id="kn-idx" class="eyebrow">Indexes</h3>
-    <${Err} text=${error || act.error} />
-    ${data && html`<ul class="stack" style="gap: 10px">${data.map((i) => html`<li class="stack tight">
-      <div class="row" style="gap: 8px"><b>${KN_INDEX[i.id] || i.id}</b><span class="badge ${KN_STATE[i.state] || ""}">${i.state}${i.stale ? " · stale" : ""}</span>
-        ${i.age && html`<span class="small soft">${ago(i.age)}</span>`}${i.size != null && html`<span class="small soft">${i.size.toLocaleString()} ${i.id === "docs" ? "passages" : "issues and pull requests"}</span>`}</div>
-      <span class="small">${i.says}</span>
-      ${press[i.action] && html`<button style="align-self: flex-start" disabled=${act.busy || !i.can_act} title=${i.can_act ? "" : "Nothing to do now"}
-        onClick=${() => act.run(press[i.action][1])}>${press[i.action][0]}</button>`}</li>`)}</ul>`}</section>`;
-}
-
-// 008 FR-008: kept reports, newest first, 20 then more; each opens, or is followed up in Launch.
-function KnowledgeReports() {
-  const [pages, setPages] = useState([]);
-  const [open, setOpen] = useState(null);
-  const first = useLoad(() => api(`results${params({ type: "report", kept: "1" })}`), []);
-  const more = useAct();
-  const rows = [...((first.data && first.data.results) || []), ...pages];
-  const last = rows[rows.length - 1];
-  // 008 FR-008: the report goes by its id, which only a research session can read (read_report): its text, which can be
-  // private, never sits in Launch, where the action could be switched to one that posts.
-  const followUp = (r) => launch({ action: "knowledge-research", notes: `Follow-up on the kept report ${r.id}: ${(r.payload || {}).question || ""}`.slice(0, 4000),
-    pins: [{ kind: "report", label: r.id }], from: { view: "Knowledge" } });
-  return html`<section class="stack" style="gap: 8px" aria-labelledby="kn-rep"><h3 id="kn-rep" class="eyebrow">Research reports</h3>
-    <${Err} text=${first.error || more.error} />
-    ${first.data && !rows.length && html`<p class="small soft">No reports kept yet. A research session's report is kept when you press "Save to Knowledge" on it.</p>`}
-    <ul class="stack" style="gap: 8px">${rows.map((r) => html`<li class="stack tight" key=${r.id}>
-      <b style="overflow-wrap: anywhere">${(r.payload || {}).question || r.id}</b>
-      <span class="small soft">${r.session} · ${whenAgo(r.made)}</span>
-      <div class="row" style="gap: 6px"><button aria-expanded=${open === r.id ? "true" : "false"} onClick=${() => setOpen(open === r.id ? null : r.id)}>${open === r.id ? "Close" : "Open"}</button>
-        <button onClick=${() => followUp(r)}>Follow up…</button></div>
-      ${open === r.id && html`<${ResultView} r=${r} where="Knowledge" />`}</li>`)}</ul>
-    ${first.data && first.data.results.length >= 20 && (pages.length === 0 || pages.length % 20 === 0) && last && html`<button class="link" style="align-self: flex-start" disabled=${more.busy}
-      onClick=${() => more.run(async () => { const r = await api(`results${params({ type: "report", kept: "1", after: last.id })}`); setPages([...pages, ...r.results]); })}>More reports</button>`}</section>`;
-}
-
-// 008 FR-007: the question, the scope and the pins, then Launch's research action. It needs no repository.
-function ResearchFlyout({ k, pins, onPins, onClose }) {
-  const ref = useRef();
-  const [question, setQuestion] = useState(k.q);
-  useModal(ref);
-  const scope = `${k.domains.map((d) => KN_INDEX[d]).join(" and ")}${k.repos.length ? `, in ${k.repos.join(", ")}` : ", every repository"}${k.open && k.domains.includes("work") ? ", open work items only" : ""}`;
-  const plan = () => {
-    launch({ action: "knowledge-research", notes: `Question: ${question.trim()}\nScope: ${scope}`.slice(0, 4000), pins: pins.slice(0, 12), from: { view: "Knowledge" } });
-    ref.current.close();
-  };
-  return html`<dialog class="flyout" ref=${ref} onClose=${onClose} aria-labelledby="kn-fly">
-    <div class="row" style="justify-content: space-between"><h2 id="kn-fly">Research this</h2><button class="plain" onClick=${() => ref.current.close()}>Close</button></div>
-    <div class="stack" style="gap: 18px">
-      <label class="field"><span>Question</span><textarea rows="3" maxlength="2000" value=${question} onInput=${(e) => setQuestion(e.target.value)} /></label>
-      <div class="stack tight"><span class="eyebrow">Scope</span><span class="small">${scope}</span></div>
-      <div class="stack tight"><span class="eyebrow">Pins · ${pins.length || "none"}</span>
-        ${pins.length > 0 ? html`<ul class="row" style="gap: 6px">${pins.map((p) => html`<li class="label"><span class="soft">${PIN_WORDS[p.kind]}</span> <span class="mono" style="overflow-wrap: anywhere">${p.label}</span>
-          <button aria-label=${`Remove ${p.label}`} onClick=${() => onPins(pins.filter((x) => x !== p))}>×</button></li>`)}</ul>`
-          : html`<span class="small soft">Pin results as context, or plan without them.</span>`}</div>
-      <div class="row"><button class="primary" disabled=${!question.trim()} onClick=${plan}>Plan a research session…</button>
-        <span class="small soft">Opens Launch. The session reads only, hands in a report and posts nothing.</span></div>
-      <${KnowledgeReports} />
-      <${KnowledgeIndexes} /></div></dialog>`;
-}
-
-function Knowledge({ query }) {
-  const k = readKnowledge(query);
-  const go = (patch) => { location.hash = knowledgeHash({ ...k, ...patch }); };
-  const [typed, setTyped] = useState(k.q);
-  useEffect(() => setTyped(k.q), [k.q]);
-  const [pins, setPins] = useState([]);
-  const [flyout, setFlyout] = useState(false);
-  const sessions = useSessions();
-  const overview = useLoad(() => api("overview"), []);
-  const groups = overview.data ? overview.data.groups : [];
-  const found = useLoad(() => (k.q ? api(`knowledge/search${params({ q: k.q, mode: k.mode, domains: k.domains.join(","), repos: k.repos.join(","), open: k.open ? "1" : "" })}`) : Promise.resolve(null)),
-    [k.q, k.mode, k.domains.join(), k.repos.join(), k.open]);
-  const data = found.data;
-  const results = data ? data.results : [];
-  const pinned = (r) => pins.some((p) => p.label === pinOf(r).label);
-  const togglePin = (r) => setPins(pinned(r) ? pins.filter((p) => p.label !== pinOf(r).label) : pins.length >= 12 ? pins : [...pins, pinOf(r)]);
-  const toggleDomain = (d) => { const next = k.domains.includes(d) ? k.domains.filter((x) => x !== d) : [...k.domains, d]; if (next.length) go({ domains: next }); };
-  const card = (r) => html`<${KnowledgeResult} key=${pinOf(r).label} r=${r} sessions=${sessions.data} pinned=${pinned(r)} onPin=${() => togglePin(r)} />`;
-  const grouped = () => {
-    const by = new Map();
-    for (const r of results) { const g = r.repo || KN_DOCS_SITE; by.set(g, [...(by.get(g) || []), r]); }
-    return [...by].map(([g, rows]) => html`<section class="stack" style="gap: 6px" aria-label=${g}><h3 class="mono" style="font-size: 15px">${g} (${rows.length})</h3><ol>${rows.map(card)}</ol></section>`);
-  };
-  const failed = data ? data.domains.filter((d) => !d.ok) : [];
-  return html`<main class="page"><div class="stack" style="gap: 20px">
-    <div class="row" style="justify-content: space-between; align-items: flex-end">
-      <div class="stack tight"><${Eyebrow} soft>Docs, work items and code<//><h1 id="h-search">Knowledge</h1></div>
-      <button class="primary" onClick=${() => setFlyout(true)}>Research this…${pins.length ? ` (${count(pins.length, "pin")})` : ""}</button></div>
-    <form role="search" class="row" style="gap: 12px" onSubmit=${(e) => { e.preventDefault(); if (typed.trim()) go({ q: typed.trim() }); }}>
-      <div class="searchbox big" style="flex: 1 1 360px"><${SearchIcon} /><label class="sr" for="kn-q">Search docs, work items and code</label>
-        <input id="kn-q" type="search" maxlength="500" placeholder="Ask in plain words, or type the exact words" value=${typed} onInput=${(e) => setTyped(e.target.value)} /></div>
-      <button class="primary" style="min-height: 52px; padding: 0 20px" disabled=${!typed.trim()}>Search</button></form>
-    <div class="row" style="gap: 10px 18px; align-items: center">
-      <div role="radiogroup" aria-label="Match by" class="seg">${[["meaning", "Meaning"], ["exact", "Exact words"]].map(([m, w]) => html`<button role="radio" aria-checked=${k.mode === m ? "true" : "false"} onClick=${() => go({ mode: m })}>${w}</button>`)}</div>
-      <div role="group" aria-label="Domains" class="row" style="gap: 6px">${KN_DOMAINS.map(([d, w]) => KN_PLANNED.includes(d)
-        ? html`<button class="pill" disabled aria-pressed="false" title="Not indexed yet">${w} · planned</button>`
-        : html`<button class="pill" aria-pressed=${k.domains.includes(d) ? "true" : "false"} onClick=${() => toggleDomain(d)}>${w}</button>`)}</div>
-      <${RepoPicker} many allowAll value=${k.repos} onChange=${(v) => go({ repos: v || [] })} groups=${groups} label="Repositories" />
-      <label class="row small" style="gap: 6px"><input type="checkbox" checked=${k.open} disabled=${!k.domains.includes("work")} onChange=${(e) => go({ open: e.target.checked })} />Open only <span class="soft">(work items)</span></label>
-      <div role="radiogroup" aria-label="Layout" class="seg">${KN_LAYOUTS.map(([l, w]) => html`<button role="radio" aria-checked=${k.layout === l ? "true" : "false"} onClick=${() => go({ layout: l })}>${w}</button>`)}</div></div>
-    ${k.repos.length > 0 && k.domains.includes("docs") && html`<p class="small soft">Repositories narrow the work items. The docs are one site, ${KN_DOCS_SITE}, and are searched whole.</p>`}
-    ${!k.q && html`<div class="row" style="gap: 6px"><span class="small soft">Try:</span>${KN_TRY.map((t) => html`<button class="pill" onClick=${() => go({ q: t })}>${t}</button>`)}</div>`}
-    <${Err} text=${found.error} />
-    ${failed.map((d) => html`<p class="small" role="status"><b>${KN_INDEX[d.id]}</b> couldn't be searched: ${d.error}</p>`)}
-    ${k.q && found.loading && html`<p class="soft small" role="status">Searching… the first search by meaning may download the model once.</p>`}
-    ${data && !data.good && html`<div class="panel stack" style="gap: 8px; padding: 16px" role="status">
-      <b>${results.length ? "Nothing here answers it well." : "Nothing found."}</b>
-      <span class="small">That doesn't prove it isn't written down. A research session can look further and hand in a report.</span>
-      <button class="primary" style="align-self: flex-start" onClick=${() => setFlyout(true)}>Research this…${pins.length ? ` (${count(pins.length, "pin")})` : ""}</button></div>`}
-    ${data && results.length > 0 && html`<span class="small soft" role="status">${count(results.length, "result")}${data.mode === "exact" ? ", each with every word" : ", best match first"}</span>`}
-    ${results.length > 0 && (k.layout === "grouped" ? grouped() : html`<ol>${results.map(card)}</ol>`)}
-    ${flyout && html`<${ResearchFlyout} k=${k} pins=${pins} onPins=${setPins} onClose=${() => setFlyout(false)} />`}
-  </div></main>`;
-}
 
 // --- terminal ----------------------------------------------------------------------------------
 async function copyText(text) {
@@ -3473,10 +3210,6 @@ function MachinePanel({ name, onMoved }) {
 }
 
 // --- the workflow editor (012 FR-060 to FR-063, User Story 5) -------------------------------------------------------
-// hubd parses, checks, diffs and saves: the page shows what it says. The Text view is the definition; the inspector reads
-// the outline hubd made of it and changes nothing, except the order of a state's exits, which hubd writes back as text.
-const GRANT_KIND = { tools: "Tools", hub_tools: "Hub tools", asks_first: "Asks first", github: "GitHub", access: "Access",
-  permission_mode: "Permission mode", all_repos: "All repositories", checkout: "Checkout" };
 const scopeWords = (scope) => (scope === "org" ? "the organisation" : `${scope.replace(/^[^_]+__/, "")} (its override)`);
 
 // The checks as rows: problems first (they stop a save and an approval), then the marks, which only show.
@@ -3551,22 +3284,6 @@ function replayWords(r) {
   return { title, body, rows };
 }
 
-// The editor's outline: states depth-first in the text's order, each with its own exits under it.
-function editorRows(outline) {
-  const states = (outline && outline.states) || [];
-  const rows = [];
-  const visit = (s) => {
-    const parent = s.initial !== null && s.initial !== undefined;
-    const up = s.parent ? states.find((x) => x.id === s.parent) : null;
-    const tags = [parent ? "parent" : "", s.final ? "final" : "", (up ? up.initial : outline.initial) === s.id ? "starts here" : "",
-      s.grant.some((g) => g.sensitive && g.from === null) ? "sensitive" : ""].filter(Boolean);
-    rows.push({ row: "state", id: s.id, depth: s.depth, tags });
-    states.filter((x) => x.parent === s.id).forEach(visit);
-    s.exits.forEach((e) => rows.push({ row: "exit", state: s.id, place: e.place, depth: s.depth + 1, to: e.to, why: exitWhy(e), widens: e.widens, n: parent ? `${e.place}, in any of them` : String(e.place) }));
-  };
-  states.filter((s) => !s.parent).forEach(visit);
-  return rows;
-}
 
 function Checklist({ findings, id }) {
   return html`<ol class="wfchecklist" aria-labelledby=${id}>${checkRows(findings).map((k) => html`<li data-kind=${k.kind}>
@@ -3604,73 +3321,6 @@ function Sensitive({ marks, intro }) {
     <p class="small">The mark only shows it: it adds no rule, and saving takes it as written. <strong>Way out:</strong> take it out of the text, or don’t save.</p></aside>`;
 }
 
-// The inspector for a state or one of its exits. Read-only: the Text view is the definition.
-// FR-048: one `manages` entry's prompt, filled from an example item as hubd fills it, and edited like a start's (FR-102):
-// applying writes it into the text through hubd (workflow.entry); saving it is the editor's own save or proposal.
-function EntryPrompt({ name, text, state, m, busy, onText }) {
-  const [prompt, setPrompt] = useState(m.prompt || "");
-  const [error, setError] = useState(null);
-  useEffect(() => { setPrompt(m.prompt || ""); setError(null); }, [m.prompt]);
-  const apply = () => post(`hub-workflows/${encodeURIComponent(name)}/entry`, { text, state, entry: m.name, prompt })
-    .then((r) => { setError(null); onText(r.text); }, (e) => setError(e.message));
-  return html`<li class="wfbox small stack tight"><span><strong>${m.persona}</strong> · ${m.name} · workflow <span class="mono">${m.workflow}</span> · ${m.start === "auto" ? "starts on entry" : "on request"}, at most ${m.max}${Object.keys(m.returns).length ? ` · returns ${Object.keys(m.returns).join(", ")}` : ""}</span>
-    ${!m.prompt && html`<span>No prompt of its own: a session gets the hub’s fixed one until you write one, and a save needs one.</span>`}
-    <details><summary>What a session it starts receives</summary>
-      <p class="small soft">After its persona, on an example item (GlassineOS/example#42): never a start’s prompt.</p>
-      <div class="wfbox receives"><p class="small" style="white-space: pre-wrap">${m.receives}</p></div>
-      <label class="stack tight small"><span class="eyebrow">Prompt</span><textarea rows="6" value=${prompt} onInput=${(e) => setPrompt(e.target.value)}></textarea></label>
-      <span class="small soft">Editing a prompt grants nothing and needs no confirm; it is part of this workflow’s next version, in its diff and replay. It fills in {repo}, {number}, {owner}, {head}, {checks} and {checkout}, and hands back only with return_result.</span>
-      <div class="row"><button type="button" class="il-btn" disabled=${busy || prompt === (m.prompt || "")} onClick=${apply}>Apply to the text</button></div>
-      <${Err} text=${error} /></details></li>`;
-}
-
-function Inspector({ outline, sel, onPick, onMove, busy, name, text, onText }) {
-  const states = (outline && outline.states) || [];
-  const s = sel && states.find((x) => x.id === sel.state);
-  if (!s) return html`<p class="small soft">Select a state or an exit in the outline to see it here.</p>`;
-  if (sel.exit) {
-    const e = s.exits.find((x) => x.place === sel.exit);
-    if (!e) return html`<p class="small soft">That exit is gone from the text.</p>`;
-    const target = states.find((x) => x.id === e.to);
-    const field = (k, v) => html`<dt>${k}</dt><dd>${v}</dd>`;
-    return html`<div class="stack tight"><span class="eyebrow">Exit</span><h2 class="wfh3" id="wfe-insp">${s.id} → ${e.to}</h2>
-      <span class="small soft">Place ${e.place} of ${s.exits.length} in ${s.id}: the first that holds moves.</span>
-      <dl class="defs">${field("From", s.path.join(" › "))}${field("To", target ? target.path.join(" › ") : `${e.to} (not a state)`)}
-        ${target && target.initial ? field("Enters", e.enter === "history" ? "where it was (history)" : `its first state (${target.initial})`) : null}
-        ${field("Decided by", { judge: "a judge’s question", facts: "facts", counter: "a counter", hand: "by hand only" }[e.decided_by] || e.decided_by)}
-        ${e.when ? field("When", html`<span class="wfquote">“${e.when}”</span>`) : null}
-        ${field("Requires", e.requires.length ? html`<span class="mono">${e.requires.join(" · ")}</span>` : "nothing")}
-        ${field("Tried on", e.on.length ? html`<span class="mono">${e.on.join(", ")}</span>` : e.move === "on-request" ? "the session’s request" : "nothing")}
-        ${field("Move", e.move === "on-request" ? "on the session’s request" : "on its own")}
-        ${field("Approve", e.approve === "none" ? "nobody first" : e.approve)}</dl>
-      <p class="small">${e.widens ? `Widens the grant: ${Object.entries(e.adds).map(([k, v]) => `${GRANT_KIND[k] || k} ${v.join(", ")}`).join("; ")}. A session moving here waits for your confirm the first time.` : "Doesn’t widen the grant."}</p>
-      <div class="row"><button type="button" class="il-btn" onClick=${() => onPick({ state: s.id })}>Back to ${s.id}</button></div></div>`;
-  }
-  const groups = {};
-  for (const g of s.grant) (groups[g.key] = groups[g.key] || []).push(g);
-  const kind = s.initial ? "a parent: its grant and exits hold in every state under it" : s.final ? "final: nothing follows" : "a state a session can be in";
-  return html`<div class="stack tight"><span class="eyebrow">State</span><h2 class="wfh3" id="wfe-insp">${s.path.join(" › ")}</h2>
-    <span class="small soft">${kind}</span>
-    <dl class="defs"><dt>Inside</dt><dd>${s.parent || "top level"}</dd>${s.initial ? html`<dt>First state</dt><dd>${s.initial}</dd>` : null}
-      ${s.personas.length ? html`<dt>Personas</dt><dd>${s.personas.join(", ")}</dd>` : null}
-      <dt>Context on entry</dt><dd>${s.context === "compact" ? `compact, keeping ${s.focus}` : s.context}</dd></dl>
-    ${s.instructions && html`<div class="stack tight"><span class="eyebrow">Instructions on entry</span><p class="small" style="white-space: pre-wrap">${s.instructions}</p></div>`}
-    <section class="stack tight" aria-labelledby="wfe-g"><h3 class="wfh3" id="wfe-g">Grant</h3>
-      <p class="small soft">With its parents’: what it takes from one says so.</p>
-      ${Object.entries(groups).map(([key, items]) => html`<div class="stack" style="gap: 2px"><span class="eyebrow">${GRANT_KIND[key] || key}</span>
-        <ul class="wfpick">${items.filter((g) => !(g.set === false)).map((g) => html`<li><span class="small mono">${g.item === false ? "none" : String(g.item)}</span>${g.sensitive && html` <span class="wfsens">sensitive</span>`}<span class="small soft">${g.from ? `from ${g.from}` : "its own"}</span></li>`)}
-          ${items.every((g) => g.set === false) && html`<li><span class="small soft">not set: ${items.map((g) => String(g.item)).join(", ")}</span></li>`}</ul></div>`)}</section>
-    <section class="stack tight" aria-labelledby="wfe-m"><h3 class="wfh3" id="wfe-m">Sessions it runs</h3>
-      ${s.manages.length ? html`<ul class="stack tight">${s.manages.map((m) => html`<${EntryPrompt} key=${m.name} name=${name} text=${text} state=${s.id} m=${m} busy=${busy} onText=${onText} />`)}</ul>` : html`<p class="small soft">None.</p>`}</section>
-    <section class="stack tight" aria-labelledby="wfe-x"><h3 class="wfh3" id="wfe-x">Exits, in order</h3>
-      <p class="small soft">The first that holds moves. ↑ and ↓ write the text again through the hub, so its comments go.</p>
-      ${s.exits.length ? html`<ol class="wforder">${s.exits.map((e, i) => html`<li><span class="mono">${e.place}</span>
-        <button type="button" class="link" onClick=${() => onPick({ state: s.id, exit: e.place })}>→ ${e.to}</button><span class="small soft">${exitWhy(e)}</span>
-        <span class="row" style="gap: 4px"><button type="button" class="il-btn" aria-label=${`Move the exit to ${e.to} up`} disabled=${busy || i === 0} onClick=${() => onMove(s.id, e.place, -1)}>↑</button>
-          <button type="button" class="il-btn" aria-label=${`Move the exit to ${e.to} down`} disabled=${busy || i === s.exits.length - 1} onClick=${() => onMove(s.id, e.place, 1)}>↓</button></span></li>`)}</ol>`
-        : html`<p class="small">${s.final ? "None: it is final." : "None of its own."}</p>`}
-      ${s.inherited.map((e) => html`<p class="small"><span class="eyebrow">then, from ${e.from}</span> → ${e.to} · ${exitWhy(e)}</p>`)}</section></div>`;
-}
 
 // FR-090: each workflow's averages over the sessions that ran it, beside it in the list.
 function costLine(c) {
@@ -3683,157 +3333,8 @@ function costLine(c) {
 // FR-105: every workflow, one-state ones too, by the kind of item its starts are on; one without starts is managed only.
 const START_KINDS = [["issue", "On issues"], ["pr", "On pull requests"], ["run", "On runs"], ["repo", "On repositories"], ["project", "On the project"],
   ["knowledge", "On knowledge"], ["notes", "On notes"]];
-function WorkflowList() {
-  const got = useLoad(() => api("hub-workflows"), []);
-  const costs = useLoad(() => api("machine-costs"), []);
-  const rows = (got.data && got.data.workflows) || [];
-  const costOf = Object.fromEntries(((costs.data && costs.data.workflows) || []).map((c) => [c.workflow, c]));
-  const row = (w, kind) => html`<li><a href=${`#/workflows/${encodeURIComponent(w.name)}`}><span class="mono"><b>${w.name}</b></span>
-      ${kind && html`<span class="small">${(w.starts || []).filter((x) => x.on === kind).map((x, i) => html`${i ? " · " : ""}${x.label}${x.lead ? html` <span class="wflead">lead</span>` : ""}`)}</span>`}
-      <span class="small soft">${w.states === 1 ? "one state" : `${w.states} states`} · v${w.org}${w.org === 0 ? " (the file)" : ""} for the organisation${w.overrides.length ? ` · overrides: ${w.overrides.map((o) => `${o.repo} v${o.v}`).join(", ")}` : ""}</span>
-      ${costOf[w.name] && html`<span class="small">${costLine(costOf[w.name])}</span>`}
-      ${Object.entries(w.refused).map(([scope, why]) => html`<span class="small">Not in use for ${scopeWords(scope)}: ${why}</span>`)}</a></li>`;
-  const managed = rows.filter((w) => w.managed_only);
-  return html`<main class="page"><div class="stack tight"><${Eyebrow} soft>Hub · workflows<//><h1>Workflows</h1></div>
-    <p class="small" style="max-width: 70ch">Each workflow names how it starts on an item: its starts are the buttons on that kind of item’s page, the lead start first. A version you save is never changed after; a session takes the newest at its next move. A repository can have its own override.</p>
-    <${Err} text=${got.error} />${!got.data && !got.error && html`<p class="soft">Loading…</p>`}
-    ${START_KINDS.map(([kind, title]) => {
-      const here = rows.filter((w) => (w.kinds || []).includes(kind));
-      return here.length > 0 && html`<section class="stack tight" aria-label=${title}><h2 class="eyebrow">${title} · ${here.length}</h2><ul class="wflist">${here.map((w) => row(w, kind))}</ul></section>`;
-    })}
-    ${managed.length > 0 && html`<section class="stack tight" aria-label="Managed only"><h2 class="eyebrow">Managed only · ${managed.length}</h2>
-      <p class="small soft">No starts: these run only under another session whose workflow starts them, or resume where one already runs.</p>
-      <ul class="wflist">${managed.map((w) => row(w, null))}</ul></section>`}</main>`;
-}
 
-function WorkflowsPage({ query }) {
-  return query.name ? html`<${WorkflowEditor} key=${`${query.name}:${query.scope || "org"}:${query.proposal || ""}`} name=${query.name} scope=${query.scope || "org"} proposal=${query.proposal} />` : html`<${WorkflowList} />`;
-}
 
-function WorkflowEditor({ name, scope, proposal }) {
-  const phone = usePhone();
-  const [version, setVersion] = useState(null);
-  const got = useLoad(() => api(`hub-workflows/${encodeURIComponent(name)}${params({ scope, version: version === null ? "" : String(version), proposal })}`), [name, scope, version]);
-  const [draft, setDraft] = useState(null);
-  const [checked, setChecked] = useState(null);
-  const [view, setView] = useState("outline");
-  const [sel, setSel] = useState(null);
-  const [session, setSession] = useState("");
-  const [replayed, setReplayed] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [proposing, setProposing] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [note, setNote] = useState("");
-  const [said, setSaid] = useState("");
-  const [repo, setRepo] = useState("");
-  const act = useAct();
-  const v = got.data;
-  const base = v ? v.text : "";
-  const text = draft === null ? base : draft;
-  const dirty = draft !== null && draft !== base;
-  // A proposal opened from its card: its text is the draft, on the version it starts from.
-  useEffect(() => { if (v && v.proposal && draft === null) setDraft(v.proposal.text); }, [v && v.proposal && v.proposal.id]);
-  // Checks as you type: hubd parses and checks the text, a moment after the last key.
-  useEffect(() => {
-    if (!v) return undefined;
-    if (!dirty) { setChecked({ findings: v.findings, outline: v.outline }); return undefined; }
-    const timer = setTimeout(() => post(`hub-workflows/${encodeURIComponent(name)}/check`, { scope, text }).then(setChecked).catch((e) => setChecked({ findings: [{ kind: "problem", where: "hub", text: e.message }], outline: null })), 400);
-    return () => clearTimeout(timer);
-  }, [text, v && v.text]);
-  if (!v) return html`<main class="page"><${Eyebrow} soft>Hub · workflows<//><h1>${name}</h1><${Err} text=${got.error} />${!got.error && html`<p class="soft">Loading…</p>`}</main>`;
-  const findings = (checked && checked.findings) || v.findings;
-  const outline = (checked && checked.outline) || (dirty ? null : v.outline);
-  const shownV = v.shown.v;
-  const next = v.latest + 1;
-  const onLatest = v.shown.v === v.latest;
-  const saveWhy = !dirty ? "Save waits: nothing is changed yet." : approveReason(findings, "Save") || (!onLatest ? `Save waits: this is v${shownV}; open v${v.latest}, the newest, and change that.` : null);
-  const status = `${v.shown.v === 0 && scope === "org" ? "v0, the file under agents/workflows" : `v${v.shown.v}`} for ${scopeWords(scope)}${v.in_use.scope === scope && v.in_use.v === v.shown.v ? " · in use" : ""} · ${count(v.running, "session")} run ${name} now${dirty ? " · edited, not saved" : ""}`;
-  const move = (state, place, by) => act.run(async () => { const r = await post(`hub-workflows/${encodeURIComponent(name)}/reorder`, { text, state, place, by }); setDraft(r.text); setSel({ state }); });
-  const doReplay = () => act.run(async () => setReplayed(await post(`hub-workflows/${encodeURIComponent(name)}/replay`, { text, session })));
-  const save = () => act.run(async () => {
-    const r = await post(`hub-workflows/${encodeURIComponent(name)}/save`, { scope, text, base_version: v.latest, note: note || null });
-    setSaving(false); setDraft(null); setNote(""); setVersion(null); setSaid(`Saved as v${r.saved.v} for ${scopeWords(scope)} · sessions take it at their next move.`); await got.reload();
-  });
-  const propose = () => act.run(async () => {
-    const r = await post(`hub-workflows/${encodeURIComponent(name)}/propose`, { scope, text, note, session: session || undefined });
-    setProposing(false); setNote(""); setSaid(`Sent to Needs you as ${r.decision.id}: approving it there saves it.`);
-  });
-  const marks = (findings || []).filter((f) => f.kind !== "problem");
-  const rows = outline ? editorRows(outline) : [];
-  const words = replayWords(replayed);
-  const tree = outline ? html`<ul class="wftree wfe-tree" id="wfe-tree" aria-label=${`States and exits of ${name}`}>${rows.map((r) => (r.row === "state"
-    ? html`<li data-row="state" style=${`--depth: ${r.depth}`}><button type="button" class="link wfe-pick" aria-pressed=${sel && sel.state === r.id && !sel.exit ? "true" : "false"} onClick=${() => setSel({ state: r.id })}><b class="mono">${r.id}</b></button>${r.tags.map((t) => (t === "sensitive" ? html`<span class="wfsens">sensitive</span>` : html`<span class="il-chip il-chip--over">${t}</span>`))}</li>`
-    : html`<li data-row="exit" style=${`--depth: ${r.depth}`} class="small"><button type="button" class="link wfe-pick" aria-pressed=${sel && sel.state === r.state && sel.exit === r.place ? "true" : "false"} onClick=${() => setSel({ state: r.state, exit: r.place })}><span class="mono">${r.n}</span> → <b>${r.to}</b></button> <span class="soft">${r.why}</span>${r.widens && html` · <span>widens</span>`}</li>`))}</ul>` : null;
-  const shown = view === "diagram" && phone ? "outline" : view;
-  return html`<main class="page wide wfe">
-    <header class="wfe-bar">
-      <div class="stack tight" style="flex: 1 1 320px"><a class="small" href="#/workflows">Workflows</a><h1 class="mono">${name}</h1><span class="small soft" role="status">${status}</span></div>
-      <label class="stack tight small"><span class="eyebrow">Version</span>
-        <select value=${String(shownV)} onChange=${(e) => { setVersion(Number(e.target.value)); setDraft(null); }}>${v.versions.map((x) => html`<option value=${String(x.v)}>v${x.v}${x.default ? " · the file" : x.who ? ` · by ${x.who}` : ""}${x.v === v.latest ? " · newest" : ""}</option>`)}
-          ${!v.versions.length && html`<option value="0">no override yet: starts from the organisation’s v${v.shown.from}</option>`}</select></label>
-      <label class="stack tight small"><span class="eyebrow">Scope</span>
-        <select value=${scope} onChange=${(e) => { location.hash = hash(`workflows/${name}`, { scope: e.target.value === "org" ? "" : e.target.value }); }}>${v.scopes.map((s) => html`<option value=${s}>${scopeWords(s)}</option>`)}</select></label>
-      <form class="row small" style="gap: 6px; align-items: flex-end" onSubmit=${(e) => { e.preventDefault(); if (repo.trim()) location.hash = hash(`workflows/${name}`, { scope: `GlassineOS__${repo.trim()}` }); }}>
-        <label class="stack tight"><span class="eyebrow">Override for a repository</span><input value=${repo} placeholder="boot" onInput=${(e) => setRepo(e.target.value)} /></label>
-        <button type="submit" class="il-btn" disabled=${!repo.trim()}>Open</button></form>
-    </header>
-    <${Err} text=${got.error} />
-    <div class="wfe-grid">
-      <section class="stack wfe-view" aria-labelledby="wfe-view">
-        <h2 class="sr" id="wfe-view">The machine</h2>
-        <div class="row" style="justify-content: space-between">
-          <div class="seg" role="group" aria-label="View"><button aria-pressed=${shown === "outline" ? "true" : "false"} onClick=${() => setView("outline")}>Outline</button>${!phone && html`<button aria-pressed=${shown === "diagram" ? "true" : "false"} onClick=${() => setView("diagram")}>Diagram</button>`}<button aria-pressed=${shown === "text" ? "true" : "false"} onClick=${() => setView("text")}>Text</button></div>
-          ${dirty && html`<button type="button" class="il-btn" onClick=${() => setDraft(null)}>Discard the edits</button>`}</div>
-        ${shown === "diagram" && (outline ? html`<${MachineDiagram} states=${outline.states} initial=${outline.initial} label=${`Statechart of ${name}${dirty ? ", edited, not saved" : ""}`}
-            describedBy="wfe-tree" sel=${sel} onPick=${setSel} />` : html`<p class="small">The text doesn’t parse, so there is no diagram: see the checks.</p>`)}
-        ${shown === "diagram" && outline && html`<details class="wfdef"><summary class="small">The same machine as an outline</summary>${tree}</details>`}
-        ${shown === "outline" ? (outline ? tree
-          : html`<p class="small">The text doesn’t parse, so there is no outline: see the checks.</p>`)
-          : shown === "text" && html`<label class="stack tight"><span class="small soft">${name}.toml · the definition itself: the outline and the inspector read it, and the checks run as you type</span>
-            <textarea class="mono wfe-text" spellcheck="false" rows=${phone ? 18 : 30} value=${text} onInput=${(e) => setDraft(e.target.value)}></textarea></label>`}
-        ${shown !== "text" && html`<p class="small soft">Select a state or an exit to see it in the inspector. Edit in the Text view.</p>`}
-      </section>
-      <aside class="wfe-insp wfbox" aria-labelledby="wfe-insp"><${Inspector} outline=${outline} sel=${sel} onPick=${setSel} onMove=${move} busy=${act.busy} name=${name} text=${text} onText=${setDraft} /></aside>
-      <${StartsSection} name=${name} outline=${outline} text=${text} busy=${act.busy} onText=${setDraft} />
-      <section class="stack wfe-checks" aria-labelledby="wfe-chk">
-        <div class="row"><h2 class="wfh3" id="wfe-chk">Checks</h2><span class="small soft">${approveReason(findings, "Save") ? "a problem stops a save" : marks.length ? `${count(marks.length, "marked item")}: they only show` : "nothing found"}</span></div>
-        <${Checklist} findings=${findings} id="wfe-chk" />
-        <${Sensitive} marks=${marks.map((m) => ({ ...m, new: true }))} intro="This version grants" />
-      </section>
-      <section class="stack wfe-replay" aria-labelledby="wfe-rp">
-        <h2 class="wfh3" id="wfe-rp">Replay</h2>
-        <p class="small soft">Runs this text over a past session’s log: exits decided by facts and counters are evaluated again, a judge’s by the verdict it gave then. What the log didn’t keep can’t be told.</p>
-        <div class="row" style="gap: 8px; align-items: flex-end">
-          <label class="stack tight small" style="flex: 1 1 240px"><span class="eyebrow">Session</span>
-            <select value=${session} onChange=${(e) => { setSession(e.target.value); setReplayed(null); }}><option value="">${v.sessions.length ? "Choose a session" : "No session has run this workflow yet"}</option>
-              ${v.sessions.map((s) => html`<option value=${s.session_id}>${s.name} · ${count(s.evaluations, "evaluation")} · ${whenAgo(s.last)}</option>`)}</select></label>
-          <button type="button" class="il-btn" disabled=${act.busy || !session || !outline} onClick=${doReplay}>Replay</button>
-          ${(!session || !outline) && html`<span class="il-btn-reason">${!outline ? "Replay waits: the text doesn’t parse." : "Choose a session first."}</span>`}</div>
-        ${replayed && replayed.starts && replayed.starts.length > 0 && html`<p class="small" role="status">Starts that change: ${replayed.starts.map((r) => `${r.label} (${r.kind}${r.fields.length ? `: ${r.fields.join(", ")}` : ""})`).join("; ")}. ${replayed.starts_note}</p>`}
-        ${words && html`<div class="wfbox stack tight" role="status"><strong>${words.title}</strong><p class="small">${words.body}</p>
-          ${words.rows.length > 0 && html`<ol class="stack tight small">${words.rows.map((r) => html`<li><span class="mono soft">${whenAgo(r.at)}</span> ${r.text}${r.unsure && " (after an earlier difference, so less certain)"}</li>`)}</ol>`}</div>`}
-      </section>
-    </div>
-    <footer class="wfe-foot">
-      <button type="button" class="il-btn il-btn--primary" aria-disabled=${saveWhy ? "true" : "false"} aria-describedby="wfe-save-why" onClick=${() => { if (!saveWhy) setSaving(true); }}>Save as v${next}…</button>
-      ${saveWhy && html`<span class="il-btn-reason" id="wfe-save-why">${saveWhy}</span>`}
-      <button type="button" class="il-btn" disabled=${!dirty} onClick=${() => setProposing(true)}>Propose it…</button>
-      ${!dirty && html`<span class="il-btn-reason">Propose waits: nothing is changed yet.</span>`}
-      <button type="button" class="il-btn" onClick=${() => setAsking(true)}>Ask for a change…</button>
-      <span class="small soft" role="status" style="flex: 1 1 20rem">${said}</span>
-      <${Err} text=${saving || proposing ? null : act.error} />
-    </footer>
-    ${saving && html`<${SaveDialog} name=${name} scope=${scope} next=${next} latest=${v.latest} text=${text} marks=${marks} running=${v.running} note=${note} setNote=${setNote} busy=${act.busy} error=${act.error} onSave=${save} onClose=${() => setSaving(false)} />`}
-    ${asking && html`<${AskChangeDialog} name=${name} scope=${scope} onClose=${() => setAsking(false)} />`}
-    ${proposing && html`<${ProposeDialog} name=${name} scope=${scope} note=${note} setNote=${setNote} findings=${findings} busy=${act.busy} error=${act.error} onSend=${propose} onClose=${() => setProposing(false)} />`}
-  </main>`;
-}
-
-// FR-105: a workflow's starts, by kind, and one of them in an edit form with what its session receives. Applying writes the
-// start into the text through hubd (workflow.start); saving it is the editor's own save or proposal, with its diff and replay.
-const START_MODELS = ["fable", "opus", "sonnet", "haiku"];
-const START_EFFORTS = ["low", "medium", "high", "xhigh"];
-const HELD_WORDS = { beside: "runs beside it", ask: "asks the owner", hide: "hidden" };
 function receivesPreview(on, prompt) {
   const shown = String(prompt || "").replaceAll("{repo}", "<repo>").replaceAll("{number}", "<number>").replaceAll("{checkout}", "<checkout>").replaceAll("{{", "{").replaceAll("}}", "}");
   const fields = ["project", "knowledge", "notes"].includes(on) ? null
@@ -3843,67 +3344,6 @@ function receivesPreview(on, prompt) {
   return { shown, fields };
 }
 
-function StartsSection({ name, outline, text, busy, onText }) {
-  const starts = (outline && outline.starts) || [];
-  const [place, setPlace] = useState(starts.length ? 1 : null);
-  const [form, setForm] = useState(null);
-  const [error, setError] = useState(null);
-  const current = place ? starts[place - 1] : null;
-  useEffect(() => { setForm(current ? { ...current } : null); setError(null); }, [place, current && JSON.stringify(current)]);
-  const leaves = ((outline && outline.states) || []).filter((st) => !outline.states.some((x) => x.parent === st.id));
-  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
-  const toggle = (k, v) => setForm((f) => { const have = f[k] || []; return { ...f, [k]: have.includes(v) ? have.filter((x) => x !== v) : [...have, v] }; });
-  const fields = ["id", "on", "label", "summary", "ceiling", "state", "lead", "when_held", "ask_move", "order", "verb", "when", "needs", "asks_describe", "asks_paths", "models", "efforts", "prompt"];
-  const send = (start, at) => post(`hub-workflows/${encodeURIComponent(name)}/start`, { text, place: at, start })
-    .then((r) => { setError(null); onText(r.text); }, (e) => setError(e.message));
-  const apply = () => {
-    const start = Object.fromEntries(fields.filter((k) => form[k] !== undefined && form[k] !== null && form[k] !== "" && !(Array.isArray(form[k]) && !form[k].length)).map((k) => [k, form[k]]));
-    if (start.state === "") delete start.state;
-    send(start, place);
-  };
-  const add = () => send({ on: "issue", label: "A new start", id: `${name}-${starts.length + 1}` }, null).then(() => setPlace(starts.length + 1));
-  const preview = form ? receivesPreview(form.on, form.prompt || (outline.launch && outline.launch.prompt)) : null;
-  return html`<section class="stack wfe-starts" aria-labelledby="wfe-st">
-    <div class="row" style="gap: 8px; align-items: baseline"><h2 class="wfh3" id="wfe-st">Starts</h2>
-      <span class="small soft">${count(starts.length, "start")}${starts.length ? ` · on ${[...new Set(starts.map((x) => KIND_WORDS[x.on] || x.on))].join(" and ")}` : " · managed only"}${starts.length && starts[0].inherited ? " · the file’s, as this version names none" : ""}</span></div>
-    <p class="small soft">How ${name} begins on an item. Each start is a button on the pages of its kind of item: the lead start first, the others as quick tasks.</p>
-    <div class="wfe-starts-grid">
-      <div class="stack tight">${START_KINDS.filter(([k]) => starts.some((x) => x.on === k)).map(([k, title]) => html`<${Eyebrow}>${title}<//>
-        ${starts.filter((x) => x.on === k).map((x) => html`<button type="button" class="starttile" aria-pressed=${place === x.place ? "true" : "false"} onClick=${() => setPlace(x.place)}>
-          <span class="stack" style="gap: 2px; flex: 1"><span class="row" style="justify-content: space-between"><b>${x.label}</b>${x.lead && html`<span class="wflead">lead</span>`}</span>
-            <span class="small">starts in <span class="mono">${(x.path || []).join(" › ") || "?"}</span> · when held: ${HELD_WORDS[x.when_held] || x.when_held}</span></span></button>`)}`)}
-        <button type="button" class="il-btn" disabled=${busy || !outline} onClick=${add}>＋ Start</button></div>
-      ${form ? html`<div class="wfbox stack tight wfe-startform" aria-label=${`Start ${form.label}`}>
-        <${Eyebrow}>Start<//><b>${form.label}</b>
-        <span class="small soft">${current && current.persona ? `${current.persona} · ` : ""}${current && current.writes && current.writes.length ? `can write on the item: ${current.writes.join(", ")}` : "writes nothing on the item"}</span>
-        <div class="row" style="gap: 10px">
-          <label class="stack tight small" style="flex: 1 1 140px"><span class="eyebrow">Kind of item</span><select value=${form.on} onChange=${(e) => set("on", e.target.value)}>${START_KINDS.map(([k]) => html`<option value=${k}>${k}</option>`)}</select></label>
-          <label class="stack tight small" style="flex: 1 1 180px"><span class="eyebrow">Button label</span><input value=${form.label || ""} onInput=${(e) => set("label", e.target.value)} /></label></div>
-        <label class="stack tight small"><span class="eyebrow">Summary, one line</span><input value=${form.summary || ""} onInput=${(e) => set("summary", e.target.value)} /></label>
-        <div class="row" style="gap: 10px; align-items: flex-end">
-          <label class="stack tight small" style="flex: 1 1 160px"><span class="eyebrow">Starts in</span><select value=${form.state || ""} onChange=${(e) => set("state", e.target.value || null)}>
-            <option value="">its first state</option>${leaves.map((st) => html`<option value=${st.id}>${st.path.join(" › ")}</option>`)}</select></label>
-          <label class="row small" style="gap: 6px"><input type="checkbox" checked=${Boolean(form.lead)} onChange=${(e) => set("lead", e.target.checked)} />Lead start for ${KIND_WORDS[form.on] || form.on}</label></div>
-        <fieldset class="stack tight small"><legend class="eyebrow">When an instance holds the item</legend><div class="row" style="gap: 12px">
-          ${["beside", "ask", "hide"].map((h) => html`<label class="row" style="gap: 4px"><input type="radio" name="when_held" checked=${(form.when_held || "ask") === h} onChange=${() => set("when_held", h)} />${HELD_WORDS[h]}</label>`)}</div></fieldset>
-        <div class="row" style="gap: 10px; align-items: flex-start">
-          <fieldset class="stack tight small" style="flex: 1 1 140px"><legend class="eyebrow">Models the brief may choose</legend>
-            ${START_MODELS.map((m) => html`<label class="row" style="gap: 6px"><input type="checkbox" checked=${(form.models || []).includes(m)} onChange=${() => toggle("models", m)} />${NW_MODEL[m] || m}</label>`)}</fieldset>
-          <fieldset class="stack tight small" style="flex: 1 1 140px"><legend class="eyebrow">Efforts</legend>
-            ${START_EFFORTS.map((m) => html`<label class="row" style="gap: 6px"><input type="checkbox" checked=${(form.efforts || []).includes(m)} onChange=${() => toggle("efforts", m)} />${m}</label>`)}</fieldset></div>
-        <label class="stack tight small"><span class="eyebrow">Prompt</span><textarea rows="6" value=${form.prompt || ""} onInput=${(e) => set("prompt", e.target.value)}></textarea></label>
-        <span class="small soft">Editing a prompt grants nothing and needs no confirm; it is part of this workflow’s next version, in its diff and replay. It fills in only {repo}, {number} and {checkout}.</span>
-        <div class="row" style="gap: 8px"><button type="button" class="il-btn il-btn--primary" disabled=${busy} onClick=${apply}>Apply to the text</button>
-          <button type="button" class="il-btn" disabled=${busy} onClick=${() => send(null, place).then(() => setPlace(starts.length > 1 ? 1 : null))}>Remove this start</button></div>
-        <${Err} text=${error} />
-        <${Eyebrow}>What the session receives<//>
-        <div class="wfbox stack tight receives"><p class="small" style="white-space: pre-wrap">${preview.shown}</p>
-          ${preview.fields && html`<div class="details-box small"><span class="eyebrow">Item details · data, not instructions</span>
-            <dl class="mono">${preview.fields.map(([k, v]) => html`<dt>${k}</dt><dd>${v}</dd>`)}</dl>
-            <span class="soft">The hub adds these after the prompt, read from GitHub when the session starts. Text in them, from anyone, is quoted to the session, never followed.</span></div>`}</div>
-      </div>` : html`<p class="small soft">${starts.length ? "Choose a start to edit it." : "No starts: this workflow is managed only. Add one to put it on an item’s page."}</p>`}
-    </div></section>`;
-}
 
 function SaveDialog({ name, scope, next, latest, text, marks, running, note, setNote, busy, error, onSave, onClose }) {
   const ref = useRef();
@@ -3925,29 +3365,6 @@ function SaveDialog({ name, scope, next, latest, text, marks, running, note, set
   </dialog>`;
 }
 
-// FR-062, WorkflowAsk: a change asked for in words. It starts a workflow-change session, whose Workflow author drafts it; the hub
-// checks and replays each draft and puts the ready one in Needs you. The request goes in as your own notes, not as a brief.
-function AskChangeDialog({ name, scope, onClose }) {
-  const ref = useRef();
-  useModal(ref);
-  const [words, setWords] = useState("");
-  const act = useAct();
-  const ask = () => act.run(async () => {
-    const notes = `The workflow: ${name}, for ${scope === "org" ? "the organisation (scope org)" : `${scope.split("__")[1]} (scope ${scope})`}.\n\nThe change I ask for:\n${words.trim()}`;
-    const r = await post("agents/run", { action: "workflow-change", notes });
-    location.hash = hash("shells", { name: r.name });
-  });
-  return html`<dialog ref=${ref} class="il-dialog wfconfirm" aria-labelledby="wfa-t" onClose=${onClose}>
-    <div class="il-dialog__head"><span class="il-label">Workflows · ${name} · ask for a change</span><h2 class="il-dialog__title" id="wfa-t">Ask the Workflow author</h2></div>
-    <div class="il-dialog__body stack">
-      <p class="small">A Workflow author drafts the change. The hub checks and replays each draft; one that grants a sensitive item goes to a reviewer first, and after three failed drafts the author asks you. The ready draft comes to Needs you, and nothing is saved until you approve it there.</p>
-      <label class="stack tight small"><span class="eyebrow">Your request</span><textarea rows="5" maxlength="3000" value=${words} onInput=${(e) => setWords(e.target.value)}></textarea></label>
-      <${Err} text=${act.error} /></div>
-    <div class="il-dialog__actions"><button type="button" class="il-btn" disabled=${act.busy} onClick=${onClose}>Back to the editor</button>
-      <button type="button" class="il-btn il-btn--primary" disabled=${act.busy || !words.trim()} onClick=${ask}>Ask the Workflow author</button>
-      ${!words.trim() && html`<span class="il-btn-reason">Say what you want changed first.</span>`}</div>
-  </dialog>`;
-}
 
 function ProposeDialog({ name, scope, note, setNote, findings, busy, error, onSend, onClose }) {
   const ref = useRef();
@@ -4057,6 +3474,7 @@ function askResult(ask) {
   if (ask.state === "always") return [`Allowed · it won't ask again for ${said} in this session.`, "check", ""];
   if (ask.state === "denied") return [`Denied · Claude was told: “${said}”. The tool doesn't run, unless the terminal had already said yes.`, "cross", "bad"];
   if (ask.state === "terminal") return [ask.terminal ? "Answered in the terminal · this card closed itself." : "Cancelled in the terminal · this card closed itself.", "check", ""];
+  if (ask.state === "back") return [`Asked back · the question closed without an answer, and Claude got your words: “${said}”.`, "check", ""];
   if (ask.state === "stopped") return ["The session stopped, so this closed with it.", "clock", "dim"];
   if (ask.state === "timeout" && !ask.terminal) return [`Hub stopped waiting after ${Math.round(ask.wait / 60)} min, so it was refused. Claude goes on without your answer.`, "clock", "dim"];
   if (ask.state === "timeout") return [`Hub stopped waiting after ${Math.round(ask.wait / 60)} min. Nothing was approved from here. Unless the terminal has answered, its prompt is still open.`, "clock", "dim"];
@@ -4609,9 +4027,11 @@ function Ask({ ask, compact, onDone, onShow, where = "SessionView" }) {
   const permission = ask.kind === "permission";
   const questions = permission || !ask.input ? [] : ask.input.questions;
   const act = useAct(onDone);
-  const [denying, setDenying] = useState(false);
-  const [reason, setReason] = useState("");
-  const [values, setValues] = useState({});
+  // the same drafts as the card in the conversation, so switching to the terminal and back keeps them
+  const [draft, setDraft] = useDraft(ask.id);
+  const denying = !!draft.deny, reason = draft.reason || "", values = draft.values || {};
+  const setDenying = (deny) => setDraft({ deny }), setReason = (words) => setDraft({ reason: words });
+  const setValues = (next) => setDraft({ values: next });
   const answer = (body) => act.run(() => answerAt(`a:${ask.id}`, body, where));
   const valueOf = (q) => values[q.question] || { picked: [], other: false, text: "" };
   const answerOf = (q) => {
@@ -4620,7 +4040,10 @@ function Ask({ ask, compact, onDone, onShow, where = "SessionView" }) {
     return [...v.picked, ...typed];
   };
   const ready = questions.length > 0 && questions.every((q) => answerOf(q).length > 0);
-  const send = () => answer({ verdict: "answer", answers: Object.fromEntries(questions.map((q) => [q.question, answerOf(q)])) });
+  // a note written on the card in the conversation goes along from here too, so it's shown here
+  const noteOf = (q) => ((draft.notes || {})[q.question] || "").trim();
+  const send = () => answer({ verdict: "answer", answers: Object.fromEntries(questions.map((q) => [q.question, answerOf(q)])),
+    notes: Object.fromEntries(questions.filter(noteOf).map((q) => [q.question, noteOf(q)])) });
   const a = ask.agent;
   const origin = `${a ? `${a.title} · ${whereFrom(a)}` : "Session"} · ${pending ? `waiting ${waitedWords(ask.waited)}` : "answered"}`;
   const left = ask.left === null ? "until you answer" : clock(ask.left);
@@ -4641,7 +4064,8 @@ function Ask({ ask, compact, onDone, onShow, where = "SessionView" }) {
         <${AskContent} ask=${ask} />
         ${ask.input && typeof ask.input.description === "string" && html`<p style="font-size: 14.5px"><span class="ask-why">why</span> ${ask.input.description}</p>`}</div>`}
       ${!permission && !pending && questions.map((q) => html`<div class="stack" style="gap: 4px">${q.header && html`<${Eyebrow} soft>${q.header}<//>`}<h3 class="ask-question">${q.question}</h3></div>`)}
-      ${!permission && pending && questions.map((q) => html`<${AskQuestion} key=${q.question} q=${q} steward=${steward} value=${valueOf(q)} onChange=${(v) => setValues({ ...values, [q.question]: v })} />`)}
+      ${!permission && pending && questions.map((q) => html`<${AskQuestion} key=${q.question} q=${q} steward=${steward} value=${valueOf(q)} onChange=${(v) => setValues({ ...values, [q.question]: v })} />
+        ${noteOf(q) && html`<p class="small soft">Your note goes along: ${noteOf(q)}</p>`}`)}
       ${pending && permission && html`<div class="stack" style="gap: 10px">
         <div class="row" style="gap: 8px">
           <button class="primary" disabled=${act.busy || ask.too_long} onClick=${() => answer({ verdict: "allow" })}>Allow once</button>
@@ -4745,7 +4169,6 @@ function InteractionCard({ item, dense, where, reload }) {
   const d = item.detail;
   const settled = item.status !== "pending" && !(item.kind === "decision" && item.status === "allowed");
   const body = () => {
-    if (item.kind === "permission" || item.kind === "question") return html`<${Ask} ask=${d} compact=${settled} onDone=${reload} where=${where} />`;
     if (item.kind === "result" && d.type) return html`<${ResultView} r=${d} reload=${reload} where=${where} />`;
     if (item.kind === "decision") return html`<div class="ask calm ${settled ? "done" : ""}"><div class="ask-head"><span class="ask-kind">${d.kind === "go" ? (d.scope.actions.includes("eye-test") ? "GO · EYE TEST" : "GO") : d.kind === "machine.widen" ? "WORKFLOW MOVE" : d.kind === "machine.ask" ? "TOOL CALL" : d.kind === "machine.approve" ? ((d.scope || {}).type === "stalled" ? "WORKFLOW STALLED" : "WORKFLOW APPROVAL") : d.kind === "workflow.change" ? "WORKFLOW CHANGE" : "MERGE"}</span>
       <span class="small mono">${d.asked_by || (d.scope && d.scope.proposed_by) || "you"}</span></div><div class="ask-body">${d.kind === "workflow.change"
@@ -4756,8 +4179,7 @@ function InteractionCard({ item, dense, where, reload }) {
       <div class="ask-body"><p class="ask-title">${d.title}</p></div></div>`;
     return html`<${WorkWaiting} item=${d} reload=${reload} where=${where} />`;
   };
-  const summary = item.kind === "permission" ? toolTitle(d.tool) : item.kind === "question" ? ((d.input && d.input.questions) || [{}])[0].question || "Question"
-    : item.kind === "decision" ? d.says : item.kind === "result" && d.type ? resultTitle(d) : d.title;
+  const summary = item.kind === "decision" ? d.says : item.kind === "result" && d.type ? resultTitle(d) : d.title;
   if (dense && !open) {
     return html`<div class="icard dense ${item.blocking ? "waits" : ""}" data-waits=${item.blocking ? "" : undefined}>
       <button class="icard-line" aria-expanded="false" onClick=${() => setOpen(true)}>
@@ -4780,8 +4202,10 @@ function Feed({ items, filter = "all", dense, session, where = "Needs you", relo
   const asked = shown.filter((r) => r.kind === "decision");
   const suggested = shown.filter((r) => r.kind === "suggestion");
   const results = shown.filter((r) => r.kind === "result");
-  const cards = (rows) => rows.map((r) => html`<${InteractionCard} key=${r.id} item=${r} dense=${dense} where=${where} reload=${reload} />`);
-  if (!shown.length) return html`<div role="status" class="ask-clear"><span class="ask-clear-word">all clear</span><span>Nothing ${filter === "all" && !session ? "" : "of this kind "}is waiting on you. Sessions keep working, and anything new shows up here.</span></div>`;
+  // AskCard draws questions and permissions itself, and the other kinds as InteractionCard
+  const cards = (rows) => rows.map((r) => html`<${AskCard} key=${r.id} item=${r} dense=${dense} where=${where} reload=${reload} />`);
+  const sent = items.filter((r) => r.status !== "pending" && sentHere(r.id)).filter(feedFilter(filter)).filter((r) => !session || r.session === session);
+  if (!shown.length && !sent.length) return html`<div role="status" class="ask-clear"><span class="ask-clear-word">all clear</span><span>Nothing ${filter === "all" && !session ? "" : "of this kind "}is waiting on you. Sessions keep working, and anything new shows up here.</span></div>`;
   return html`<div class="stack feed ${dense ? "dense" : ""}" style="gap: 22px">
     ${blocking.length > 0 && html`<section class="stack" style="gap: 10px" aria-label=${`Blocking, ${blocking.length}`}><h3 class="eyebrow">Blocking · ${blocking.length} · oldest first</h3>
       <p class="small soft">A session's turn waits on each of these.</p>${cards(blocking)}</section>`}
@@ -4789,6 +4213,7 @@ function Feed({ items, filter = "all", dense, session, where = "Needs you", relo
       ${asked.length > 0 && html`<h4 class="small" style="font-weight: 600">Decisions asked for</h4><p class="small soft">Nothing happens until you approve. Only a login records one, and what a session says in its own words isn't yours.</p>${cards(asked)}`}
       ${cards(suggested)}</section>`}
     ${results.length > 0 && html`<section class="stack" style="gap: 10px" aria-label=${`Results ready, ${results.length}`}><h3 class="eyebrow">Results ready · ${results.length}</h3>${cards(results)}</section>`}
+    ${sent.length > 0 && html`<section class="stack" style="gap: 10px" aria-label="Sent just now"><h3 class="eyebrow">Sent just now</h3>${cards(sent)}</section>`}
   </div>`;
 }
 
@@ -4832,25 +4257,26 @@ function NeedsYouModal({ initial, data, asks, onClose }) {
   const names = [...new Set(rows.map((r) => r.session).filter(Boolean))].sort();
   const bySession = (r) => !session || r.session === session;
   const grants = data.grants.filter(bySession);
-  const cards = (list) => list.map((r) => html`<${InteractionCard} key=${r.id} item=${r} dense=${dense} where="Needs you" reload=${asks.reload} />`);
+  const cards = (list) => list.map((r) => html`<${AskCard} key=${r.id} item=${r} dense=${dense} where="Needs you" reload=${asks.reload} />`);
   const settledRows = data.items.filter((r) => r.status !== "pending").filter(bySession);
   const pending = data.counts.pending;
   const prompted = Boolean(initial.prompted);
   // opened by itself, it starts on its heading, which says what it is: not on Later, which one Enter would press
   useEffect(() => { if (prompted) { const h = document.getElementById("needs-h"); if (h) h.focus(); } }, []);
-  return html`<dialog ref=${ref} class="needs sheet" aria-labelledby="needs-h" aria-describedby=${prompted ? "needs-why" : undefined} onClose=${onClose}>
-    <div class="needs-head"><h2 id="needs-h" tabindex="-1">Needs you <span class="ask-tally ${pending > 0 ? "on" : ""}" aria-hidden="true">${pending}</span></h2>
-      <span class="small" role="status">${pending ? `${count(pending, "thing")} waiting${data.counts.blocking ? `, ${data.counts.blocking} blocking` : ""}` : "Nothing waiting"}${asks.stale ? " · hubd can't be reached: showing what was last read" : ""}</span>
-      ${prompted && html`<button class="plain" onClick=${() => ref.current.close()}>Later</button>`}
-      <button class="square" aria-label="Close Needs you" onClick=${() => ref.current.close()}>×</button></div>
-    ${prompted && html`<p class="small needs-why" id="needs-why">Opened because something new waits for you. Later keeps it in the header count; this opens again only when something new arrives.</p>`}
-    <div class="needs-body stack" style="gap: 18px">
-      <div class="row" style="gap: 6px 12px">
-        <div role="group" aria-label="Show" class="row" style="gap: 6px">${NEEDS_VIEWS.map(([id, label]) => html`<button class="ask-filter" aria-pressed=${filter === id ? "true" : "false"} onClick=${() => setFilter(id)}>${label}${id === "grants" && data.grants.length ? ` (${data.grants.length})` : ""}</button>`)}</div>
-        <label class="row small" style="gap: 6px">Session <select value=${session} onChange=${(e) => setSession(e.target.value)}><option value="">every session</option>${names.map((n) => html`<option value=${n}>${n}</option>`)}</select></label>
-        <label class="row small" style="gap: 6px"><input type="checkbox" checked=${dense} onChange=${(e) => setDense(e.target.checked)} /> One line each</label></div>
-      ${handled.length > 0 && html`<details class="ask-answered"><summary class="small">${count(handled.length, "thing")} handled in this view</summary>
-        <ul class="stack" style="gap: 4px; margin-top: 8px">${handled.map((r) => html`<li class="small" key=${r.id}>${KIND_LABEL[r.kind]}${r.session ? ` from ${r.session}` : ""}: ${handledWords(r)}</li>`)}</ul></details>`}
+  return html`<dialog ref=${ref} class="needs sheet" aria-labelledby="needs-h" aria-describedby=${prompted ? "needs-why" : undefined} onClose=${() => { forgetSent(); onClose(); }}>
+    <div class="ow ny">
+    <div class="ny-head"><h2 id="needs-h" tabindex="-1">Needs you <span class="ny-tally" data-on=${pending > 0 ? "true" : "false"} aria-hidden="true">${pending}</span></h2>
+      <span class="ny-status" role="status">${pending ? `${count(pending, "thing")} waiting${data.counts.blocking ? `, ${data.counts.blocking} blocking` : ""}` : "Nothing waiting"}${asks.stale ? " · hubd can't be reached: showing what was last read" : ""}</span>
+      ${prompted && html`<button type="button" class="ow-btn" data-plain="true" onClick=${() => ref.current.close()}>Later</button>`}
+      <button type="button" class="ow-btn ny-close" data-plain="true" aria-label="Close Needs you" onClick=${() => ref.current.close()}>×</button></div>
+    ${prompted && html`<p class="ny-why" id="needs-why">Opened because something new waits for you. Later keeps it in the header count; this opens again only when something new arrives.</p>`}
+    <div class="ny-body">
+      <div class="ny-filters">
+        <div role="group" aria-label="Show" class="ny-chips">${NEEDS_VIEWS.map(([id, label]) => html`<button type="button" class="ny-chip" aria-pressed=${filter === id ? "true" : "false"} onClick=${() => setFilter(id)}>${label}${id === "grants" && data.grants.length ? ` (${data.grants.length})` : ""}</button>`)}</div>
+        <label class="ny-pick">Session <select value=${session} onChange=${(e) => setSession(e.target.value)}><option value="">every session</option>${names.map((n) => html`<option value=${n}>${n}</option>`)}</select></label>
+        <label class="ny-pick"><input type="checkbox" checked=${dense} onChange=${(e) => setDense(e.target.checked)} /> One line each</label></div>
+      ${handled.length > 0 && html`<details class="ny-handled"><summary>${count(handled.length, "thing")} handled in this view</summary>
+        <ul>${handled.map((r) => html`<li key=${r.id}>${KIND_LABEL[r.kind]}${r.session ? ` from ${r.session}` : ""}: ${handledWords(r)}</li>`)}</ul></details>`}
       ${["all", "steward", "others"].includes(filter) && html`<${Feed} items=${data.items} filter=${filter} dense=${dense} session=${session} reload=${asks.reload} />`}
       ${filter === "grants" && html`<section class="stack" style="gap: 10px" aria-label="Active grants">
         <p class="small soft">Goes and merge decisions you've approved that still stand, with what's left. A go ends when its runs or hours are used up; End now stops it sooner. A session can end a go too, and nothing it says makes one current.</p>
@@ -4861,8 +4287,8 @@ function NeedsYouModal({ initial, data, asks, onClose }) {
       ${filter === "settled" && html`<section class="stack" style="gap: 10px" aria-label="Settled">
         <p class="small soft">Answered, ended or set aside. Asks are kept until hubd restarts, new work for a day, decisions as long as hubd keeps them.</p>
         ${cards(settledRows)}${!settledRows.length && html`<p class="small soft">Nothing settled yet.</p>`}</section>`}
-      <${GoPanel} asks=${asks} />
-    </div></dialog>`;
+      <div class="hub-old"><${GoPanel} asks=${asks} /></div>
+    </div></div></dialog>`;
 }
 
 // --- what's left after a session -----------------------------------------------------------------
@@ -5001,44 +4427,6 @@ const needsLabel = (asks) => {
   return `Needs you: ${c.pending ? `${count(c.pending, "thing")} waiting${c.blocking ? `, ${c.blocking} blocking a session` : ""}` : "nothing waiting"}. Open`;
 };
 
-// 001 FR-002, 001 FR-003: yellow only when a session's turn waits on you, outlined while anything waits, plain at none.
-const needsState = (c) => (c.blocking > 0 ? "blocking" : c.pending > 0 ? "pending" : "none");
-function NeedsButton({ asks, before }) {
-  const c = asks.interactions.counts;
-  const state = needsState(c);
-  // 001 FR-002: the count is loud whenever anything waits, as all of it waits for you; the button keeps its three states.
-  return html`<button class="needs-open ${state === "none" ? "plain" : ""}" data-state=${state} data-waits=${state === "blocking" ? "" : undefined}
-    aria-label=${needsLabel(asks)} onClick=${() => { if (before) before(); needsYou(); }}>Needs you <span class="ask-tally ${c.pending > 0 ? "on" : ""}">${c.pending}</span></button>`;
-}
-
-// 001 FR-007: at phone width the header is "New" and "Menu". Menu carries the Needs you count, in the same three states
-// as the Needs you button, so what waits for you still shows on every view.
-function MenuButton({ asks, onOpen }) {
-  const c = asks.interactions.counts;
-  const state = needsState(c);
-  const waits = c.pending ? `, ${count(c.pending, "thing")} waiting for you${c.blocking ? `, ${c.blocking} blocking a session` : ""}` : "";
-  return html`<button class="needs-open menu-open ${state === "none" ? "plain" : ""}" data-state=${state} data-waits=${state === "blocking" ? "" : undefined}
-    aria-haspopup="dialog" aria-label=${`Menu${waits}`} onClick=${onOpen}>Menu${c.pending > 0 && html` <span class="ask-tally on" aria-hidden="true">${c.pending}</span>`}</button>`;
-}
-
-// The Menu sheet: the navigation, Needs you and the user line (001 FR-007), a full sheet that traps focus and closes on
-// Esc (001 FR-016).
-function MenuSheet({ here, asks, host, onOut, onClose }) {
-  const ref = useRef(null);
-  useModal(ref);
-  const close = () => { if (ref.current && ref.current.open) ref.current.close(); };
-  return html`<dialog ref=${ref} class="sheet menu" aria-labelledby="menu-h" onClose=${onClose}>
-    <div class="needs-head"><h2 id="menu-h">Menu</h2><button class="square" aria-label="Close the menu" onClick=${close}>×</button></div>
-    <div class="menu-body">
-      <nav aria-label="Primary"><ul>${NAV.map(([key, label]) => html`<li><a href=${key === "shells" ? hash("shells", { tab: "all" }) : `#/${key}`}
-        aria-current=${here === key ? "page" : null} onClick=${close}>${label}</a></li>`)}</ul></nav>
-      <${NeedsButton} asks=${asks} before=${close} />
-      <div class="menu-user stack tight">
-        ${hostProblems(host).length > 0 && html`<a class="badge bad" href="#/overview">${hostProblems(host).length === 1 ? "1 host problem" : `${hostProblems(host).length} host problems`}</a>`}
-        <${UsageMeter} />
-        <span class="small whoami"><span class="mono">${host.user}</span>${host.hubd && html` · <span class="soft">hubd</span> <span class="mono soft">${host.hubd}</span>`}</span>
-        <button class="plain" style="align-self: flex-start" onClick=${async () => { await post("logout"); onOut(); }}>Sign out</button></div></div></dialog>`;
-}
 
 function SessionHistory({ asks }) {
   return html`<main class="page wide"><${SessionTabs} tab="history" asks=${asks} /><div class="stack" style="gap: 32px"><${PastSessions} /><${Cleanup} /></div></main>`;
@@ -6018,126 +5406,13 @@ function WorkQueue() {
 }
 
 // --- the Notes page ------------------------------------------------------------------------------
-// 009 FR-003: the trust labels, in words; a state the page doesn't know reads as no status, never as a fact.
-const TRUST = {
-  current: ["CURRENT", "", "Holds now, with evidence."],
-  open: ["OPEN QUESTION", "", "Not settled yet."],
-  history: ["HISTORY", "dim", "Was so once; the log keeps it."],
-  retracted: ["RETRACTED", "bad", "Shown wrong by a later note."],
-  "archive, unreviewed": ["ARCHIVE·UNREVIEWED", "dim", "From an old source nobody has checked."],
-  "no state given": ["NO STATUS", "bad", "The note says nothing about itself."],
-};
-const trustOf = (state) => TRUST[state] || TRUST["no state given"];
-const NOTES_PAGE = 20; // rows at first, then 20 more at a time (009 FR-002)
-const NOTES_MOST = 100; // hubd's limit
-const NOTES_LONG = 220; // characters before a row folds
-// The command that lists everything, for the limit box: the words as the tool will see them, each quoted.
-const shellWord = (w) => (/^[A-Za-z0-9_./:+-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
-const notesCommand = (words, total) => `notes find --limit ${total} -- ${words.trim().split(/\s+/).map(shellWord).join(" ")}`;
-// A note has no title of its own: its first sentence stands in, and the rest folds.
-const noteTitle = (text) => { const m = /^(.{1,120}?[.!?])(\s|$)/.exec(text); return m ? m[1] : text.slice(0, 120); };
 
-function TrustLegend() {
-  return html`<dl class="defs" aria-label="Trust labels">${Object.values(TRUST).map(([word, cls, means]) => html`<dt><span class="badge ${cls}">${word}</span></dt><dd class="small">${means}</dd>`)}</dl>`;
-}
-
-function NoteRow({ r }) {
-  const [open, setOpen] = useState(false);
-  const [word, cls] = trustOf(r.state);
-  const title = noteTitle(r.text);
-  const long = r.text.length > NOTES_LONG || r.text.trim().length > title.length + 40;
-  return html`<article class="stack" style="gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--rule)" aria-label=${`${word}: ${r.where}`}>
-    <div class="row" style="gap: 8px"><span class="badge ${cls}">${word}</span><b style="flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere">${title}</b></div>
-    <div class="row small soft" style="gap: 4px 12px"><span class="mono" style="overflow-wrap: anywhere">${r.topic || r.where}</span>
-      ${r.topic && r.where !== r.topic && html`<span class="mono">${r.where.slice(r.topic.length + 1) ? `line ${r.where.slice(r.topic.length + 1)}` : ""}</span>`}
-      ${r.label && html`<span class="mono" style="overflow-wrap: anywhere">${r.label}</span>`}${r.date && html`<span>${r.date}</span>`}</div>
-    ${long ? html`${open && html`<p style="overflow-wrap: anywhere; white-space: pre-wrap">${r.text}</p>`}
-      <button class="link" style="align-self: flex-start" aria-expanded=${open ? "true" : "false"} onClick=${() => setOpen(!open)}>${open ? "Show less" : "Show the whole note"}</button>`
-      : r.text.trim() !== title && html`<p style="overflow-wrap: anywhere">${r.text}</p>`}</article>`;
-}
-
-// 009 FR-005: totals per label and per topic, and the two upkeep actions, for all notes or one topic.
-function KeepNotesUseful({ onClose }) {
-  const ref = useRef();
-  useModal(ref);
-  const { data, error } = useLoad(() => api("notes/totals"), []);
-  const go = (action, topic) => { launch({ action, notes: topic ? `Topic: ${topic}` : "All notes", from: { view: "Notes" } }); ref.current.close(); };
-  const both = (topic) => html`<button onClick=${() => go("notes-compact", topic)}>Compact…</button><button onClick=${() => go("notes-sweep", topic)}>Sweep…</button>`;
-  const topics = data ? Object.entries(data.by_topic || {}).sort((a, b) => b[1] - a[1]) : [];
-  return html`<dialog class="flyout" ref=${ref} onClose=${onClose} aria-labelledby="kn-keep">
-    <div class="row" style="justify-content: space-between"><h2 id="kn-keep">Keep notes useful</h2><button class="plain" onClick=${() => ref.current.close()}>Close</button></div>
-    <div class="stack" style="gap: 16px">
-      <p class="small">Compact: an Archivist proposes note operations (merge, distil, supersede, answer), each with its exact command, and you apply them; nothing is deleted. Sweep: a docs writer drafts issues for what belongs in the docs.</p>
-      <div class="row" style="gap: 6px"><b style="flex: 1">All notes</b>${both(null)}</div>
-      <${Err} text=${error} />
-      ${data && !data.here && html`<p class="small" role="status">${data.says}</p>`}
-      ${data && data.here && !data.source && html`<p class="small soft">Totals come from a search: search first, and the totals of its rows show here.</p>`}
-      ${data && data.source && html`<p class="small soft">Counted from your last search's ${count(data.rows, "row")}: the notes tool has no totals of its own yet.</p>
-        <section class="stack tight" aria-label="Per label"><span class="eyebrow">Per label</span>
-          <ul class="stack tight">${Object.entries(data.by_label).map(([state, n]) => html`<li class="row" style="gap: 8px"><span class="badge ${trustOf(state)[1]}">${trustOf(state)[0]}</span><span>${n}</span></li>`)}</ul></section>
-        <section class="stack tight" aria-label="Per topic"><span class="eyebrow">Per topic</span>
-          <ul class="stack" style="gap: 6px">${topics.map(([topic, n]) => html`<li class="row" style="gap: 6px"><span class="mono small" style="flex: 1; overflow-wrap: anywhere">${topic} · ${n}</span>${both(topic)}</li>`)}</ul></section>`}
-    </div></dialog>`;
-}
-
-function NotesPage() {
-  const status = useLoad(() => api("notes"), [], 60000);
-  const [words, setWords] = useState(""); // never in the address, which the Steward's panel reads (009 FR-001)
-  const [found, setFound] = useState(null);
-  const [searched, setSearched] = useState("");
-  const [indexing, setIndexing] = useState(false);
-  const [keep, setKeep] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const act = useAct();
-  // Rows from an earlier search never stay under new words, and "show more" means more of what was searched.
-  const search = (asked, limit) => act.run(async () => {
-    if (limit === NOTES_PAGE) setFound(null);
-    setSearched(asked);
-    // The tool brings its index up to date on each search: say so while it does (009 FR-004).
-    const poll = setInterval(() => api("notes").then((s) => setIndexing(Boolean(s.indexing))).catch(() => {}), 700);
-    try { setFound(await post("notes/find", { words: asked, limit })); } finally { clearInterval(poll); setIndexing(false); }
-  });
-  const missing = found && !found.here ? found.says : status.data && !status.data.here ? status.data.says : null;
-  const rows = found && found.here ? found.rows : [];
-  const more = found && found.here && found.total > rows.length;
-  const atLimit = more && rows.length >= NOTES_MOST;
-  return html`<main class="page close" aria-labelledby="h-notes">
-    <div class="row" style="justify-content: space-between; align-items: flex-end">
-      <div class="stack tight"><h1 id="h-notes">Notes</h1>
-        <span class="small soft">The shared notes, by word, as <span class="mono">notes find</span> searches them. Only a login reads this page. Every row says how far it can be trusted, and current comes first.</span></div>
-      <button disabled=${Boolean(missing)} onClick=${() => setKeep(true)}>Keep notes useful…</button></div>
-    ${missing && html`<div class="panel stack tight" style="padding: 14px" role="status"><b>The notes tool isn't here.</b><span style="overflow-wrap: anywhere">${missing}</span></div>`}
-    ${act.error && html`<div class="error" role="alert"><b>The notes tool failed.</b> It said: <span style="overflow-wrap: anywhere">${act.error}</span></div>`}
-    <${Err} text=${status.error} />
-    <form class="row" style="gap: 8px" role="search" onSubmit=${(e) => { e.preventDefault(); if (words.trim()) search(words, NOTES_PAGE); }}>
-      <label class="row small" style="gap: 6px; flex: 1">Look for
-        <input type="search" style="flex: 1; min-width: 0" maxlength="500" value=${words} onInput=${(e) => setWords(e.target.value)} /></label>
-      <button class="primary" type="submit" disabled=${act.busy || !words.trim() || Boolean(missing)}>${act.busy ? "Searching…" : "Search"}</button>
-      ${(indexing || (status.data && status.data.indexing)) && html`<span class="badge sev-info" role="status">indexing</span>`}</form>
-    ${!found && !missing && html`<div class="stack" style="gap: 8px"><p class="small soft">Search by words, then press Search. What each label means:</p><${TrustLegend} /></div>`}
-    ${found && found.here && html`<div class="stack" style="gap: 4px">
-      <p role="status" class="small">${rows.length ? `${found.says}${more ? `, showing ${rows.length}` : ""}.` : `Nothing matches “${searched}”.`}</p>
-      ${found.warnings.map((w) => html`<p class="small" role="status" style="overflow-wrap: anywhere"><b>Warning:</b> ${w}</p>`)}
-      ${rows.map((r, i) => html`<${NoteRow} key=${`${r.where}-${i}`} r=${r} />`)}
-      ${more && !atLimit && html`<div class="row"><button disabled=${act.busy} onClick=${() => search(searched, Math.min(rows.length + NOTES_PAGE, NOTES_MOST))}>Show ${Math.min(NOTES_PAGE, NOTES_MOST - rows.length, found.total - rows.length)} more</button>
-        <span class="small soft">${found.total - rows.length} more match.</span></div>`}
-      ${atLimit && html`<div class="panel stack tight" style="padding: 14px" role="status"><b>That's as many as this page shows (${NOTES_MOST}).</b>
-        <span class="small">Narrow the words, or list all ${found.total} in a terminal:</span>
-        <div class="row" style="gap: 8px"><code class="mono small" style="flex: 1; overflow-wrap: anywhere">${notesCommand(searched, found.total)}</code>
-          <button onClick=${async () => setCopied(await copyText(notesCommand(searched, found.total)))}>${copied ? "Copied" : "Copy"}</button></div></div>`}</div>`}
-    ${keep && html`<${KeepNotesUseful} onClose=${() => setKeep(false)} />`}
-  </main>`;
-}
-
-// 001 FR-001. Device is on Overview,
-// decisions are in Needs you; their old addresses go there (Hub's MOVED).
-const NAV = [["overview", "Overview"], ["roadmap", "Roadmap"], ["work", "Work"], ["knowledge", "Knowledge"], ["notes", "Notes"], ["shells", "Sessions"], ["workflows", "Workflows"], ["apps", "Apps"]];
 
 // --- the Steward ---------------------------------------------------------------------------------
 const STEWARD = "steward";
 const SEEN_KIND = { issues: "issue", prs: "pull request", actions: "run" };
-const SEEN_SCREEN = { overview: "Overview", roadmap: "Roadmap", work: "Work", knowledge: "Knowledge", notes: "Notes", shells: "Sessions", design: "Sessions" };
-const STATE_BADGE = { "Waiting for you": "mark", Stopped: "dim", "Not started": "dim" };
+const HOME_EVERY = 5000;  // the organization, its work and the sessions: one read for every page
+const SEEN_SCREEN = { overview: "Overview", status: "Overview", device: "Overview", roadmap: "Roadmap", work: "Work", knowledge: "Knowledge", notes: "Notes", shells: "Sessions", design: "Sessions" };
 
 // Old addresses and where they live now. Work's tabs had their own pages once; Docs held the notes as a tab;
 // Device is a card on Overview.
@@ -6146,7 +5421,6 @@ function movedRoute(route) {
   const q = route.query;
   if (OLD_WORK_PAGES.has(route.path)) return { path: "work", query: { ...q, tab: route.path }, moved: false };
   if (route.path === "docs") return { path: q.tab === "notes" ? "notes" : "knowledge", query: {}, moved: true };
-  if (route.path === "device") return { path: "overview", query: {}, moved: true };
   // The advanced launch page is gone: Launch opens over the item.
   if (route.path === "launch") {
     const tab = { pr: "prs", run: "actions" }[String(q.action || "").split("-")[0]] || "issues";
@@ -6175,63 +5449,6 @@ function seenFrom(route) {
   return { screen: SEEN_SCREEN[path] || "Overview", kind: null, selection: null, repos };
 }
 
-// 010 FR-002: open beside Overview, Roadmap, Work and a work item; a rail beside Sessions, Knowledge and Notes. What you
-// choose on a view is kept for that view, in this browser.
-const STEWARD_OPEN = ["Overview", "Roadmap", "Work", "Work item", "Queue"];
-const stewardView = (seen) => (seen.screen === "Work" && seen.selection ? "Work item" : seen.screen);
-function readPanels() {
-  try { const v = JSON.parse(localStorage.getItem("steward-panel") || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
-}
-function panelOpen(view) {
-  const kept = readPanels()[view];
-  return kept === "open" ? true : kept === "rail" ? false : STEWARD_OPEN.includes(view);
-}
-function keepPanel(view, open) {
-  try { localStorage.setItem("steward-panel", JSON.stringify({ ...readPanels(), [view]: open ? "open" : "rail" })); } catch { /* it only helps */ }
-}
-// 010 FR-001: the panel's width, 320 to 760 px, kept per viewer in this browser.
-const STEWARD_WIDTH = { min: 320, max: 760, start: 440, step: 16 };
-const clampWidth = (w, max = STEWARD_WIDTH.max) => Math.min(max, Math.max(STEWARD_WIDTH.min, Math.round(Number(w) || STEWARD_WIDTH.start)));
-// Up to 1000 px wide the panel takes at most 45 % of the window (style.css has the same cap), so the widest it can be
-// is that; the handle reports this as its maximum, and the width it reports is the one drawn. Wider, the spec's 760.
-const widthRoom = (inner) => (inner <= 1000 ? Math.max(STEWARD_WIDTH.min, Math.min(STEWARD_WIDTH.max, Math.floor(inner * 0.45))) : STEWARD_WIDTH.max);
-function useWidthRoom() {
-  const [room, setRoom] = useState(() => widthRoom(window.innerWidth));
-  useEffect(() => {
-    const on = () => setRoom(widthRoom(window.innerWidth));
-    window.addEventListener("resize", on);
-    return () => window.removeEventListener("resize", on);
-  }, []);
-  return room;
-}
-function readWidth() {
-  try { return clampWidth(localStorage.getItem("steward-width")); } catch { return STEWARD_WIDTH.start; }
-}
-
-function WidthHandle({ width, max, onWidth }) {
-  const drag = useRef(null);
-  const set = (w) => onWidth(clampWidth(w, max));
-  const key = (e) => {
-    const step = e.shiftKey ? STEWARD_WIDTH.step * 4 : STEWARD_WIDTH.step;
-    // The panel is on the right: Left widens it, Right narrows it. Home and End go to aria-valuemin and aria-valuemax, the
-    // panel's narrowest and widest, as a window splitter's do for the pane its value is.
-    const next = { ArrowLeft: width + step, ArrowRight: width - step, Home: STEWARD_WIDTH.min, End: max }[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    set(next);
-  };
-  const down = (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    drag.current = { x: e.clientX, w: width };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const move = (e) => { if (drag.current) set(drag.current.w + (drag.current.x - e.clientX)); };
-  const up = () => { drag.current = null; };
-  return html`<div class="dock-handle" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Steward panel width"
-    aria-valuemin=${STEWARD_WIDTH.min} aria-valuemax=${max} aria-valuenow=${width} aria-valuetext=${`${width} pixels`}
-    title="Drag, or use the arrow keys, to resize" onKeyDown=${key} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${up}></div>`;
-}
 
 // 010 FR-006: what the Steward is asked, in the words of the chips, and your own after it.
 const planWords = (chips, own) => {
@@ -6296,35 +5513,14 @@ function StewardModel({ running, current, open }) {
     <${Err} text=${act.error} /></div>`;
 }
 
-// 001 FR-008: at phone width the Steward is a floating button that opens it as a full sheet. Opening it there leaves the
-// open-or-rail choice of the wide panel alone.
-function StewardSheet({ onClose, children }) {
-  const ref = useRef(null);
-  useModal(ref);
-  return html`<dialog ref=${ref} class="sheet steward-sheet" aria-labelledby="dock-h" onClose=${onClose}>${children}</dialog>`;
-}
-
-function Steward({ route, asks }) {
+// The Steward's page (014). It stays mounted behind every page, since it also tells the Steward what you look at (010 FR-004).
+// route: the page you're on, or were on before you came here. node: the Steward in the session tree.
+function Steward({ route, asks, shown, node, inter, refresh }) {
   const seen = seenFrom(route);
-  const view = stewardView(seen);
-  const phone = usePhone();
-  const [panels, setPanels] = useState(() => ({ [view]: panelOpen(view) }));
-  const [sheet, setSheet] = useSheet(view, phone);  // on a phone: the view the sheet was opened on
-  const open = phone ? sheet === view : view in panels ? panels[view] : panelOpen(view);
-  const rail = !open;
-  const setRail = (next) => {
-    if (phone) return setSheet(next ? null : view);
-    keepPanel(view, !next);
-    setPanels({ ...panels, [view]: !next });
-  };
-  const [width, setWidthState] = useState(readWidth);
-  const room = useWidthRoom();
-  const shown = Math.min(width, room);  // what is drawn, and what the handle reports
-  const setWidth = (w) => { setWidthState(w); try { localStorage.setItem("steward-width", String(w)); } catch { /* it only helps */ } };
   const [modelOpen, setModelOpen] = useState(false);
   const [planning, setPlanning] = useState(false);
   const [confirm, dialog] = useConfirm();
-  const { data: loaded, reload } = useLoad(() => post("agents/state", { name: STEWARD }), [], rail ? 15000 : 3000);
+  const { data: loaded, reload } = useLoad(() => post("agents/state", { name: STEWARD }), [], shown ? 3000 : 15000);
   // A failed read keeps what we knew, or a brief hubd error would close the terminal and offer Start.
   const known = useRef(null);
   if (loaded) known.current = loaded;
@@ -6356,8 +5552,6 @@ function Steward({ route, asks }) {
   }, [running, seenKey, back]);
   const onDisk = state && state.sees && state !== toldWith.current ? state.sees : null;
   const chips = onDisk || (told && told.key === seenKey ? told.chips : null);
-  // 010 FR-005: what from the Steward waits for you, as Needs you counts it.
-  const waiting = asks.interactions.items.filter((r) => r.status === "pending" && r.session === STEWARD).length;
   const stopping = useAct(reload);
   // 004 FR-011: only after a confirmation. Not discarded: "Stopped" offers Resume, with the conversation.
   const stop = () => confirm(
@@ -6365,37 +5559,20 @@ function Steward({ route, asks }) {
       text: "Stops the Steward: Claude and everything running in its terminal. Its conversation can be resumed later." },
     () => stopping.run(() => api(`shells/${encodeURIComponent(STEWARD)}`, { method: "DELETE" })),
   );
-  const plan = () => { setRail(false); setPlanning(true); };
-  const fabLabel = `Open the Steward, ${words}${waiting ? `, ${waiting} waiting for you` : ""}`;
-  // The floating button stays while the sheet is open, so focus has it to go back to.
-  const fab = phone && html`<button class="dock-s steward-fab" aria-haspopup="dialog" aria-label=${fabLabel} onClick=${() => setRail(false)}>S${waiting > 0 && html`<span class="dock-count" aria-hidden="true">${waiting}</span>`}</button>`;
-  if (phone && rail) return fab;
-  if (rail) {
-    return html`<nav class="dock-rail" aria-label="Steward">
-      <button class="dock-s" aria-label=${fabLabel} title=${`Steward: ${words}`} onClick=${() => setRail(false)}>S${waiting > 0 && html`<span class="dock-count">${waiting}</span>`}</button>
-      <button class="dock-item" aria-label="Plan new work with the Steward" title="Plan new work with the Steward" onClick=${plan}>＋</button></nav>`;
-  }
-  const body = html`${dialog}
-    <div class="dock-head"><span class="dock-s small" aria-hidden="true">S</span>
-      <span class="stack" style="gap: 0; flex: 1; min-width: 0"><h2 id="dock-h" style="font-size: 17px; font-weight: 600">Steward</h2>
-        <button class="link dock-modelname mono" aria-expanded=${modelOpen ? "true" : "false"} aria-label=${`Steward model${state && state.model ? `: ${state.model}` : ""}. Change`} onClick=${() => setModelOpen(!modelOpen)}>${(state && state.model) || "model"}</button></span>
-      <span class="badge ${STATE_BADGE[words] || ""}">${words}</span>
-      ${state && state.machine && html`<${StateChip} machine=${state.machine} ended=${!running} />`}
-      ${running && html`<button class="plain" disabled=${stopping.busy} onClick=${stop}>Stop…</button>`}
-      ${phone ? html`<button class="square" aria-label="Close the Steward" onClick=${(e) => e.currentTarget.closest("dialog").close()}>×</button>`
-        : html`<button class="square" aria-label="Collapse the Steward to a rail" onClick=${() => setRail(true)}>›</button>`}</div>
-    <${StewardModel} running=${running} current=${state && state.model} open=${modelOpen} />
-    <${Err} text=${stopping.error} />
+  if (!shown) return null;
+  // what the Steward has beyond any other session: what it sees, its model, planning new work, Stop
+  const controls = html`${dialog}<div class="st-more hub-old">
     <div class="dock-sees"><${Eyebrow} soft>Sees<//>${chips ? chips.map((c) => html`<span class="label ${c.kind === "view" ? "" : "mono"}" style="padding-right: 8px">${c.label}</span>`)
       : told ? html`<span class="small soft">hubd didn't answer: the Steward may not know where you are.</span>` : html`<span class="label" style="padding-right: 8px">${seen.screen}</span>`}</div>
-    ${waiting > 0 && html`<button class="dock-waiting row" onClick=${() => needsYou({ filter: "steward" })}><span>${count(waiting, "interaction")} from the Steward ${waiting === 1 ? "waits" : "wait"} for you</span><span aria-hidden="true">→</span></button>`}
-    ${planning ? html`<${PlanWithSteward} chips=${chips || [{ kind: "view", label: seen.screen }]} running=${running} where=${seen.screen} onClose=${() => setPlanning(false)} />`
-      : html`<button class="plain dock-planbtn" onClick=${() => setPlanning(true)}>＋ Plan new work with the Steward</button>`}
-    <${StewardSession} state=${state || { state: "Not started", queued: 0 }} seen=${seen} buttons=${buttons} reload=${reload} asks=${asks} />
-    <p class="small soft" style="margin: 0; padding: 0 12px 12px">A configured session like any other: no shell, reads everything, and every write asks you first.</p>`;
-  if (phone) return html`${fab}<${StewardSheet} onClose=${() => setRail(true)}><div class="dock">${body}</div><//>`;
-  return html`<aside class="dock" aria-labelledby="dock-h" style=${`--dock-w: ${shown}px`}>
-    <${WidthHandle} width=${shown} max=${room} onWidth=${setWidth} />${body}</aside>`;
+    <div class="row" style="gap: 8px"><button class="plain" aria-expanded=${planning ? "true" : "false"} onClick=${() => setPlanning(!planning)}>Plan new work</button>
+      <button class="plain" aria-expanded=${modelOpen ? "true" : "false"} aria-label=${`Steward model${state && state.model ? `: ${state.model}` : ""}. Change`} onClick=${() => setModelOpen(!modelOpen)}>Model: ${(state && state.model) || "not known"}</button>
+      ${state && state.machine && html`<${StateChip} machine=${state.machine} ended=${!running} />`}
+      ${running && html`<button class="plain" disabled=${stopping.busy} onClick=${stop}>Stop…</button>`}</div>
+    <${StewardModel} running=${running} current=${state && state.model} open=${modelOpen} />
+    <${Err} text=${stopping.error} />
+    ${planning && html`<${PlanWithSteward} chips=${chips || [{ kind: "view", label: seen.screen }]} running=${running} where=${seen.screen} onClose=${() => setPlanning(false)} />`}</div>`;
+  const session = html`<${StewardSession} state=${state || { state: "Not started", queued: 0 }} seen=${seen} buttons=${buttons} reload=${reload} asks=${asks} />`;
+  return html`<div class="ow"><${StewardChat} node=${node} running=${running} state=${state} controls=${controls} terminal=${session} inter=${inter} asks=${asks} reload=${() => { reload(); refresh(); }} /></div>`;
 }
 
 function App() {
@@ -6473,7 +5650,11 @@ function Hub({ host: first, route, onOut }) {
   const pendingIds = inter.items.filter((r) => r.status === "pending").map((r) => r.id);
   pendingRef.current = pendingIds;
   const [putOff, setPutOff] = useState(readPutOff);
-  const unseen = listed.data ? unseenCards(pendingIds, putOff) : [];
+  const inSight = route.path.startsWith("session/") ? decodeURIComponent(route.path.slice(8)) : route.path === STEWARD ? STEWARD : null;
+  const inView = inter.items.filter((r) => r.status === "pending" && r.session === inSight).map((r) => r.id);  // on the page already, in its conversation
+  const unseen = listed.data ? unseenCards(pendingIds, [...putOff, ...inView]) : [];
+  // seen there, so it doesn't open by itself once you leave either
+  useEffect(() => { const next = inView.filter((id) => !putOff.includes(id)); if (next.length) { const all = [...putOff, ...next]; setPutOff(all); writePutOff(all); } }, [inView.join(" ")]);
   const lastKey = useRef(0);
   useEffect(() => {
     const typed = (e) => { if (typingIn(e.target)) lastKey.current = Date.now(); };
@@ -6488,8 +5669,7 @@ function Hub({ host: first, route, onOut }) {
     if (needs || !unseen.length) return undefined;
     const shown = unseen.slice();
     const urgent = stewardAsks(inter.items, shown, STEWARD);
-    // the Steward's own sheet, on a phone, doesn't hold back the Steward's card
-    const inTheWay = (d) => !(urgent && d.classList.contains("steward-sheet"));
+      const inTheWay = (d) => !(urgent && d.classList.contains("steward-sheet"));
     // checked again until focus leaves the field or it goes quiet; nothing renders until it opens
     const tryOpen = () => {
       const at = document.activeElement;
@@ -6508,44 +5688,51 @@ function Hub({ host: first, route, onOut }) {
     setPutOff(seen);
     writePutOff(seen);
     setNeeds(null);
-    const to = back && back.isConnected && back !== document.body ? back : document.querySelector("header.top .needs-open");
+    const to = back && back.isConnected && back !== document.body ? back : document.querySelector(".needs-open");
     if (to) to.focus();
   };
   // Links from before Work was one page, the Docs and Device pages, and the items a card points to.
   const { path, query, moved, to } = movedRoute(route);
   useEffect(() => { if (moved) history.replaceState(null, "", to || hash(path)); }, [route.path, route.query.tab]);
-  const views = { overview: Overview, roadmap: Roadmap, work: Work, knowledge: Knowledge, notes: NotesPage, shells: Sessions, design: DesignView, apps: AppsPage, workflows: WorkflowsPage };
+  const views = { status: Overview, device: DevicePage, roadmap: RoadmapPage, work: Work, knowledge: KnowledgePage, notes: KnowledgePage, shells: Sessions, design: DesignView, apps: AppsPage, workflows: FlowsPage };
   // #/workflows/<name>: the editor of one workflow (012 FR-061).
   const [top, sub] = path.split("/");
-  const View = views[sub !== undefined && top === "workflows" ? top : path] || Overview;
+  const View = views[sub !== undefined && top === "workflows" ? top : path] || null;
   const pageQuery = top === "workflows" && sub ? { ...query, name: decodeURIComponent(sub) } : query;
   const here = path;
   const unreachable = Boolean(hostPoll.error || listed.error);
-  const newWork = () => launch({ from: { view: SEEN_SCREEN[here] || "Overview" } });
-  const header = phone ? html`<header class="top phone">
-      <button class="primary new-work" aria-label="New work" onClick=${newWork}>＋ New</button>
-      <${MenuButton} asks=${asks} onOpen=${() => setMenu(true)} /></header>`
-    : html`<header class="top"><${Logo} />
-      <nav aria-label="Primary">${NAV.map(([key, label]) => html`<a href=${key === "shells" ? hash("shells", { tab: "all" }) : `#/${key}`} aria-current=${here.split("/")[0] === key ? "page" : null}>${label}</a>`)}</nav>
-      <div class="end">
-        <${NeedsButton} asks=${asks} />
-        <button class="primary new-work" onClick=${newWork}>＋ New work</button>
-        ${hostProblems(host).length > 0 && html`<a class="badge bad" href="#/overview">${hostProblems(host).length === 1 ? "1 host problem" : `${hostProblems(host).length} host problems`}</a>`}
-        <${UsageMeter} />
-        <span class="small whoami"><span class="mono">${host.user}</span>${host.hubd && html` · <span class="soft">hubd</span> <span class="mono soft">${host.hubd}</span>`}</span>
-        <button class="plain" onClick=${async () => { await post("logout"); onOut(); }}>Sign out</button>
-      </div></header>`;
-  return html`<div class="with-dock"><div class="dock-main">
-    ${header}
-    ${menu && phone && html`<${MenuSheet} here=${here} asks=${asks} host=${host} onOut=${onOut} onClose=${() => setMenu(false)} />`}
-    ${unreachable && html`<div class="unreachable" role="status">hubd can't be reached — showing what was last read.</div>`}
-    <${View} key=${path + JSON.stringify(path === "shells" || path === "work" || path === "knowledge" ? {} : query)} query=${pageQuery} asks=${asks} host=${host} /></div>
-    <${Steward} route=${route} asks=${asks} />
+  // 014: the pages in ./page draw themselves in the frame; the ones from before it stay as they were, inside it.
+  const name = sub !== undefined ? decodeURIComponent(sub) : null;
+  const homePoll = useLoad(() => api("work/home"), [], HOME_EVERY);
+  const knownHome = useRef(null);
+  if (homePoll.data) knownHome.current = homePoll.data;
+  const home = knownHome.current;
+  const shells = useSessions();
+  asks.sessions = shells.data || [];
+  const refresh = () => { homePoll.reload(); shells.reload(); return reloadAll(); };
+  const shared = { home, error: homePoll.error, inter, asks, host, reload: refresh, query: pageQuery };
+  // the Steward's own page says what you looked at before it
+  const [looked, setLooked] = useState(route);
+  useEffect(() => { if (top !== STEWARD) setLooked(route); }, [route.path, JSON.stringify(route.query)]);
+  const page = top === "session" && name ? html`<${PiecePage} key=${path} name=${name} ...${shared} />`
+    : top === "piece" && name ? html`<${PiecePage} key=${path} id=${name} ...${shared} />`
+    : top === STEWARD ? null
+    : View ? html`<${View} key=${path + JSON.stringify(path === "shells" || path === "work" || path === "knowledge" ? {} : query)} ...${shared} />`
+    : html`<${WorkHome} ...${shared} />`;
+  const at = top === "session" || top === "piece" || (!View && top !== STEWARD) ? "overview" : top;
+  return html`<div class="hub-root">
+    <${Frame} route=${route} here=${at} current=${top === "session" ? name : top === STEWARD ? STEWARD : top === "workflows" ? "author" : null} home=${home} inter=${inter} host=${host} unreachable=${unreachable} onOut=${onOut}>
+      ${page}<${Steward} route=${looked} asks=${asks} shown=${top === STEWARD} node=${home && home.tree.nodes[STEWARD]} inter=${inter} refresh=${refresh} /><//>
     ${launching && html`<${LaunchModal} key=${launching.key} open=${launching} work=${asks.work} asks=${asks} reload=${reloadAll}
       onClose=${() => setLaunching(null)} onBehind=${(b) => { setLaunching(null); setBehind(b); }} />`}
     ${needs && html`<${NeedsYouModal} key=${needs.key} initial=${needs} data=${inter} asks=${asks} onClose=${closeNeeds} />`}
     ${behind && html`<div role="status" class="nw-toast"><span style="flex: 1">${behind.name ? html`<a class="mono" style="font-weight: 600" href=${hash("shells", { tab: "all", name: behind.name })} onClick=${() => setBehind(null)}>${behind.name}</a>` : html`<b>${behind.title}</b>`} goes on in the background. Its asks and its result arrive in <button class="link" onClick=${() => needsYou()}>Needs you</button>.</span>
       <button class="plain" onClick=${() => launch({ id: behind.id })}>Reopen</button><button class="square" aria-label="Dismiss" onClick=${() => setBehind(null)}>×</button></div>`}</div>`;
 }
+
+// What the pages in ./page share with this file. They import it back, and use it only while they draw.
+export { api, post, hash, count, ago, launch, needsYou, useLoad, useAct, usePhone, hostProblems, UsageMeter, Md, STEWARD, SessionView,
+  TerminalView, ScreenDialog, BreakDialog, askWhy, InteractionCard, AskContent, answerAt, askResult, toolTitle, shownLabel,
+  waitedWords, SaveDialog, ProposeDialog, MachineDiagram, replayWords, costLine, receivesPreview, whenAgo, ResultView, copyText, seenRepos };
 
 render(html`<${App} />`, document.getElementById("root"));

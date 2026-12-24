@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* What orgask.css (the board's own) doesn't cover: the real page's links, countdown and old parts, and the shell of Needs you. */
+.ow.oa { width: 100%; }
+.ow .oa-card a { color: inherit; text-underline-offset: 3px; }
+.oa-meta a, .oa-done p a { display: inline-flex; align-items: center; min-height: 32px; }
+.oa-qhead h3, .oa-title h2, .oa-done b, .oa-done li { overflow-wrap: anywhere; }
+.oa-label, .oa-desc { overflow-wrap: anywhere; }
+.oa-words { min-width: 0; }
+.ow.oa > .oa-link { align-self: flex-start; }
+.oa-done header span[data-tone="soft"] { color: var(--ink-soft); }
+/* what would run scrolls once, as a whole: the old views keep no height of their own here */
+.oa-pbody .hub-old { padding: 10px; }
+.oa-pbody .hub-old :is(.ask-code, .ask-lines, .ask-plan) { max-height: none; }
+.oa-pane[data-full="true"] .oa-pbody { max-height: 340px; }
+.oa-meter { display: inline-block; width: 64px; height: 8px; margin-right: 8px; border: 1.5px solid var(--ink-soft); border-radius: 999px; overflow: hidden; vertical-align: middle; }
+.oa-meter span { display: block; height: 100%; background: var(--ink-soft); }
+.ow.oa .ow-btn { min-width: 44px; }
+.ow.oa .oa-link { cursor: pointer; }
+
+/* Needs you */
+dialog.needs { width: min(1000px, calc(100vw - 32px)); }
+.ow.ny { display: flex; flex-direction: column; min-height: 0; max-height: 100%; }
+.ny-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+dialog.needs .ow.ny h2 { margin: 0; flex: none; font-size: 20px; font-weight: 600; }
+.ny-tally { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 7px; margin-left: 6px; vertical-align: middle; border: 1.5px solid var(--line); border-radius: 999px; font: 400 13px var(--font-mono); }
+.ny-tally[data-on="true"] { border-color: var(--ask-line); background: var(--highlight); color: #111111; }
+[data-theme="white-night"] .ny-tally[data-on="true"] { background: var(--ask-line); }
+.ny-status { flex: 1 1 160px; font-size: 13.5px; color: var(--ink-soft); }
+.ny-close { font-size: 20px; }
+.ow .ny-why { margin: 0; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--card); font-size: 14px; }
+.ny-body { display: flex; flex-direction: column; gap: 18px; min-height: 0; overflow-y: auto; padding: 16px 20px 22px; }
+.ny-body > * { flex: none; }
+.ny-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ny-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ow .ny-chip { min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.ow .ny-chip[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--paper); font-weight: 600; }
+.ny-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+.ow .ny-pick select { min-height: 44px; max-width: 220px; padding: 0 10px; border: 1.5px solid var(--ink-soft); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; }
+.ow .ny-pick input { width: 20px; height: 20px; margin: 0; accent-color: var(--go); }
+.ny-handled summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 14px; }
+.ow .ny-handled ul { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--ink-soft); }
+/* the window holds several cards: a bar that sticks would cover the head of the next one, so it stays with its card */
+dialog.needs .ow.oa .oa-foot { position: static; max-height: none; }
+
+@media (max-width: 640px) {
+  dialog.needs { width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+  .ny-head, .ny-body { padding-inline: 10px; }
+}
+/* the board's pressed look would leave white words on white here */
+.ow.oa .ow-btn.oa-choosethis[data-main="true"] { background: var(--go); border-color: var(--go); color: var(--on-go); }
+
+/* on a phone the bar that stays is one row; a wait with an end keeps its meter */
+@media (max-width: 759px) {
+  .oa-foot:not(:has(.oa-go[data-stack="true"], .oa-open)) { padding-block: 8px; }
+  .oa-foot:not(:has(.oa-go[data-stack="true"], .oa-open)) > .oa-waits:not(:has(.oa-meter)) { display: none; }
+}
+
+.ow .oa-plain { border: 0; padding: 0; margin: 0; } .oa-plain legend { font-weight: 600; padding: 0 0 8px; }
+.ow .oa-num { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; } .ow input.oa-num { width: 6em; }

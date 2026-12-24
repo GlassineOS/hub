@@ -196,11 +196,10 @@ so an old `pr-review` session may still post its review itself; resumed, it has 
 
 ## The sidebar
 
-One sidebar on every screen, and the only form of the Steward: open at 440 px with no tabs, or collapsed to a
-rail with the count of what's waiting. Moving between screens doesn't
-restart anything, since it is one tmux session.
+The sessions are at the side of every screen, as threads (spec 014), with the Steward and the Workflow author always at the top. The Steward opens as
+a page with its conversation, or its terminal. Moving between screens doesn't restart anything, since it is one tmux session.
 
-- **Sees:** the current screen and selection, shown as chips, and passed with each question by the
+- **Sees:** the last screen you were on and its selection, shown as chips, and passed with each question by the
   `UserPromptSubmit` hook.
 - **Buttons and your own words:** preset messages that change with the screen, in `agents/personas/steward-buttons.toml`,
   and a message field under the terminal, where you type your own. The hub hands the words to tmux on stdin
@@ -212,7 +211,7 @@ restart anything, since it is one tmux session.
   for an interrupted turn, so the panel's Esc marks the session idle itself. Esc typed in the terminal
   leaves it showing Working until its next turn, and the page says what to do.
 - **Any session:** state, press, say and interrupt take a session's name, not only the Steward's, so other
-  screens can use them. Every Claude session is a chat: Sessions has the same message field under its terminal. Questions a session asks aren't in the page yet: you answer in its terminal.
+  screens can use them. Every session is a conversation with the same message field, and a question it asks is a card in it.
 - **State in words:** Working, Waiting, Idle, Stopped.
 
 ## Monday briefing

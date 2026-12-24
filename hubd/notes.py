@@ -8,7 +8,10 @@ behind the search never passed the safety scan, so server.py keeps the page's se
 session's token have the tool only when its list has it, which the library gives an action that can't post, send or plan
 work, and then without the archive's rows (SECURITY.md, Notes). Writing is a login's alone: a
 closed list of operations, each one `notes add` or `notes set` built here from checked fields, none of them a delete
-(009 FR-006, 005 FR-021).
+(009 FR-006, 005 FR-021). Your own writes from the page are a second closed list, which also has delete, as the tool does.
+
+The page's list of topics and one topic's claims are read from the files (the tool has no command for either), by a small
+strict parser of exactly what noteslib writes: a line it can't read is said to be one, never guessed at.
 """
 from __future__ import annotations
 
@@ -16,6 +19,7 @@ import asyncio
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -54,6 +58,22 @@ NO_STATE = "no state given"  # a row is never shown as if it were a fact
 # memory and transcripts, which never passed the scan and hold what tools were asked and answered. A state the tool doesn't name
 # here is left out too, since hubd can't say what it is.
 NOTE_STATES = ("current", "open", "history", "retracted")
+
+
+# What the files may cost to read, and how much of them the page gets.
+MAX_FILE = 256 * 1024
+MAX_TOPICS = 300
+MAX_UNREAD = 30
+MAX_OPEN_SHOWN = 5
+_PART_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,59}")
+SECTIONS = ("Current", "Open", "Log")
+KINDS = ("seen", "inferred", "guess", "user", "archive")
+# What noteslib writes, in exactly this shape.
+_DELETED_LINE = re.compile(r"(c[0-9]{1,9}) DELETED ([0-9]{4}-[0-9]{2}-[0-9]{2})(?: by (c[0-9]{1,9}))?: (\S.*)")
+_MARKS = (("retracted", re.compile(r"(?<!\S)RETRACTED ([0-9]{4}-[0-9]{2}-[0-9]{2}) by (c[0-9]{1,9}): (.*)$")),
+          ("replaced", re.compile(r"(?<!\S)REPLACED ([0-9]{4}-[0-9]{2}-[0-9]{2}) by (c[0-9]{1,9})\.()$")),
+          ("closed", re.compile(r"(?<!\S)CLOSED ([0-9]{4}-[0-9]{2}-[0-9]{2}):() (.*)$")),
+          ("out", re.compile(r"(?<!\S)OUT ([0-9]{4}-[0-9]{2}-[0-9]{2}): rested on (c[0-9]{1,9})\.()$")))
 
 
 class NotesError(Exception):
@@ -182,6 +202,270 @@ def _quote(arg: str) -> str:
     return arg if re.fullmatch(r"[A-Za-z0-9_./=,:+-]+", arg) else "'" + arg.replace("'", "'\\''") + "'"
 
 
+# --- reading a topic -----------------------------------------------------------------------------------------------
+def _bracket_end(words: str) -> int | None:
+    depth = 0
+    for at, char in enumerate(words):
+        depth += (char == "[") - (char == "]")
+        if depth == 0:
+            return at
+    return None
+
+
+def _evidence(value: str) -> dict:
+    found: dict[str, list[str]] = {}
+    for part in re.split(r",\s*(?=[A-Za-z]+=)", value):
+        key, equals, said = part.partition("=")
+        if equals and said.strip():
+            found.setdefault(key.strip(), []).append(said.strip())
+    return {k: ", ".join(found[k]) for k in ("base", "cmd", "art") if k in found}
+
+
+def _claim(words: str, section: str, day: str | None) -> tuple[dict | None, str | None]:
+    """One bullet: the claim or log line it is, or why it can't be read."""
+    out = {"id": None, "section": section, "date": day, "kind": None, "value": "", "evidence": {}, "text": "",
+           "state": {"Current": "current", "Open": "open", "Log": "log"}[section], "by": None, "why": None, "when": None, "rests": []}
+    if not words:
+        return None, "a bullet with nothing in it"
+    if m := _DELETED_LINE.fullmatch(words):
+        if section != "Log":
+            return None, "what's left of a deleted claim belongs in Log"
+        out.update(id=m[1], state="deleted", when=m[2], by=m[3], why=m[4])
+        return out, None
+    if m := re.match(r"(c[0-9]{1,9})\s+", words):
+        if words[m.end():].startswith("[") or section != "Log":
+            out["id"], words = m[1], words[m.end():]
+    kind_word = words[1:].split("]")[0].partition(":")[0].strip() if words.startswith("[") else ""
+    if not words.startswith("[") or (section == "Log" and not out["id"] and kind_word not in KINDS):
+        if section != "Log" or out["id"]:
+            return None, "no provenance: seen, inferred, guess, user or archive"
+    else:
+        end = _bracket_end(words)
+        if end is None:
+            return None, "the bracket opening the provenance never closes"
+        kind, _, value = words[1:end].partition(":")
+        kind, value = kind.strip(), value.strip()
+        if kind not in KINDS:
+            return None, "provenance that isn't seen, inferred, guess, user or archive"
+        words = words[end + 1:].strip()
+        out.update(kind=kind, value=value)
+        if kind == "seen":
+            out["evidence"] = _evidence(value)
+        elif kind == "inferred":
+            out["rests"] = [w.strip() for w in value.split(",") if _ID_RE.fullmatch(w.strip())]
+    for state, mark in _MARKS:
+        if found := mark.search(words):
+            words = words[:found.start()].rstrip()
+            out.update(state=state, when=found[1], by=found[2] or None, why=found[3] or None)
+            break
+    if not words:
+        return None, "nothing is said after the provenance"
+    out["text"] = words
+    return out, None
+
+
+def parse_topic(text: str) -> tuple[list[dict], list[dict]]:
+    """Claims and log lines, and the lines that can't be read (their numbers and why, never their words)."""
+    claims: list[dict] = []
+    unread: list[dict] = []
+    raw: list[list] = []  # [line, section, day, words]
+    section = day = None
+    seen: list[str] = []
+    current = None
+
+    def bad(number: int, why: str) -> None:
+        unread.append({"line": number, "why": why})
+
+    for number, line in enumerate(text.split("\n"), 1):
+        line = line.removesuffix("\r")
+        if not line.strip():
+            current = None
+        elif line.startswith("## "):
+            current, day, name = None, None, line[3:].strip()
+            section = name if name in SECTIONS and name not in seen else None
+            if section is None:
+                bad(number, "a heading that isn't Current, Open or Log, once each")
+            seen.append(name)
+        elif line.startswith("### "):
+            current, day = None, line[4:].strip()
+            if section != "Log" or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+                bad(number, "a dated heading belongs in Log, as YYYY-MM-DD")
+                day = None
+        elif line.startswith("# ") and not seen:
+            current = None
+        elif line.startswith("- "):
+            if section is None:
+                bad(number, "a bullet outside Current, Open and Log")
+                current = None
+            else:
+                current = [number, section, day, line[2:].strip()]
+                raw.append(current)
+        elif line[0].isspace() and current:
+            current[3] = f"{current[3]} {line.strip()}"
+        else:
+            bad(number, "neither a claim nor a heading")
+            current = None
+    for name in SECTIONS:
+        if name not in seen:
+            bad(0, f"the section {name} is missing")
+    ids: set[str] = set()
+    for number, where, when, words in raw:
+        claim, why = _claim(words, where, when)
+        if claim is None:
+            bad(number, why)
+            continue
+        claim["line"] = number
+        if claim["id"] in ids:
+            bad(number, f"{claim['id']} is used twice")
+            continue
+        if claim["id"]:
+            ids.add(claim["id"])
+        if claim["section"] != "Log":
+            if claim["state"] not in ("current", "open"):
+                bad(number, f"{claim['id']} carries a mark that belongs in Log")
+                continue
+            if claim["section"] == "Current" and claim["kind"] in ("guess", "archive"):
+                bad(number, f"{claim['id']} is a {claim['kind']}, which can't be in Current")
+                continue
+        claims.append(claim)
+    return claims, sorted(unread, key=lambda u: u["line"])[:MAX_UNREAD]
+
+
+def _consequences(claims: list[dict]) -> None:
+    """What goes with each claim, as the tool's own rules have it: what rests on it leaves Current (noteslib._dependents),
+    and a claim that showed another wrong can't be deleted."""
+    current = [c for c in claims if c["section"] == "Current" and c["id"]]
+    for claim in claims:
+        falls: list[str] = []
+        grew = bool(claim["id"])
+        while grew:
+            grew = False
+            for other in current:
+                if other["id"] != claim["id"] and other["id"] not in falls and set(other["rests"]) & {claim["id"], *falls}:
+                    falls.append(other["id"])
+                    grew = True
+        claim["falls"] = falls
+        shown = [c["id"] for c in claims if claim["id"] and c["id"] != claim["id"] and c["state"] in ("retracted", "deleted")
+                 and c["by"] == claim["id"]]
+        claim["delete_blocked"] = (f"It is what showed {', '.join(shown)} wrong, so the tool won't delete it: retract it instead."
+                                   if shown else None)
+
+
+def _read_nofollow(name: str, dir_fd: int) -> tuple[str | None, str | None]:
+    """A topic file's text, or why not. Never through a link, never a pipe, never more than MAX_FILE."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except OSError as e:
+        return None, f"it can't be opened: {e.strerror}"
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return None, "it isn't a file"
+        data = f.read(MAX_FILE + 1)
+    if len(data) > MAX_FILE:
+        return None, f"it is larger than {MAX_FILE // 1024} KiB"
+    try:
+        return data.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return None, "it isn't UTF-8 text"
+
+
+class _Area:
+    """notes/<area>, opened without following a link."""
+
+    def __init__(self, root: Path, area: str):
+        self.root, self.area = root, area
+
+    def __enter__(self) -> int:
+        top = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            self.fd = os.open(self.area, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=top)
+        finally:
+            os.close(top)
+        return self.fd
+
+    def __exit__(self, *_):
+        os.close(self.fd)
+
+
+# --- your own writes -------------------------------------------------------------------------------------------------
+# What the page may write for you, each one tool run built from checked fields. The tool lints, scans and commits, so what it
+# wouldn't take from a terminal it doesn't take from here.
+_BASE_RE = re.compile(r"[A-Za-z0-9._+-]{1,80}")
+_ART_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,119}")
+MAX_CMD = 300
+_WRITE_FIELDS = {"add": ({"topic", "words", "how", "open"}, {"base", "cmd", "art", "rests"}),
+                 "correct": ({"topic", "words", "id", "open"}, set()), "retract": ({"topic", "id", "by", "why"}, set()),
+                 "close": ({"topic", "id", "why"}, set()), "delete": ({"topic", "id", "why"}, {"by"})}
+
+
+def write_argv(fields) -> list[str]:
+    """The tool's arguments for one write of yours. Values follow `=` or `--`, as argv_of's do."""
+    action = fields.get("action") if isinstance(fields, dict) else None
+    if action not in _WRITE_FIELDS:
+        raise OpError(f"a write is one of {', '.join(_WRITE_FIELDS)}")
+    required, optional = _WRITE_FIELDS[action]
+    given = {k for k, v in fields.items() if k != "action" and v not in (None, "", [])}
+    if "open" in required and fields.get("open") is False:
+        given.add("open")
+    if given - required - optional or required - given:
+        raise OpError(f"{action} takes {', '.join(sorted(required | optional))}: "
+                      f"{', '.join(sorted(given - required - optional)) or 'missing ' + ', '.join(sorted(required - given))}")
+    topic = fields["topic"]
+    if not isinstance(topic, str) or not _TOPIC_RE.fullmatch(topic) or topic.endswith(".md"):
+        raise OpError("a topic is AREA/TOPIC, as the notes tool names it")
+
+    def claim_id(key: str) -> str:
+        if not isinstance(fields.get(key), str) or not _ID_RE.fullmatch(fields[key]):
+            raise OpError(f"{key} is a note's id, as cN")
+        return fields[key]
+
+    if "open" in required and not isinstance(fields["open"], bool):
+        raise OpError("open is true or false")
+    if action == "correct":
+        return ["set", f"--replaces={claim_id('id')}", "--user", *(["--open"] if fields["open"] else []), "--", topic,
+                _one_line(fields["words"], "the words", MAX_OP_WORDS)]
+    if action in ("retract", "close", "delete"):
+        why = _one_line(fields["why"], "the reason", MAX_WHY)
+        claim = claim_id("id")
+        if action == "close":
+            return ["set", f"--close={claim}", f"--why={why}", "--", topic]
+        by = [f"--by={claim_id('by')}"] if fields.get("by") else []
+        if by and fields["by"] == claim:
+            raise OpError("a note can't show itself wrong")
+        return ["set", f"--{action}={claim}", *by, f"--why={why}", "--", topic]
+    words = _one_line(fields["words"], "the words", MAX_OP_WORDS)
+    how = fields["how"]
+    allowed = {"seen": {"base", "cmd", "art"}, "inferred": {"rests"}, "user": set(), "guess": set()}
+    if how not in allowed:
+        raise OpError("how you know it is seen, inferred, user or guess")
+    if (given & {"base", "cmd", "art", "rests"}) - allowed[how]:
+        raise OpError(f"{how} takes no {', '.join(sorted((given & {'base', 'cmd', 'art', 'rests'}) - allowed[how]))}")
+    if how == "guess" and not fields["open"]:
+        raise OpError("a guess can't be filed as known: put it under open questions")
+    if how == "seen":
+        base = fields.get("base")
+        if not isinstance(base, str) or not _BASE_RE.fullmatch(base):
+            raise OpError("seen names the system version it was seen on: letters, digits, dots and dashes")
+        parts = [f"base={base}"]
+        if fields.get("cmd"):
+            parts.append(f"cmd={_one_line(fields['cmd'], 'the command', MAX_CMD)}")
+        if fields.get("art"):
+            if not isinstance(fields["art"], str) or not _ART_RE.fullmatch(fields["art"]):
+                raise OpError("a saved result is named as art names it")
+            parts.append(f"art={fields['art']}")
+        if len(parts) == 1:
+            raise OpError("seen needs a command or a saved result that shows it")
+        tag = f"--seen={', '.join(parts)}"
+    elif how == "inferred":
+        rests = fields.get("rests")
+        if not isinstance(rests, list) or not 0 < len(rests) <= MAX_IDS or not all(isinstance(i, str) and _ID_RE.fullmatch(i) for i in rests):
+            raise OpError(f"inferred names 1 to {MAX_IDS} notes it follows from")
+        tag = f"--inferred={','.join(rests)}"
+    else:
+        tag = f"--{how}"
+    return ["add", "--open", tag, "--", topic, words] if fields["open"] else ["set", tag, "--", topic, words]
+
+
 class Notes:
     def __init__(self, workspace: Path, timeout: float = TIMEOUT, write_timeout: float = WRITE_TIMEOUT):
         self.workspace = Path(workspace)
@@ -190,14 +474,91 @@ class Notes:
         self.finding = 0  # searches under way: each brings the tool's index up to date first (009 FR-004)
         self.last: dict | None = None  # totals of a login's last search's rows, counts only (009 FR-005); never a session's
 
-    def missing(self) -> str | None:
+    def missing(self, then: str = "Nothing was searched.") -> str | None:
         """Words for what isn't there yet, as neither has to be, and this creates neither."""
         tool, folder = self.workspace / TOOL, self.workspace / FOLDER
         if not tool.is_file():
-            return f"The notes tool isn't in this workspace yet: there's no {tool}. Nothing was searched."
+            return f"The notes tool isn't in this workspace yet: there's no {tool}. {then}"
         if not folder.is_dir():
-            return f"There are no notes yet: there's no {folder}. Nothing was searched."
+            return f"There are no notes yet: there's no {folder}. {then}"
         return None
+
+    # --- the files: what topics there are, and one of them ----------------------------------------------------------
+    def _list(self) -> tuple[list[tuple[str, str]], bool]:
+        root = self.workspace / FOLDER
+        found: list[tuple[str, str]] = []
+        with os.scandir(root) as areas:
+            names = sorted(a.name for a in areas if _PART_RE.fullmatch(a.name) and a.is_dir(follow_symlinks=False))
+        for area in names:
+            try:
+                with _Area(root, area) as fd:
+                    files = sorted(os.listdir(fd))
+                    for file in files:
+                        name = file.removesuffix(".md")
+                        if file.endswith(".md") and _PART_RE.fullmatch(name) and stat.S_ISREG(os.stat(file, dir_fd=fd, follow_symlinks=False).st_mode):
+                            found.append((area, name))
+            except OSError:
+                continue
+            if len(found) > MAX_TOPICS:
+                return found[:MAX_TOPICS], True
+        return found, False
+
+    def _read(self, area: str, name: str) -> tuple[list[dict], list[dict]]:
+        try:
+            with _Area(self.workspace / FOLDER, area) as fd:
+                text, why = _read_nofollow(f"{name}.md", fd)
+        except OSError as e:
+            text, why = None, f"it can't be opened: {e.strerror}"
+        if text is None:
+            return [], [{"line": 0, "why": why}]
+        claims, unread = parse_topic(text)
+        _consequences(claims)
+        return claims, unread
+
+    def topics(self) -> dict:
+        """Every topic with its counts, and its first open questions."""
+        if not (self.workspace / FOLDER).is_dir() or not (self.workspace / TOOL).is_file():
+            return {"here": False, "says": self.missing("Nothing was read."), "topics": [], "cut": False}
+        try:
+            names, cut = self._list()
+        except OSError as e:
+            raise NotesError(f"the notes folder can't be read: {e.strerror}") from None
+        rows = []
+        for area, name in names:
+            claims, unread = self._read(area, name)
+            opened = [c for c in claims if c["state"] == "open"]
+            known = [c for c in claims if c["state"] == "current"]
+            days = [d for c in claims for d in (c["date"], c["when"]) if d]
+            rows.append({"topic": f"{area}/{name}", "area": area, "name": name,
+                         "counts": {"known": len(known), "open": len(opened), "history": len(claims) - len(known) - len(opened)},
+                         "open": [{"id": c["id"], "text": _capped(c["text"])} for c in opened[:MAX_OPEN_SHOWN]],
+                         "updated": max(days) if days else None, "unread": len(unread)})
+        return {"here": True, "says": None, "topics": rows, "cut": cut}
+
+    def topic(self, topic) -> dict:
+        """One topic's claims, with what each rests on and what would go with it."""
+        if not isinstance(topic, str) or not _TOPIC_RE.fullmatch(topic):
+            raise NotesError("a topic is AREA/TOPIC, as the notes tool names it")
+        area, name = topic.split("/")
+        if not (self.workspace / FOLDER).is_dir() or not (self.workspace / TOOL).is_file():
+            return {"here": False, "says": self.missing("Nothing was read."), "topic": topic, "claims": [], "unread": []}
+        try:
+            names, _ = self._list()
+        except OSError as e:
+            raise NotesError(f"the notes folder can't be read: {e.strerror}") from None
+        if (area, name) not in names:
+            raise NotesError("there's no such topic")
+        claims, unread = self._read(area, name)
+        for claim in claims:
+            claim["text"] = _capped(claim["text"])
+        return {"here": True, "says": None, "topic": topic, "claims": claims, "unread": unread}
+
+    async def write(self, fields) -> dict:
+        """A login's press: one write, in the tool's words."""
+        if missing := self.missing("Nothing was written."):
+            raise NotesError(missing)
+        out, err = await self._run(write_argv(fields), self.write_timeout)
+        return {"said": (out.strip() or err.strip())[-600:]}
 
     def status(self) -> dict:
         missing = self.missing()

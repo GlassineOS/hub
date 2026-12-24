@@ -929,7 +929,13 @@ class Hubd:
                 return {"ok": True, **await self.notes.find(req.get("words"), req.get("limit"), counted=True)}
             if op == "notes.totals":
                 return {"ok": True, **await self.notes.totals()}
-        except notes.NotesError as e:
+            if op == "notes.topics":
+                return {"ok": True, **await asyncio.to_thread(self.notes.topics)}
+            if op == "notes.topic":
+                return {"ok": True, **await asyncio.to_thread(self.notes.topic, req.get("topic"))}
+            if op == "notes.write":
+                return {"ok": True, **await self.notes.write(req.get("fields"))}
+        except (notes.NotesError, notes.OpError) as e:
             return {"ok": False, "error": str(e)}
         return {"ok": False, "error": f"unknown request: {op}"}
 
@@ -1046,7 +1052,7 @@ class Hubd:
                 scope = self.decisions.check_new("merge", {**await self._with_base(wanted), "session": ask.session})
             except decisions.DecisionError as e:  # the card stays up, to say no to
                 return {"ok": False, "error": str(e)}
-        answered = self.asks.answer(req.get("id"), req.get("verdict"), req.get("reason"), req.get("answers"))
+        answered = self.asks.answer(req.get("id"), req.get("verdict"), req.get("reason"), req.get("answers"), req.get("notes"))
         ask.handled = {"by": self.sessions.own_user(), "where": req.get("where"), "at": time.time()}
         answered["handled"] = ask.handled
         if scope:  # with nothing awaited since the answer, so this is on disk before the session hears
@@ -1086,8 +1092,8 @@ class Hubd:
             return {"ok": False, "error": "no such interaction"}
         handled = {"by": self.sessions.own_user(), "where": where, "at": time.time()}
         if item_id.startswith("a:"):
-            if verdict not in ("allow", "always", "deny", "answer"):
-                return {"ok": False, "error": "a permission is allowed, always allowed or denied; a question is answered"}
+            if verdict not in ("allow", "always", "deny", "answer", "back"):
+                return {"ok": False, "error": "a permission is allowed, always allowed or denied; a question is answered or asked back about"}
             try:
                 reply = await self.ask_answer({**req, "id": item_id[2:], "where": where})
             except AskError as e:
@@ -2122,6 +2128,8 @@ class Hubd:
             return {"ok": True, "worktrees": self.agents.worktrees(req.get("repo"))}
         if op == "agent.past_transcript":
             return {"ok": True, **await self.agents.past_transcript(req.get("id"))}
+        if op == "agent.talk":
+            return {"ok": True, **await self.agents.talk(req.get("name"), req.get("since"))}
         if op == "agent.past_search":
             return {"ok": True, **await self.agents.past_search(req.get("words"))}
         if op == "agent.resume_past":

@@ -667,7 +667,8 @@ host only, and much of what they hold never passed the safety scan. The app's co
   refuses to load one that lists it and doesn't fit, or fits and doesn't list it, so a new action that can post can't have it. Today
   that is `notes-compact`, `notes-sweep`, `knowledge-research` and the `new-*` drafters. hubd takes it from such a session's
   own token, from a full session's, and from the general token a hub shell holds. Full sessions and shells could read the
-  files anyway. The page's own search (`notes.find`, `notes.status`, `notes.totals`) stays behind the login check. A session
+  files anyway. The page's own reads and writes (`notes.find`, `notes.status`, `notes.totals`, `notes.topics`, `notes.topic`,
+  `notes.write`) stay behind the login check. A session
   started before the tool was on its action's list keeps the list it started with, and a resume doesn't add to it (only the
   Steward's list is rebuilt from its workflow, and that has no `notes_find`): it takes a new session.
 - **A locked session gets the notes and not the archive.** The tool also indexes the sources set for this host: the old
@@ -698,6 +699,19 @@ host only, and much of what they hold never passed the safety scan. The app's co
   `pr-security-audit` can send what they can see to the internet with no visible post, and neither has the tool. Accepted, as
   for every file of yours: a full session and a hub shell can read all of the notes and the archive, and can also post and
   send.
+- **The page reads the files for its topics.** `notes.topics` and `notes.topic` read `notes/AREA/TOPIC.md` themselves, since
+  the tool has no command for them: only names of the tool's shape, never through a link or from a pipe, at most 256 KiB
+  a file and 300 topics, with a strict parser of what the tool writes. A line it can't read is reported by number, and
+  nothing is guessed from it. The app serves them only to a login, by POST for one topic, so which note you read stays out
+  of addresses; what you search for is never put in the address.
+- **Your own writes.** `notes.write` is a login's closed list: add (known or open, with how you know it), correct,
+  retract, close and delete, each one `notes add` or `notes set` built from checked fields, so the tool lints, scans and
+  commits it as from a terminal. Delete is the tool's own: the page first shows what leaves Current with it and whether
+  the tool refuses it.
+- **A pinned note goes only where the notes may be read.** Its text pin starts `Private note `, and hubd refuses such a pin
+  for any action whose workflow doesn't have `notes_find` in every state, so for any action that can post, send or plan
+  work, also when it is chosen later in Launch. The prefix is the page's mark, not a scan: a note you copy into a brief
+  by hand isn't caught.
 - **Applying note operations is a login's alone.** A notes result is a closed list of operations (supersede, merge,
   distil, retract, answer, add), each checked against the tool's own shapes (topic `AREA/TOPIC`, ids `cN`, one-line words
   with nothing invisible). hubd builds each command from those fields and never takes one from the payload; the card shows
@@ -828,6 +842,8 @@ A tab under Work, over the work store and your decisions. It merges, reviews and
 
 - The history tab shows transcripts to whoever is logged in, for sessions the hub ran only. A transcript can hold
   anything the session read, an outsider's text included, and it's shown as plain text.
+- A session's page shows its conversation while it runs, the same way: to a login only, as text. Tool calls show as one line each, what they
+  were about and never their output. A turn the hub or another session typed is marked as theirs, by the words hubd puts before it.
 - A resume reads the session's rights from its action's workflow as they are now (its current state's, for one that can move). A restored checkout comes from GitHub:
   uncommitted files from a removed worktree don't come back, so the hub doesn't remove one that has them. Ignored files
   count too: a full session holding more than 1 MiB of them stays when it ends, and discarding it has to name them on a second card.

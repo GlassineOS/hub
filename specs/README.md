@@ -1,6 +1,6 @@
 # Specs
 
-The hub web app is specified in thirteen specs. Each says what a part of the app is for and what it
+The hub web app is specified in fourteen specs. Each says what a part of the app is for and what it
 must do, without naming how it is built. Requirements are cited as `NNN FR-xxx`, for example
 `004 FR-008`. Plans, research and task lists are working notes for one build and are not kept
 here; pull requests record how each part was built.
@@ -20,5 +20,6 @@ here; pull requests record how each part was built.
 | [011 Design sessions](011-design-sessions/spec.md) | The Designer persona working on the boards in GlassineOS/ui, and the live view of those boards. | 001, 004, 005 |
 | [012 Workflows](012-workflows/spec.md) | State machines that sessions hold: what each step tells the agent, grants it and brings in, who decides a move, and how workflows change. | 002–005, 010, 011 |
 | [013 Agent harnesses](013-agent-harnesses/spec.md) | Running sessions in Claude Code or pi, and the profiles each persona starts with. | 003–005, 012 |
+| [014 Work, its people and its goals](014-work-home/spec.md) | The pages as they are now: pieces of work with who is on them, sessions as threads and conversations, questions with previews, goals, one Knowledge page, the workflow editor with its author. Replaces the layout parts of 001, 007–010 and 012. | 001–012 |
 
 The order of the pull requests that build these specs is tracked in GlassineOS/hub#39.
