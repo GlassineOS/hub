@@ -43,7 +43,7 @@ export function adopt(plan, theirs) {
   const have = new Set(plan.steps.flatMap((s) => s.parts));
   return { ...plan, steps: plan.steps.map((s) => {
     if (!s.file || s.parts.length) return s;
-    const made = theirs.steps.find((t) => t.derived && t.title === s.title.trim() && t.parts[0] && t.parts[0].startsWith(`${s.file}#`) && !have.has(t.parts[0]));
+    const made = theirs.steps.find((t) => t.title === s.title.trim() && t.parts[0] && t.parts[0].startsWith(`${s.file}#`) && !have.has(t.parts[0]));
     if (!made) return s;
     have.add(made.parts[0]);
     return { ...s, parts: [made.parts[0]], file: null, derived: false };
@@ -51,10 +51,12 @@ export function adopt(plan, theirs) {
 }
 // A draft against the goal as it is now: if the issue changed elsewhere than in its two sections, the draft carries over.
 export function settle(draft, goal) {
-  if (goal.version === draft.base) return draft;
   const theirs = planOf(goal), plan = adopt(draft.plan, theirs);
+  // typed while a save ran: what was saved is what it now differs from
+  if (draft.savedAs && draft.savedAs === goal.version) return { base: goal.version, orig: theirs, plan, title: draft.title };
+  if (goal.version === draft.base) return plan.steps.every((s, i) => s === draft.plan.steps[i]) ? draft : { ...draft, plan };
   if (sections(theirs) === sections(draft.orig)) return { ...draft, base: goal.version, plan };
-  return plan === draft.plan ? draft : { ...draft, plan };
+  return { ...draft, plan };
 }
 export function runs(steps, isDone, min) {
   const out = [];
@@ -399,7 +401,7 @@ function Board({ project, ctx, hit }) {
         const f = byItem.get(i.id), ref = i.repo ? `${i.repo}#${i.number}` : null, kind = i.kind === "PullRequest" ? "pr" : "issue", at = col.items.indexOf(i);
         const on = f ? [...new Set([...f.own, ...f.steps.flatMap((s) => s.people)])] : ref ? ctx.who.on([ref]) : [];
         const rows = f && f.byRepo.length ? f.byRepo : i.progress || [];
-        const order = (dir) => ctx.order(i.id, i.id, col.items.map((x) => x.id), dir, data.columns.flatMap((c) => c.items.map((x) => x.id)));
+        const order = (dir) => ctx.order(i.id, i.id, col.items.map((x) => x.id), dir, data.columns.flatMap((c) => c.items).sort((a, b) => a.at - b.at).map((x) => x.id));
         return html`<article class="rm-tile" key=${i.id} data-waits=${f && f.waits ? "true" : "false"}>
           ${f ? html`<button class="of-title" onClick=${() => ctx.show(f.goal.ref)}>${i.title}</button>` : ref ? html`<a class="of-title" href=${itemHref({ kind, repo: i.repo, number: i.number })}>${i.title}</a>` : html`<b>${i.title}</b>`}
           <p class="rm-meta">${ref ? html`<a class="ow-mono" href=${hash("work", { tab: kind === "pr" ? "prs" : "issues", repo: i.repo, item: i.number, ...(kind === "issue" ? { road: 1 } : {}) })}>${ref}</a>` : html`<span>Draft on the board</span>`}${f && html`<span class="rm-pill" data-tone=${f.tone}>${f.status}</span>`}</p>
@@ -538,17 +540,19 @@ export function RoadmapPage({ home, inter, query }) {
   const promoted = drafts.some(([, d]) => stepsChanged(d.orig, d.plan) && d.plan.steps.some((s) => s.derived));
   const save = async () => {
     setBusy(true); setSaved("");
-    const done = [], filed = [], failed = {};
+    const done = [], filed = [], failed = {}, sent = new Map(drafts.map(([ref, d]) => [ref, d.plan])), before = new Set(KEPT.hist);
     for (const [ref, d] of drafts) {
       if (stale.includes(ref) || untitled.includes(ref)) continue;
       const [name, number] = ref.split("#");
       try {
         const r = await post(`goals/${encodeURIComponent(name)}/${number}`, { expected: d.base, plan: toSend(d.orig, d.plan) });
         done.push(ref); filed.push(...(r.filed || []));
+        const at = KEPT.drafts[ref];
+        if (at && at.plan !== sent.get(ref)) { KEPT.drafts[ref] = { ...at, savedAs: r.version }; KEPT.hist = KEPT.hist.filter((h) => h.ref !== ref || !before.has(h)); }
       } catch (err) { failed[ref] = err.message; }
     }
     await goalsLoad.reload();
-    for (const ref of done) { forget(ref); delete KEPT.drafts[ref]; }
+    for (const ref of done) if (KEPT.drafts[ref] && KEPT.drafts[ref].plan === sent.get(ref)) { forget(ref); delete KEPT.drafts[ref]; }
     setErrors((e) => ({ ...e, ...Object.fromEntries(done.map((r) => [r, null])), ...failed }));
     if (done.length) setSaved(`Saved ${done.join(", ")}.${filed.length ? ` Filed ${filed.join(", ")}.` : ""}`);
     setBusy(false);

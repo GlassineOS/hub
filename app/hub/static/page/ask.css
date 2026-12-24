@@ -54,6 +54,3 @@ dialog.needs .ow.oa .oa-foot { position: static; max-height: none; }
   .oa-foot:not(:has(.oa-go[data-stack="true"], .oa-open)) { padding-block: 8px; }
   .oa-foot:not(:has(.oa-go[data-stack="true"], .oa-open)) > .oa-waits:not(:has(.oa-meter)) { display: none; }
 }
-
-.ow .oa-plain { border: 0; padding: 0; margin: 0; } .oa-plain legend { font-weight: 600; padding: 0 0 8px; }
-.ow .oa-num { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; } .ow input.oa-num { width: 6em; }

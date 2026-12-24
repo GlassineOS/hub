@@ -111,9 +111,9 @@ const TALK_EVERY = 2500;
 
 // What was said, read again every few seconds: an unchanged conversation answers with nothing but "same".
 export function useTalk(name, off) {
-  const [talk, setTalk] = useState(null);
-  const [error, setError] = useState(null);
+  const [said, setRead] = useState({});
   const [again, setAgain] = useState(0);
+  const set = (change) => setRead((r) => ({ ...(r.name === name ? r : {}), name, ...change }));
   useEffect(() => {
     if (off) return undefined;
     let live = true, stamp = null, timer = null;
@@ -122,16 +122,17 @@ export function useTalk(name, off) {
         try {
           const r = await post("agents/talk", { name, since: stamp });
           if (!live) return;
-          setError(null);
-          if (!r.same) { stamp = r.stamp; setTalk(r); }
-        } catch (e) { if (live) setError(e.message); }
+          if (!r.same) stamp = r.stamp;
+          set({ error: null, ...(r.same ? {} : { talk: r }) });
+        } catch (e) { if (live) set({ error: e.message }); }
       }
       if (live) timer = setTimeout(read, TALK_EVERY);
     };
     read();
     return () => { live = false; clearTimeout(timer); };
   }, [name, off, again]);
-  return { talk, error, reload: () => setAgain((n) => n + 1) };
+  const mine = !!name && said.name === name; // never what another session said
+  return { talk: (mine && said.talk) || null, error: (mine && said.error) || null, reload: () => setAgain((n) => n + 1) };
 }
 
 export function toolWords(lines) {
@@ -151,8 +152,10 @@ export function Log({ messages, cut }) {
 }
 
 const MAX_MESSAGE = 4000;
+const TYPED = new Map(); // by session: a question takes the field away until it is answered, not your words
 export function Write({ name, where = "Sessions", hint = "Message", off, first = "", after }) {
-  const [text, setText] = useState(first);
+  const [text, setTextState] = useState(first || TYPED.get(name) || "");
+  const setText = (t) => { TYPED.set(name, t); setTextState(t); };
   const [note, setNote] = useState("");
   const act = useAct();
   const send = () => { if (text.trim() && !act.busy) act.run(async () => {

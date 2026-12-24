@@ -269,3 +269,61 @@ def test_goals_keep_the_boards_order_across_its_stages(monkeypatch):
         return reply
     h.graphql = graphql
     assert [(x["ref"], x["stage"]) for x in asyncio.run(g.goals())["goals"]] == [("hub#53", "in_progress"), ("hub#5", "planned")]
+
+
+HAND = """Why.
+
+## Done when
+
+1. Somebody numbered this
+- [ ] It works
+
+## Plan
+
+First we talk about it. When: next summer, maybe.
+
+1. Design
+   with a wrapped line
+   - a detail: epd#6
+2. Build
+   ```sh
+   1. not a step
+   ```
+
+Words after the list.
+
+## Notes
+
+Mine.
+"""
+
+
+def _plan(body, **change):
+    r = goals.read(body)
+    return goals.checked({**{k: r[k] for k in ("done", "when", "after", "steps")}, **change})
+
+
+def test_what_somebody_wrote_by_hand_stays_when_the_plan_changes():
+    r = goals.read(HAND)
+    assert [s["title"] for s in r["steps"]] == ["Design", "Build"] and r["when"] is None
+    kept = ("Somebody numbered this", "When: next summer, maybe.", "with a wrapped line", "a detail: epd#6", "1. not a step", "Words after the list.", "Mine.")
+    ticked = [{**r["steps"][0], "ticked": True}, r["steps"][1]]
+    for change in ({"when": "now"}, {"steps": ticked}, {"steps": ticked[::-1]}, {"steps": [{**r["steps"][0], "title": "Think"}, r["steps"][1]]},
+                   {"steps": [{**r["steps"][1], "title": "Other"}, {**r["steps"][0], "title": "New"}, ticked[0]]}, {"done": [*r["done"], {"text": "And fast", "met": False}]}):
+        plan = _plan(HAND, **change)
+        body = goals.written(HAND, plan)
+        assert all(k in body for k in kept), (change, body)
+        back = goals.read(body)
+        assert (back["when"], [s["title"] for s in back["steps"]], back["done"]) == (plan["when"], [s["title"] for s in plan["steps"]], plan["done"])
+        assert goals.written(body, plan) == body  # and saving it again changes nothing
+
+
+def test_a_step_taken_away_takes_its_lines_and_when_isnt_said_twice():
+    r = goals.read(HAND)
+    assert "a wrapped line" not in goals.written(HAND, _plan(HAND, steps=[r["steps"][1]]))
+    body = goals.written(goals.written(HAND, _plan(HAND, when="now")), _plan(HAND, when="later"))
+    assert goals.read(body)["when"] == "later" and "When: now" not in body
+
+
+def test_what_a_new_issue_says_keeps_its_lines():
+    assert goals.checked({"steps": [{"title": "A", "file": "epd", "words": " one\n\n- two\n"}]})["steps"][0]["words"] == "one\n\n- two"

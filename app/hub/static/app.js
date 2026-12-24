@@ -4277,7 +4277,7 @@ function NeedsYouModal({ initial, data, asks, onClose }) {
         <label class="ny-pick"><input type="checkbox" checked=${dense} onChange=${(e) => setDense(e.target.checked)} /> One line each</label></div>
       ${handled.length > 0 && html`<details class="ny-handled"><summary>${count(handled.length, "thing")} handled in this view</summary>
         <ul>${handled.map((r) => html`<li key=${r.id}>${KIND_LABEL[r.kind]}${r.session ? ` from ${r.session}` : ""}: ${handledWords(r)}</li>`)}</ul></details>`}
-      ${["all", "steward", "others"].includes(filter) && html`<${Feed} items=${data.items} filter=${filter} dense=${dense} session=${session} reload=${asks.reload} />`}
+      ${["all", "steward", "others"].includes(filter) && html`<${Feed} items=${rows} filter=${filter} dense=${dense} session=${session} reload=${asks.reload} />`}
       ${filter === "grants" && html`<section class="stack" style="gap: 10px" aria-label="Active grants">
         <p class="small soft">Goes and merge decisions you've approved that still stand, with what's left. A go ends when its runs or hours are used up; End now stops it sooner. A session can end a go too, and nothing it says makes one current.</p>
         ${cards(grants)}${!grants.length && html`<p class="small soft">Nothing you've allowed is standing.</p>`}</section>`}

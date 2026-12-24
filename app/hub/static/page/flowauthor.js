@@ -92,7 +92,7 @@ export function AuthorPanel({ name, scope, authors, nodes, inter, reload, here, 
         ${author && !talk && !error && html`<p class="ow-soft">Loading…</p>`}
         ${talk && !talk.messages.length && html`<p class="ow-soft">It has said nothing yet.</p>`}
         ${talk && html`<${Log} messages=${talk.messages} cut=${talk.cut} />`}
-        ${error && html`<p class="fr-err" role="alert">The conversation can’t be read: ${error}. <a href=${sessionHref(author.name)}>Open the session</a></p>`}
+        ${author && error && html`<p class="fr-err" role="alert">The conversation can’t be read: ${error}. <a href=${sessionHref(author.name)}>Open the session</a></p>`}
         ${cards.map((c) => html`<div class="ow-asked" key=${c.id}><${AskCard} item=${c} where="Needs you" reload=${reload} /></div>`)}</div>
       <div class="oe-now">
         <div aria-live="polite">

@@ -186,20 +186,17 @@
 .ow .oa-card a { color: inherit; text-underline-offset: 3px; }
 .oa-done header span[data-tone="soft"] { color: var(--ink-soft); }
 
-/* a merge or a device is a decision, not a question: what it covers, your words, approve or say no */
+/* a merge or a device that waits for your word: what it covers, for how long, your words */
+.ow .oa-plain { border: 0; padding: 0; margin: 0; } .oa-plain legend { font-weight: 600; padding: 0 0 8px; }
+.ow .oa-num { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; } .ow input.oa-num { width: 6em; }
+/* a drafted workflow change keeps the record's card */
 .ow .oa-card:has(.oa-dec .oa-badge[data-done="true"]) { border: 1px solid var(--line); }
 .ow .oa-card:has(.oa-dec .oa-badge[data-done="true"]) .oa-head { background: none; }
 .oa-dec { gap: 10px; }
 .oa-dstate { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .oa-badge { padding: 0 10px; border-radius: 999px; background: var(--highlight); color: #111111; font-size: 13px; font-weight: 600; }
 .oa-badge[data-done="true"] { background: var(--ground); color: var(--ink); }
-.ow .oa-fields { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; border: 0; }
-.oa-fields legend { font-size: 13.5px; color: var(--ink-soft); }
-.oa-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.oa-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
-.oa-check input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--go); }
 .oa-label2 { display: flex; flex-direction: column; gap: 4px; max-width: 70ch; font-size: 14px; font-weight: 600; }
-.ow.oa .oa-num { width: 6em; } .ow.oa .oa-unit { width: auto; }
 .ow.oa .oa-whynot { flex: 1 1 200px; width: auto; }
 
 /* Needs you: the window that the bar's button opens. A bar that sticks would cover the next card, so it stays with its own */
@@ -223,5 +220,5 @@
 .ow .ny-pick select { min-height: 44px; max-width: 220px; padding: 0 10px; border: 1.5px solid var(--ink-soft); border-radius: 10px; background: var(--paper); color: var(--ink); font: inherit; }
 .ow .ny-pick input { width: 20px; height: 20px; margin: 0; accent-color: var(--go); }
 .ny-body .oa-card .oa-foot { position: static; max-height: none; }
-@media (max-width: 640px) { .ow-veil:has(.ny) { padding: 0; } .ow .ny { max-height: 100vh; height: 100%; border: 0; border-radius: 0; } .ny-head, .ny-body { padding-inline: 10px; } .ny-head h2 { margin-right: auto; } .ny-status { order: 3; flex-basis: 100%; } }
+@media (max-width: 640px) { .ow-veil:has(.ny) { padding: 0; } .ow .ny { max-height: 100vh; height: 100%; border: 0; border-radius: 0; } .ny-head, .ny-body { padding-inline: 10px; } .ow .ny-head h2 { margin-right: auto; } .ny-status { order: 3; flex-basis: 100%; } }
 .ow .oa-card.oa-done { border: 1px solid var(--line); }

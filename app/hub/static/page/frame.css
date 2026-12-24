@@ -56,15 +56,6 @@
 .ow .dv > section { display: flex; flex-direction: column; gap: 12px; }
 .ow .dv h2 { padding: 0; }
 .ow .dv .ow-facts li:first-child { border-top: 0; }
-.dv-acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
-.ow .dv-act { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
-.ow .dv-act:has(:checked) { border-color: var(--go); background: var(--go-bg); }
-.ow .dv-act input, .ow .dv-pick input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--go); }
-.dv-act b { display: block; font-weight: 600; } .dv-act span span { font-size: 13.5px; color: var(--ink-soft); }
-.dv-row { display: flex; flex-wrap: wrap; gap: 8px 20px; }
-.ow .dv-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; } .ow .dv-pick input { margin: 0; }
-.ow .dv-row select, .ow .dv-field :is(input, textarea) { min-height: 44px; padding: 0 12px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--paper); color: var(--ink); font: inherit; max-width: 100%; }
-.ow .dv-field { display: block; padding: 8px 0; font-size: 14.5px; } .ow .dv-field :is(input, textarea) { display: block; width: 100%; margin-top: 4px; } .ow .dv-field textarea { padding: 10px 12px; }
 .ow .dv .ow-acts { align-items: center; }
 
 /* the older parts keep their own text colours: the boards' `.ow button` takes them back */

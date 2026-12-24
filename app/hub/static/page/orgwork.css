@@ -98,15 +98,15 @@ body { margin: 0; }
 /* a name is what you look for: the counts give way first */
 .ow-r span:first-child { min-width: 52px; }
 .ow-org h2 { font-size: 13.5px; font-weight: 600; color: var(--ink-soft); padding: 0 8px 4px; }
-.ow-r { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 28px; padding: 2px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.ow-r { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 8px; width: 100%; min-height: 28px; padding: 2px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
 .ow-r:hover { background: var(--ground); }
 .ow-r[aria-pressed="true"] { background: var(--go); color: var(--on-go); }
 .ow-r[aria-pressed="true"] em.ow-tag { background: none; color: inherit; }
-.ow-r span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ow-r span:first-child { flex: 1 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ow-r[data-quiet="true"]:not([aria-pressed="true"]) { color: var(--ink-soft); }
 .ow-r[data-quiet="false"] span:first-child { font-weight: 600; }
 .ow-r em { font-style: normal; font-size: 13px; white-space: nowrap; }
-.ow-r .ow-count { color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; }
+.ow-r .ow-count { color: var(--ink-soft); }
 .ow-r em:not(.ow-count) { flex: none; }
 .ow-r[aria-pressed="true"] em:not([data-live="waits"]) { color: inherit; }
 .ow-r em[data-live="waits"] { background: var(--highlight); color: var(--ink); padding: 0 6px; border-radius: 6px; font-weight: 600; }

@@ -84,3 +84,18 @@ def test_a_goals_word():
 
 def test_an_issues_words_are_text_apart_from_code_and_bold():
     assert run("""return marks("a `b` and **c** <i>d</i>");""") == [["", "a "], ["code", "b"], ["", " and "], ["strong", "c"], ["", " <i>d</i>"]]
+
+
+def test_a_step_filed_before_a_failure_isnt_filed_again_though_the_goal_is_the_same():
+    after = {**GOAL, "steps": [*GOAL["steps"], step("Ship", ["epd#99"], derived=True)]}
+    got = run(f"""const o = planOf({json.dumps(GOAL)}), plan = structuredClone(o);
+        plan.steps.push({{ key: "n1", title: "Ship", ticked: false, after: [], parts: [], derived: false, file: "epd", words: "" }});
+        const d = settle({{ base: "v1", orig: o, plan }}, {json.dumps(after)}); return toSend(d.orig, d.plan).steps.map((s) => [s.title, s.parts, s.file || null]);""")
+    assert ["Ship", ["epd#99"], None] in got
+
+
+def test_what_was_typed_while_a_save_ran_stays_a_draft_of_the_saved_goal():
+    saved = {**GOAL, "version": "v2", "done": [{"text": "It works", "met": True}]}
+    got = run(f"""const o = planOf({json.dumps(GOAL)}), plan = structuredClone(o); plan.done[0] = {{ text: "It works well", met: true }};
+        const d = settle({{ base: "v1", orig: o, plan, savedAs: "v2" }}, {json.dumps(saved)}); return [d.base, d.orig.done, d.plan.done, "savedAs" in d];""")
+    assert got == ["v2", saved["done"], [{"text": "It works well", "met": True}], False]

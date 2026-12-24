@@ -432,6 +432,10 @@ class GitHub:
                 ref = f"{step['file']}#{made['number']}"
                 step["parts"] = [ref]
                 filed.append(ref)
+        if filed:  # filing takes seconds, and somebody may have written in the goal meanwhile
+            row = await self._issue_now(repo, number)
+            if _version(row["title"], row["body"]) != expected:
+                raise BadRequest(f"{repo}#{number} changed while issues were filed, so the plan wasn't saved. Filed: {', '.join(filed)}. They are part of the goal")
         done = await self._edit(repo, number, row, None, goals.written(row["body"], plan))
         return {**done, "version": done.get("version") or expected, "filed": filed}
 

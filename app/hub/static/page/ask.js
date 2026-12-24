@@ -317,6 +317,7 @@ function Decision({ item, act, where, line, onOpen }) {
       <${Face} node=${{ persona: item.persona, live: "waits" }} live=${false} /><h3>${w.title}</h3>
       <p class="oa-lmeta">${[who, `waiting ${waitedWords(item.waited)}`, ...item.items.map(refWords)].join(" · ")}</p>
       ${why}
+      ${d.kind === "merge" && w.facts.map((f) => html`<p class="ow-small ow-soft" key=${f}>${f}</p>`)}
       <div class="oa-lfoot">${d.kind === "merge" ? html`<div class="oa-go" data-stack="true"><button type="button" class="ow-btn" data-main="true" disabled=${act.busy} onClick=${() => send(a.body)}>${w.yes}</button>
           <button type="button" class="ow-btn" disabled=${act.busy} onClick=${() => send({ verdict: "deny", why: null })}>Say no</button></div><button type="button" class="oa-link" onClick=${onOpen}>Look closer</button>`
         : html`<p>${go ? html`<b>${d.scope.actions.map((x) => (ACTIONS.find(([id]) => id === x) || [x, x])[1]).join(", ")}</b>` : w.facts[0] || ""}</p><button type="button" class="ow-btn" data-main="true" onClick=${onOpen}>Answer</button>`}</div>
@@ -342,6 +343,15 @@ function Decision({ item, act, where, line, onOpen }) {
       ${act.error && html`<p class="fr-err" role="alert">${act.error}</p>`}</footer></article>`;
 }
 
+// Answered from this page: quiet, like an answered question. What you allowed and still stands keeps its own card, to end it.
+function Decided({ item }) {
+  const d = item.detail, yes = item.status === "allowed", no = item.status === "denied";
+  useEffect(() => { DRAFTS.delete(item.id); }, []);
+  return html`<article class="oa-card" data-sent="true" aria-label=${decisionWords(d).title}><div class="oa-done">
+    <header><b>${decisionWords(d).title}</b><span data-tone=${yes ? "pass" : "soft"}>${yes ? (d.kind === "go" ? "✓ Lent" : "✓ Approved") : no ? "Said no" : "Ended"}</span></header>
+    ${d.words && d.words !== "Approved on its card." && html`<p>Your words: ${d.words}</p>`}${d.why_ended && html`<p>${d.why_ended}</p>`}</div></article>`;
+}
+
 // item: a row of /api/interactions. size "full" or "line"; dense: a line that opens in place (Needs you, "One line each").
 export function AskCard({ item, size = "full", dense, where, reload, onOpen }) {
   const [open, setOpen] = useState(false);
@@ -351,6 +361,7 @@ export function AskCard({ item, size = "full", dense, where, reload, onOpen }) {
     return html`<div class="ow oa">${dense && open && html`<button type="button" class="oa-link" aria-expanded="true" onClick=${() => setOpen(false)}>Fold to one line</button>`}
       <${Decision} item=${item} act=${act} where=${where} line=${line} onOpen=${size === "line" ? onOpen : () => setOpen(true)} /></div>`;
   }
+  if (item.kind === "decision" && SENT.has(item.id) && item.status !== "pending" && item.detail.kind !== "workflow.change") return html`<div class="ow oa"><div class="ow-sr" role="status">Sent.</div><${Decided} item=${item} /></div>`;
   if (item.kind !== "permission" && item.kind !== "question") return html`<div class="hub-old"><${InteractionCard} item=${item} dense=${dense} where=${where} reload=${reload} /></div>`;
   const ask = item.detail, qs = questionsOf(ask);
   const send = (body) => act.run(async () => { await answerAt(`a:${ask.id}`, body, where); SENT.add(item.id); });
