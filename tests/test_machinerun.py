@@ -869,3 +869,22 @@ def test_a_person_going_back_and_forth_is_never_held(tmp_path):
     async def go():
         return [(await settle(w, ("turn.end", "s")), w.state("s"))[1] for _ in range(8)]
     assert run(go()) == ["stalled", "track"] * 4
+
+
+def test_a_budget_around_a_state_ends_it_though_its_own_exit_always_holds(tmp_path):
+    """The first maintainer ran on past its token budget: each turn's judged move came first, and the budget was never tried."""
+    lib = LIBRARY.workflows["repo-maintainer"]
+    for state in ("track", "stalled"):
+        first = tried(lib, state, ["turn.end"])[0][1]
+        assert (first.to, first.decided_by) == ("spent", "counter")
+    w = World(tmp_path)
+    text = ROUND.replace('[state.track]\n', '[state.all]\ninitial = "track"\n[[state.all.exit]]\nto = "spent"\ndecided_by = "counter"\n'
+                         'requires = ["tokens.all >= 100"]\non = ["turn.end"]\n[state.track]\nparent = "all"\n').replace(
+                         '[state.stalled]\n', '[state.stalled]\nparent = "all"\n').replace('initial = "track"\njudge', 'initial = "all"\njudge')
+    w.session("s", text=text)
+    run(settle(w, ("turn.end", "s")))
+    assert w.state("s") == "stalled"
+    w.facts["s"] = {"tokens.all": 100}
+    asked = len(w.judge.asked)
+    run(settle(w, ("turn.end", "s")))
+    assert w.state("s") == "spent" and len(w.judge.asked) == asked, "and the judge isn't asked for it"

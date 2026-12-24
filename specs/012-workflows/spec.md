@@ -528,6 +528,8 @@ number, as in "Launch (005) FR-012".
   something new comes: a message, an answer, a hand-back or an event.
 - **FR-131**: The open reports of a repository's maintainer stay open when it moves between states, as they are
   about its items. They end with its workflow.
+- **FR-132**: A limit on a state that holds others (a budget or a number of rounds) is tried before the exits of the
+  state inside it, so it always ends the work when it is reached.
 
 #### Cost
 

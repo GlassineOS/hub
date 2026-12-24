@@ -76,7 +76,7 @@ def tried(d: machine.Definition, state_id: str, signals) -> list[tuple[int, mach
     """The exits a pass tries on these signals, each with its place in `machine.exits_of`, in order: those that move on
     their own and name one of the signals."""
     signals = set(signals)
-    return [(i, e) for i, e in enumerate(machine.exits_of(d, state_id))
+    return [(i, e) for i, e in machine.in_turn(d, state_id)
             if e.decided_by != "hand" and e.move == "auto" and signals & set(e.on)]
 
 

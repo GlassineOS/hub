@@ -916,6 +916,14 @@ def exits_of(d: Definition, state_id: str) -> list[Exit]:
     return [e for s in ancestors(d, state_id) for e in d.states[s].exits]
 
 
+def in_turn(d: Definition, state_id: str) -> list[tuple[int, Exit]]:
+    """`exits_of`, each with its place there, in the order a pass tries them: a limit set on a state around this one (an
+    ancestor's exit decided by a counter, such as a token budget) comes first. After the state's own, it would never be
+    looked at while one of those holds each time."""
+    own = len(d.states[state_id].exits)
+    return sorted(enumerate(exits_of(d, state_id)), key=lambda x: not (x[0] >= own and x[1].decided_by == "counter"))
+
+
 def requests(d: Definition, state_id: str) -> list[Exit]:
     """The exits of a state a session may ask to take (`move = "on-request"`, not by hand): where there are any, the session
     holds request_move (FR-027)."""
