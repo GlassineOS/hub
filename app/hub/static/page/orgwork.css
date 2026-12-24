@@ -324,7 +324,7 @@ body { margin: 0; }
   .ow-test { grid-template-columns: minmax(0, 1fr); }
   .ow-test .ow-state { text-align: left; }
   .ow-group { order: 2; }
-  .ow-group[data-rank="0"] { order: 0; }
+  .ow-main > .ow-held { order: 0; }
   .ow-main > :is(details, p) { order: 3; }
   .ow-team button, .ow-back { min-height: 44px; }
   .ow-conn, .ow-log, .ow-term { padding-inline: 16px; }

@@ -69,7 +69,7 @@ export function NeedsYouModal({ initial, data, nodes, host, asks, onClose }) {
     return () => { clearTimeout(timer); el.inert = false; };
   }, [id]);
   const close = () => ref.current.close();
-  const go = (step) => setChosen(rows[(at.current + step + rows.length) % rows.length].id);
+  const go = (step) => setChosen((rows[at.current + step] || item).id);
   const n = rows.length, held = rows.filter((r) => r.blocking).length, problems = host ? hostProblems(host).length : 0;
   const status = n ? `${count(n, "thing")} ${n === 1 ? "waits" : "wait"}${held ? `, ${held} ${held === 1 ? "holds" : "hold"} up a session` : ""}` : "Nothing waits";
   const single = !past && n < 2;
@@ -81,7 +81,7 @@ export function NeedsYouModal({ initial, data, nodes, host, asks, onClose }) {
     ${past ? html`<${Past} data=${data} seen=${seen.current} asks=${asks} leave=${close} />` : html`<div class="ny-split" data-one=${single ? "true" : "false"}>
       <ul class="ny-list" aria-label="What waits for you">${rows.map((r) => html`<li key=${r.id}><button type="button" class="ny-item" aria-current=${r.id === id ? "true" : "false"} onClick=${() => setChosen(r.id)}>
         <${Face} node=${r.node || { persona: r.persona, live: "waits" }} live=${false} /><span><b>${askedOf(r)}</b><small>${whoName(r)} · ${r.node ? forWords(r.node.seconds) : `waiting ${waitedWords(r.waited)}`}</small></span></button></li>`)}</ul>
-      <div class="ny-pager"><button type="button" class="ow-btn" data-plain="true" aria-label="The one before" onClick=${() => go(-1)}>‹</button><span>${at.current + 1} of ${n}</span><button type="button" class="ow-btn" data-plain="true" aria-label="The one after" onClick=${() => go(1)}>›</button></div>
+      <div class="ny-pager"><button type="button" class="ow-btn" data-plain="true" aria-label="The one before" disabled=${at.current <= 0} onClick=${() => go(-1)}>‹</button><span>${at.current + 1} of ${n}</span><button type="button" class="ow-btn" data-plain="true" aria-label="The one after" disabled=${at.current >= n - 1} onClick=${() => go(1)}>›</button></div>
       <div class="ny-one" ref=${one} tabindex="-1" aria-label="What is asked">${!item ? html`<p class="ny-clear">Nothing waits for you. Sessions keep working, and anything new shows up here.</p>`
         : item.kind === "terminal" ? html`<${InTerminal} key=${id} item=${item} leave=${close} />` : html`<${AskCard} key=${id} item=${item} where="Needs you" reload=${asks.reload} />`}</div></div>`}
     <div class="ny-foot"><button type="button" class="ow-back" aria-expanded=${past ? "true" : "false"} onClick=${() => setPast(!past)}>${past ? "Back to what waits" : "What you allowed and answered"}</button>

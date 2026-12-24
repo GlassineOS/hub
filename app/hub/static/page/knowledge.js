@@ -510,6 +510,7 @@ export function KnowledgePage({ home, inter, reload, query }) {
   const changed = (words) => { setWrote(words); setUi((u) => ({ ...u, panel: null })); topics.reload(); data.reload(); };
   const note = (text) => { setDraft(blankNote(topic, { words: text || "", topic: topic || "" })); setTimeout(() => { const el = document.querySelector(".ok-add textarea"); if (el) { el.scrollIntoView({ block: "center" }); el.focus(); } }); };
   // changes to the notes are applied in Needs you: what is shown here is read again then
+  const nOps = proposals.reduce((n, r) => n + ((r.detail.payload || {}).ops || []).length, 0);
   const nProposals = useRef(proposals.length);
   useEffect(() => { if (nProposals.current !== proposals.length) { nProposals.current = proposals.length; topics.reload(); data.reload(); } }, [proposals.length]);
 
@@ -594,7 +595,7 @@ export function KnowledgePage({ home, inter, reload, query }) {
     <${Archivist} node=${node} topic=${topic} at=${at} says=${says} ideas=${ideas.slice(0, 3)} />
     ${notesGone && html`<div class="ok-broken" role="alert"><b>The notes aren't here.</b><p class="ow-mono kn-wrap">${notesGone}</p><p>The docs and the work items are still searched.</p><button type="button" class="ow-btn" onClick=${() => topics.reload()}>Try again</button></div>`}
     ${topics.error && html`<div class="ok-broken" role="alert"><b>The notes can't be read.</b><p class="ow-mono kn-wrap">${topics.error}</p><button type="button" class="ow-btn" onClick=${() => topics.reload()}>Try again</button></div>`}
-    ${proposals.length > 0 && html`<p class="ow-held"><span>${count(proposals.length, "proposed change")} to the notes ${proposals.length === 1 ? "waits" : "wait"} for your answer.</span><button type="button" class="ow-back" onClick=${() => needsYou({ id: proposals[0].id })}>Look at ${proposals.length === 1 ? "it" : "them"}</button></p>`}
+    ${proposals.length > 0 && html`<p class="ow-held"><span>${count(nOps, "proposed change")} to the notes ${nOps === 1 ? "waits" : "wait"} for your answer.</span><button type="button" class="ow-back" onClick=${() => needsYou({ id: proposals[0].id })}>Look at ${nOps === 1 ? "it" : "them"}</button></p>`}
     ${view !== "results" && topics.data && topics.data.here && html`<${AddNote} key=${topic} topics=${listed} here=${topic} draft=${draft} setDraft=${setDraft} said=${said} onSaved=${(words) => { setSaid(words); if (words) { topics.reload(); data.reload(); } }} />`}
     <div class="ok-rest">
       ${view === "results" && html`<div class="ok-rhead"><p role="status"><b>${busy && !results.length && !rows.length ? "Searching…" : `Results for “${q}”`}</b> <span class="ow-soft">${busy ? "The first search by meaning may take a while." : mode === "exact" ? "Each with every word." : "Docs and issues by meaning, notes by their words."}</span></p>
