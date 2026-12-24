@@ -10,6 +10,7 @@ import { RoadmapPage } from "./page/roadmap.js";
 import { KnowledgePage } from "./page/knowledge.js";
 import { FlowsPage } from "./page/workflows.js";
 import { AgentsPage } from "./page/agents.js";
+import { eventWords } from "./page/flowdef.js";
 
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -2423,6 +2424,7 @@ const byWords = (by) => (by === "you" ? "you" : by === STEWARD ? "the Steward" :
 // 004 FR-002: where and why it was started, from its Launch record (005 FR-010).
 function originWords(a) {
   const o = a.origin;
+  if (o && o.kind === "trigger") return o.event === "agent" ? `started by the workflow ${o.workflow}, as ${byWords(a.started_by || "an agent")} asked` : `started by itself, by the workflow ${o.workflow}: ${eventWords(o.event)}`;
   if (!o && a.started_by) return `started by ${byWords(a.started_by)}`;
   if (!o) return "started before origins were kept";
   const f = o.from || {};
