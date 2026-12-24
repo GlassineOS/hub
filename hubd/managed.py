@@ -55,6 +55,7 @@ from .decisions import APPROVE, DecisionError
 from .effects import LABEL, path_of
 from .instances import MachineError
 from .machine_log import YOU, LogError
+from .machinerun import MOVED_WORDS
 
 log = logging.getLogger("hubd.managed")
 
@@ -83,7 +84,6 @@ MAX_WHY_CARD = 2000      # a stall card's text
 MAX_CHECKS = 50          # check runs of a pull request looked at for the failing ones
 FAILED_CHECKS = ("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE")
 REPORT_WORDS = "A report waits for you: it is in this turn, from the hub."
-MOVED_WORDS = "Your workflow moved: what it says is in this turn, from the hub."
 WHEN_WORDS = ("Your workflow waits for your turn: what starts here is judged when your turn ends. Say where the work stands, "
               "as your state's instructions ask. From the hub.")
 NEW_ROUND_WORDS = "A new round from your owner's workflow: what it says is in this turn, from the hub."
@@ -1263,6 +1263,9 @@ class Managed:
         not when the state it moved to waits on their answer (an exit on report.answered)."""
         if inst is not None and any(re.search(r"(?<![\w.])report\.answered(?![\w])", req)
                                     for e in machine.exits_of(inst.definition(), inst.state) for req in e.requires):
+            return
+        # a repository's maintainer reports on its items, not on the state it is in: moving between states settles none of them
+        if inst is not None and record.get("object") == "repo" and not inst.definition().states[inst.state].final:
             return
         # a report whose proposed move this is stays open: it is answered once the move is made
         listed = [(r, end) for r, end in self._open_reports(record.get("session_id")) if end["id"] not in self._answering]

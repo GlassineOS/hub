@@ -427,6 +427,11 @@ def test_the_steward_starts_one_maintainer_per_repository_and_answers_what_comes
         sent = await h.request({"op": "managed.report", "agent_token": mtok, "kind": "decision", "evidence": "boot#4 is stalled.",
                                 "proposal": "Ask its author."})
         assert sent["ok"] and sent["to"] == steward
+        # it is about an item, so it stays open while the maintainer goes from tracking to a stall and back
+        for to in ("stalled", "track"):
+            a.machines.move(maintainer, to, by="machine")
+            await settle(h)
+            assert a.machines.log.get_report(sent["id"])["state"] == "open"
         answered = await h.request({"op": "managed.answer", "agent_token": tok, "id": sent["id"], "decision": "approve"})
         assert answered["ok"], answered
         # an implementor for a ready issue names its item; one of another repository is refused

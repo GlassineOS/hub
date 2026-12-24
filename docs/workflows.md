@@ -137,7 +137,8 @@ Review pull request #{number} of GlassineOS/{repo} for {owner}. The pull request
   maintainer's yes carries it out as a move by hand. If it no longer holds then, the card says why and the report stays open.
   A report with no action only answers.
 - **Reports overtaken by events.** An open report is withdrawn when its session's machine moves, unless the state it moves
-  to waits on `report.answered`: the session is told which, a card it raised ends, and every session the report went
+  to waits on `report.answered` or the session is a repository's maintainer, whose reports are about its items (they end
+  when its workflow does): the session is told which, a card it raised ends, and every session the report went
   through hears it. A session withdraws one of its own reports with `withdraw_report` (its id and why), and no one else's.
   An answer that reaches a report just withdrawn isn't lost: it goes to the reporter as a note, nothing is carried out, and
   the card says so. A reporter idle at its prompt is woken, with its open reports listed, when a session it manages hands

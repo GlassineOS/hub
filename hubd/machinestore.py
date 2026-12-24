@@ -818,7 +818,7 @@ def _terms(expr: str):
 def _tried(d: Definition, state: str, signals: list[str], ev: dict) -> list[tuple[int, machine.Exit]]:
     """The exits a pass on these signals tries: as the runner does, or for a session's request (`request`) the on-request exits
     to where it asked, or for an approved card (`hub:approved`) the exit to where it was approved."""
-    exits = list(enumerate(machine.exits_of(d, state)))
+    exits = machine.in_turn(d, state)
     asked_to = {r.get("to") for r in ((ev.get("checks") or {}).get("exits") or [])}
     if signals == ["request"]:
         return [(i, e) for i, e in exits if e.move == "on-request" and e.decided_by != "hand" and e.to in asked_to]

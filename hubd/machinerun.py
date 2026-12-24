@@ -47,6 +47,8 @@ from .machine_log import LogError
 
 log = logging.getLogger("hubd.machinerun")
 
+MOVED_WORDS = "Your workflow moved: what it says is in this turn, from the hub."  # opens the turn a move itself starts
+CIRCLE_MOVES = 2  # times a judged exit may take it into one state on such turns alone; the next is held until something new comes
 DEBOUNCE = 2.0  # seconds a pass waits for more signals after the first
 HOOK_SIGNALS = {"Stop": "turn.end", "SessionEnd": "session.end", "PostToolUse": "tool.after", "PreCompact": "compact.before"}
 SESSION_SIGNALS = tuple(HOOK_SIGNALS.values())
@@ -74,7 +76,7 @@ def tried(d: machine.Definition, state_id: str, signals) -> list[tuple[int, mach
     """The exits a pass tries on these signals, each with its place in `machine.exits_of`, in order: those that move on
     their own and name one of the signals."""
     signals = set(signals)
-    return [(i, e) for i, e in enumerate(machine.exits_of(d, state_id))
+    return [(i, e) for i, e in machine.in_turn(d, state_id)
             if e.decided_by != "hand" and e.move == "auto" and signals & set(e.on)]
 
 
@@ -174,6 +176,7 @@ class Runner:
         self._received: dict[str, float] = {}          # when the first of them came, for the time to a move (SC-003)
         self._tasks: dict[str, asyncio.Task] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._alone_into: dict[str, tuple[str | None, list[str]]] = {}  # name -> its conversation, and the states moved into since something new
         self._folded: dict[tuple[str, str], str] = {}  # (name, conversation) -> the hash of the turn last folded
 
     # --- signals ----------------------------------------------------------------------
@@ -359,17 +362,33 @@ class Runner:
                 chosen = (i, e)
                 break
         blocked, result = None, None
+        alone = self._alone(name, record, signals)
         if chosen and not failed:
             exit_ = chosen[1]
             if exit_.approve != "none":
                 blocked = f"approve {exit_.approve}"
                 self._ask(name, record, state, version, chosen[0], exit_, rows[-1]["checks"])
+            elif alone and exit_.decided_by == "judge" and self._alone_into[name][1].count(exit_.to) >= CIRCLE_MOVES:
+                blocked = f"circles: moved into {exit_.to} {CIRCLE_MOVES} times with nothing new between"
+                log.warning("%s: not moved to %s: %s", name, exit_.to, blocked)
             else:
                 result = self._move(name, state, version, exit_)
+                if result.get("moved"):
+                    self._alone_into.setdefault(name, (record.get("session_id"), []))[1].append(exit_.to)
         latency = round((self.machines.clock() - received) * 1000) if received is not None and result and result.get("moved") else None
         self._log(record, name, signals, state, version, d, verdict, fold, failed, chosen, rows, blocked, result, latency)
         return {"exit": chosen[0] if chosen else None, "failed": failed, "blocked": blocked, "move": result, "checks": rows,
                 "latency_ms": latency}
+
+    def _alone(self, name: str, record: dict, signals: list[str]) -> bool:
+        """Whether nothing but its own moves has kept it going: each move wakes it, that turn's end is judged again, and two
+        states whose exits both hold would go round for ever. A turn that began with anything else, or another signal, is
+        something new and starts the count of the states moved into anew. A turn too long to show its start changes nothing."""
+        turn = self._turn_of(name, record) if signals == ["turn.end"] else ""
+        own = turn.startswith(f"user: {MOVED_WORDS}")
+        if (not own and not turn.startswith("…")) or self._alone_into.get(name, (None,))[0] != record.get("session_id"):
+            self._alone_into[name] = (record.get("session_id"), [])
+        return own
 
     async def _facts_now(self, name: str, record: dict, inst) -> dict:
         if self._refresh is not None:

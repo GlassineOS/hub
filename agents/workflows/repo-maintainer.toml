@@ -93,13 +93,14 @@ the work here. Say briefly where each stands."""
 [[state.track.exit]]
 to = "stalled"
 decided_by = "judge"
-when = "Some work has stalled: an issue or pull request hasn't moved for days, checks keep failing, a review waits unanswered, or an implementor ended without a pull request."
+when = "Some work has stalled: an issue or pull request hasn't moved for days, checks keep failing, a review waits unanswered, or an implementor ended without a pull request. Only a stall that is new counts: one already reported up, decided about or being worked on counts again only once something about it has changed since."
 on = ["turn.end", "hub:managed.end"]
 
 [state.stalled]
 parent = "maintain"
 instructions = """Some work has stalled. For each stall, act within your rights, or send it up with report_up: what you found \
-as evidence and what you propose. You go back to tracking once each is acted on or reported."""
+as evidence and what you propose. A stall you have reported already needs no \
+second report: that one stays open until it is answered. You go back to tracking once each is acted on or reported."""
 [[state.stalled.exit]]
 to = "track"
 decided_by = "judge"

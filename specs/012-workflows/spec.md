@@ -523,6 +523,13 @@ number, as in "Launch (005) FR-012".
   merge never offers it.
 - **FR-129**: Where a start on an issue depends on a judged condition, the judge MUST be given the issue's own text and
   state, as data, and not only what the asking session said about it.
+- **FR-130**: A session MUST NOT go round between states on its own. When judged exits have taken it into the same
+  state twice, on turns that only its own moves started, the next such move is held, and the log says why, until
+  something new comes: a message, an answer, a hand-back or an event.
+- **FR-131**: The open reports of a repository's maintainer stay open when it moves between states, as they are
+  about its items. They end with its workflow.
+- **FR-132**: A limit on a state that holds others (a budget or a number of rounds) is tried before the exits of the
+  state inside it, so it always ends the work when it is reached.
 
 #### Cost
 
