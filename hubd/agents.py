@@ -59,6 +59,7 @@ from .results import APPLY_TOOLS
 from .seeds import SeedError, Seeds, remove_tree
 from .storage import Storage, StorageError
 from .shells import ShellError, Shells
+from .titles import headline
 
 log = logging.getLogger("hubd.agents")
 _ORIGIN_REPO_RE = re.compile(rf"[/:]{ORG}/([A-Za-z0-9._-]+?)(?:\.git)?$")
@@ -3016,7 +3017,12 @@ class Agents:
                 raise AgentError("another conversation")
             held = self.in_force_grant(owner["name"])
             _r, inst = self.machines.load(owner["name"])
-            allowed = (inst.managed.get(owner.get("entry")) or {}).get("allowed") or {}
+            kept = inst.managed.get(owner.get("entry")) or {}
+            # what an approval added for the entry, and for the item this session was started on (FR-043)
+            item = f"{config.get('repo')}#{config['number']}" if config.get("number") else str(config.get("repo"))
+            allowed = {k: [*g.get(k, ())] for g in [kept.get("allowed") or {}] for k in g}
+            for k, more in ((kept.get("allowed_items") or {}).get(item) or {}).items():
+                allowed[k] = [*allowed.get(k, ()), *more]
         except (OSError, ValueError, TypeError, KeyError, AgentError, MachineError, LibraryError):
             held, allowed = machine.Grant(), {}
         if held.access == "full":
@@ -3546,7 +3552,7 @@ class Agents:
             ended = directory.name not in live or (directory / ENDED_FILE).exists()
             state = self._state_word(directory, ended)
             config = record["config"]
-            rows.append({"name": directory.name, "title": record["title"], "repo": config["repo"], "number": config["number"],
+            rows.append({"name": directory.name, "title": headline(record), "repo": config["repo"], "number": config["number"],
                          "also_numbers": config.get("also_numbers", []), "covers": covered_refs(config), "state": state, "created": record.get("created")})
         return rows
 
@@ -3564,7 +3570,7 @@ class Agents:
             if (directory / ENDED_FILE).exists():
                 continue
             config = record["config"]
-            rows.append({"name": name, "title": record["title"], "repo": config["repo"], "number": config["number"],
+            rows.append({"name": name, "title": headline(record), "repo": config["repo"], "number": config["number"],
                          "also_numbers": config.get("also_numbers", []), "covers": covered_refs(config), "state": self._state_word(directory, False),
                          "queued": len(self._sends.get(name, ())), "started_by": record.get("started_by") or "you"})
         return rows
@@ -4340,7 +4346,7 @@ class Agents:
     # --- ended sessions --------------------------------------------------------------
     def _past_row(self, record: dict, kind: str, ended: float, worktree: str) -> dict:
         config = record["config"]
-        return {"id": record["session_id"], "name": record["name"], "title": record.get("title"), "persona": config.get("persona"),
+        return {"id": record["session_id"], "name": record["name"], "title": headline(record), "persona": config.get("persona"),
                 "model": config.get("model"), "repo": config.get("repo"), "number": config.get("number"), "object": record.get("object"),
                 "started_by": record.get("started_by"), "kind": kind, "ended": ended, "worktree": worktree,
                 **self.history.facts(self._transcript(record["session_id"]))}

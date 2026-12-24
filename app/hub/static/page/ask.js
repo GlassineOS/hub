@@ -263,7 +263,28 @@ export function decisionWords(d) {
   if (d.kind === "problem") return { who: d.asked_by ? null : "A reported problem", asks: d.asked_by ? "asks about a problem a session reported" : "waits, and the Steward isn’t running", title: sc.question, because: sc.proposal,
     yes: d.asked_by ? "Do that" : "Sorted out", deny: d.asked_by ? "What to do instead" : "What the session should do instead", send: "Say no and send",
     facts: [`Reported by ${sc.session}${sc.number ? ` on ${sc.repo}#${sc.number}` : ""}: “${sc.title}”.${sc.blocking ? " It holds the session up." : ""}`, d.asked_by ? "Your answer goes to the Steward, which carries it out. It changes no rights by itself." : "Your words go to the session. They change no rights by themselves."] };
+  if (d.kind === "machine.approve") return approveWords(d, sc);
   return { asks: "waits for your word", title: `${d.says}.`, yes: "Approve", facts: sc.does ? [`Approving does this: ${sc.does}, as your decision. If it no longer holds, this card says why and stays open.`] : [] };
+}
+// A workflow's card, in words for a person. What the sessions wrote and the rights by name are folded away under it.
+const upper = (s) => s.slice(0, 1).toUpperCase() + s.slice(1);
+function approveWords(d, sc) {
+  const said = (sc.reports || []).filter((r, i, all) => all.findIndex((o) => o.from === r.from && o.evidence === r.evidence && o.proposal === r.proposal) === i);
+  if (sc.type === "managed" && sc.start) { const s = sc.start; return { asks: "wants to start another agent", title: `${s.says}?`, because: s.why, yes: "Start it", start: s, facts: [s.covers],
+    more: { title: "Rights by name, for checking", rows: said.map((r) => ["", r.evidence]) } }; }
+  if (sc.type === "stuck" || sc.type === "stalled") return { asks: "can’t go on by itself", title: `${sc.type === "stalled" ? `${sc.session} is stuck` : sc.says}.`, yes: "I’ve seen it", facts: [] };
+  if (sc.type === "design") return { asks: "has a design to look at", title: `${d.says}.`, yes: "I’ve looked", facts: [] };
+  if (sc.type) return { asks: sc.does ? "asks for a decision" : "reports something it can’t settle", title: sc.does ? `${upper(sc.does)}?` : `${sc.session} needs an answer`, because: null, quote: said.length ? said[said.length - 1].proposal : null,
+    yes: sc.does ? "Do it" : "Agree", facts: [sc.does ? "If this no longer holds when you say yes, the card says why and stays open." : "Your answer goes back to the session. It starts nothing and changes no rights by itself."],
+    more: { title: "What it saw, in its words", rows: said.map((r) => [r.from, r.evidence]) } };
+  return { asks: "wants to move on", title: `Let ${sc.session} go from “${sc.from}” to “${sc.to}”?`, yes: "Let it move on", facts: [] };
+}
+function Rights({ start }) {
+  return html`${start.waits_for && html`<p><b>${start.waits_for}</b></p>`}
+    ${start.summary && html`<p>${start.summary}</p>`}
+    <div class="oa-rights"><div><h3>It may</h3><ul>${start.may.map((x) => html`<li key=${x}>${x}</li>`)}</ul></div>
+      ${(start.asks.length > 0 || start.never.length > 0) && html`<div>${start.asks.length > 0 && html`<h3>Only if you say yes each time</h3><ul>${start.asks.map((x) => html`<li key=${x}>${upper(x)}</li>`)}</ul>`}
+        ${start.never.length > 0 && html`<h3>It can’t</h3><ul>${start.never.map((x) => html`<li key=${x}>${upper(x)}</li>`)}</ul>`}</div>`}</div>`;
 }
 // What goes with an approval: nothing that stayed as it was asked for.
 export function approval(d, draft) {
@@ -283,7 +304,7 @@ function Decision({ item, act, where }) {
   const send = (body) => act.run(async () => { await answerAt(d.id, body, where); SENT.add(item.id); });
   const toggle = (name, field) => { if (!draft[name]) focus.current = field; set({ [name]: !draft[name] }); };
   const own = d.asked_by && !d.kind.startsWith("machine.");
-  const why = w.because ? html`<p>${w.because}</p>` : d.why && html`<p>${own || !d.kind.startsWith("machine.") ? html`<b>Why, in its words:</b> ` : ""}${d.why}</p>`;
+  const why = w.quote ? html`<p><b>It asks, in its words:</b> ${w.quote}</p>` : w.because ? html`<p>${w.because}</p>` : d.why && html`<p>${own || !d.kind.startsWith("machine.") ? html`<b>Why, in its words:</b> ` : ""}${d.why}</p>`;
   const who = w.who || (item.persona ? whoName(item) : item.session || "A hub shell");
   return html`<article class="oa-card" data-sent="false" ref=${card} aria-label=${`Decision for ${item.session || "a hub shell"}, waiting`}
       onKeyDown=${(e) => { if (e.key === "Escape" && (draft.deny || draft.note)) { e.preventDefault(); e.stopPropagation(); focus.current = draft.deny ? ".oa-deny" : ".oa-addnote"; set(draft.deny ? { deny: false } : { note: false }); } }}>
@@ -296,7 +317,9 @@ function Decision({ item, act, where }) {
         <p class="dv-row"><label>For <input class="oa-num" type="number" min="1" value=${a.amount} onInput=${(e) => set({ amount: e.target.value })} /></label> <select class="oa-num" aria-label="Runs or hours" value=${a.unit} onChange=${(e) => set({ unit: e.target.value })}><option value="runs">runs</option><option value="hours">hours</option></select></p>`}
       ${d.kind === "machine.ask" && html`<figure class="oa-pane" data-full="true"><figcaption><b>What it would send</b><span>${d.scope.tool}</span></figcaption><div class="oa-pbody" tabindex="0" role="region" aria-label="What it would send"><pre>${JSON.stringify(d.scope.arguments, null, 2)}</pre></div></figure>`}
       ${d.scope && d.scope.type === "design" && html`<p><a href=${hash("design", { name: d.scope.design })} onClick=${leave}>Look at the design</a></p>`}
+      ${w.start && html`<${Rights} start=${w.start} />`}
       ${w.facts.map((f) => html`<p class="ow-small ow-soft" key=${f}>${f}</p>`)}
+      ${w.more && w.more.rows.length > 0 && html`<details class="oa-more"><summary>${w.more.title}</summary>${w.more.rows.map(([from, text], i) => html`<p key=${i}>${from && html`<b>${from}:</b> `}${text}</p>`)}</details>`}
       <div class="oa-note"><button type="button" class="oa-link oa-addnote" aria-expanded=${draft.note ? "true" : "false"} onClick=${() => toggle("note", ".oa-words")}>Add a note</button>
         ${draft.note && html`<label>Kept with your decision, as your words<input class="oa-field oa-words" maxlength=${MAX_TEXT} value=${draft.words || ""} onInput=${(e) => set({ words: e.target.value })} /></label>`}</div></div>
     <footer class="oa-foot"><div class="oa-bar"><div class="oa-go" data-stack="true"><button type="button" class="ow-btn" data-main="true" disabled=${act.busy || !a.ready} onClick=${() => send(a.body)}>${w.yes}</button>

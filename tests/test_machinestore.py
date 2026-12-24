@@ -392,6 +392,12 @@ def test_replay_of_the_same_definition_finds_no_difference_and_is_deterministic(
     assert "an outsider's words" not in json.dumps(first)
 
 
+def test_replay_reads_past_a_relaunch_that_failed():
+    from hubd.machinestore import _logged_facts, _logged_target
+    ev = {"signal": "hub:relaunch", "state": "qa", "checks": [{"check": "the session can run", "value": "no", "holds": False}]}
+    assert _logged_facts(ev) == {} and not _logged_target(ev)
+
+
 def test_replay_says_where_a_changed_definition_moves_differently():
     sooner = IMPL.replace('requires = ["rounds.fix >= 3", "pr.review == changes_requested or managed.reviewer.verdict == fail"]', 'requires = ["rounds.fix >= 0", "pr.review == changes_requested or managed.reviewer.verdict == fail"]')
     d = machine.parse(sooner)

@@ -21,6 +21,7 @@ from . import machine, usage
 from .handoff import conversations
 from .instances import FILE as MACHINE_FILE
 from .instances import Instance, MachineError, usage_of
+from .titles import headline
 
 log = logging.getLogger("hubd.sessiontree")
 
@@ -247,7 +248,7 @@ def _node(agents, name: str, directory: Path, record: dict, live_names: set[str]
     return {
         "name": name, "plain": False, "session_id": record.get("session_id"), "conversations": conversations(record),
         "persona": {"id": persona, "name": agent.get("persona_name") or persona, "initials": agent.get("initials"), "family": agent.get("family")},
-        "model": config.get("model"), "title": record.get("title"), "action": config.get("action"), "object": record.get("object"),
+        "model": config.get("model"), "title": headline(record), "action": config.get("action"), "object": record.get("object"),
         "origin": record.get("origin"), "started_by": record.get("started_by") if isinstance(record.get("started_by"), str) else None,
         "owner": owned.get("name") if owned and isinstance(owned.get("name"), str) else None,
         "owner_sid": owned.get("session_id") if owned else None, "entry": owned.get("entry") if owned else None,

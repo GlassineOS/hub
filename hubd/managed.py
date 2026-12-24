@@ -47,7 +47,7 @@ import secrets
 import sqlite3
 import time
 
-from . import machine, summary
+from . import machine, rights, summary
 from .agents import (CHAIN_TOOLS, DESIGN_ACTION, managed_line, ENDED_FILE, HUB_SENDER, IDLE_FILE, MAX_MANAGED, NO_REPO_OBJECTS, OUTCOMES_FILE,
                      AgentError, ForkError, HeldError, _draws_nothing, _plain, _small_file, briefing, covers_of, fill_entry,
                      DEFAULT_ENTRY_PROMPT, NO_FACT)
@@ -56,6 +56,7 @@ from .effects import LABEL, path_of
 from .instances import MachineError
 from .machine_log import YOU, LogError
 from .machinerun import MOVED_WORDS
+from .titles import headline
 
 log = logging.getLogger("hubd.managed")
 
@@ -209,7 +210,7 @@ class Managed:
             if self._ended(name) or record["owner"].get("ended"):
                 continue
             rows.append({"name": name, "entry": record["owner"].get("entry"), "persona": record["config"].get("persona"),
-                         "action": record["config"].get("action"), "title": record.get("title"),
+                         "action": record["config"].get("action"), "title": headline(record),
                          "state": self.agents._state_word(self.agents.sessions / name, False), "machine": self.machines.summary(name)})
         return rows
 
@@ -746,7 +747,7 @@ class Managed:
             holder = None
             if action["object"] in machine.START_ON and action.get("when_held", "ask") != "beside":
                 holder = self.agents.foreign_holder(action["object"], item[0], item[1], self.agents.chain_of(owner))
-            self._ask_above(owner, record, inst, entry, m, extra, item_key, holder)
+            self._ask_above(owner, record, inst, entry, m, extra, item_key, holder, item)
             raise ManagedError(f"{m.workflow} holds more than {owner} does ({_words(extra)}): it waits for an approval above {owner}")
         capped = machine.cap(child_grant, owner_grant, allowed)
         head = await self._head(*item) if action["object"] == "pr" else None
@@ -943,7 +944,8 @@ class Managed:
             return {"started": False, "why": f"its when doesn't hold: {m.when}"}
         return await self.start(owner, entry, by="request", item=item)
 
-    def _ask_above(self, owner: str, record: dict, inst, entry: str, m, extra: dict, item: str | None = None, holder: str | None = None) -> None:
+    def _ask_above(self, owner: str, record: dict, inst, entry: str, m, extra: dict, item: str | None = None, holder: str | None = None,
+                   on: tuple | None = None) -> None:
         """A workflow that needs more than its owner holds: approved at the level above the owner, or by the maintainer. A start
         for a named item asks for that item: the approval carries it, and what it adds holds for that item only."""
         owner_sid = record.get("session_id")
@@ -952,11 +954,9 @@ class Managed:
         if self._pending(owner_sid, entry, item, any_item=False):
             return
         above = self._answerer(self.agents.owner_of(owner))
-        why = f"there is no session above {owner}, so it asks you"
         if above and not self._holds(above[0], extra):
             # the session above may approve only what it holds itself (FR-051): it goes to you
-            why, above = f"{above[0]}, above it, doesn't hold that much itself, so it asks you", None
-        about = f" for GlassineOS/{item}" if item else ""
+            above = None
         evidence = f"{owner}'s state {path_of(inst.definition(), inst.state)} manages {entry} ({self.agents.library.persona_of(m)} on {m.workflow}), " \
                    f"whose grant holds more than {owner}'s: {_words(extra)}." + (f" It asks to start it for GlassineOS/{item}." if item else "") \
                    + (f" {holder} holds that item now, so even approved, {entry} doesn't start while it does." if holder else "")
@@ -967,9 +967,25 @@ class Managed:
             self._deliver(report)
             return
         report = self.log.report("approval", owner, owner_sid, YOU, None, evidence, proposal, [owner], action=action)
-        self._card(report, owner, owner_sid, TYPE_START, f"Workflow approval for {owner}: start {entry}{about} with more than {owner} holds",
-                   f"{evidence} A session may start another only within its own grant, so this asks the level above {owner}: {why}. "
-                   f"If you approve, {entry} starts{about}.", entry=entry, item=item)
+        start = self._start_words(owner, record, m, item, holder, on)
+        self._card(report, owner, owner_sid, TYPE_START, start["says"], start["why"], entry=entry, item=item, start=start)
+
+    def _start_words(self, owner: str, record: dict, m, item: str | None, holder: str | None = None, on: tuple | None = None) -> dict:
+        """A start that waits for you, in words for a person (FR-133): what starts and on what, what it does, what it may do,
+        and how far a yes goes. The rights by name stay in the report's evidence, which the card shows folded away."""
+        config = record.get("config") or {}
+        who = rights.persona(self.agents.library.persona_of(m))
+        asker = rights.persona(config.get("persona"))
+        repo, number = on if on else (item.partition("#")[0], int(item.partition("#")[2] or 0)) if item else (None, None)
+        what = item or (_item_key((repo, number)) if repo else None)
+        action = self._action_for(m, repo)
+        grant = self.agents.workflow_grant(m.workflow, repo)
+        says = f"Start {rights.a(who)}" + (f" for {what}" if what else "")
+        why = (f"{_first(rights.a(who))} can do more than the {asker if asker != who else 'session'} that wants to start it, so the hub asks you first.")
+        covers = (f"Your yes covers {what} only." if item else f"Your yes covers every {who} that {owner} starts for this piece of work.")
+        return {"says": says, "why": why, "asker": asker, "who": who, "repo": repo, "number": number or None,
+                "summary": action.get("summary") or "", "covers": covers, **rights.in_words(grant),
+                "waits_for": f"{holder} is working on {what} now. Even with your yes, this starts only once that has ended." if holder else None}
 
     # --- returns ------------------------------------------------------------------------------
     def returned(self, scope: dict, fields) -> dict:
@@ -1453,11 +1469,27 @@ class Managed:
         up = self.log.report(report["kind"], report["from_name"], report["from_sid"], YOU, None, report["evidence"], report["proposal"],
                              [*report["chain"], by], parent=report["id"], action=report.get("action"))
         self.log.settle_report(report["id"], "forwarded", answered_by=by)
+        if start := self._start_again(report):
+            self._card(up, report["from_name"], report["from_sid"], TYPE_START, start["says"], start["why"], entry=report["action"]["entry"],
+                       item=report["action"].get("item"), start=start)
+            return {"id": up["id"], "to": YOU}
         self._card(up, report["from_name"], report["from_sid"], TYPE_START if (report.get("action") or {}).get("type") == "start" else TYPE_REPORT,
                    f"Workflow approval for {report['from_name']}: {report['proposal']}"[:200], self._card_words(up),
                    **({"entry": report["action"]["entry"], "item": report["action"].get("item")}
                       if (report.get("action") or {}).get("type") == "start" else self._card_action(up)))
         return {"id": up["id"], "to": YOU}
+
+    def _start_again(self, report: dict) -> dict | None:
+        """The words of a start a session above passed on to you, or None where it isn't one or its workflow has moved on."""
+        action = report.get("action") or {}
+        if action.get("type") != "start":
+            return None
+        try:
+            record, inst = self.machines.load(action["owner"])
+            m = next(m for _s, m in machine.managed_of(inst.definition(), inst.state) if m.name == action["entry"])
+            return self._start_words(action["owner"], record, m, action.get("item"))
+        except (MachineError, ManagedError, AgentError, StopIteration, KeyError, TypeError, ValueError):
+            return None
 
     def _alive(self, report: dict) -> bool:
         """Whether an open report can still be answered where it went: a card up in Needs you, or its session in the same
@@ -2151,6 +2183,10 @@ def _item_key(item) -> str:
 
 def _merged(a: dict, b: dict) -> dict:
     return {k: [*a.get(k, []), *(x for x in b.get(k, []) if x not in a.get(k, []))] for k in {*a, *b}}
+
+
+def _first(words: str) -> str:
+    return words[:1].upper() + words[1:]
 
 
 def _words(extra: dict) -> str:
