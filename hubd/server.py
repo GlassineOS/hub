@@ -177,6 +177,20 @@ STARTED_OPS = {"started.list": "list_sessions", "started.running": "list_running
                "started.message": "message_started_session", "started.message_any": "message_session"}
 
 
+NEVER_ALWAYS = ("merge_pr",)  # a merge is decided for one head, each time
+
+
+def _always_offer(tool: str, to: str | None, below: bool) -> dict | None:
+    """What "Always allow" on a tool call's card would cover, in words for the card, or None where each call asks. A message:
+    to the sessions it started, or else to the one it is for, so a yes for its own never reaches yours."""
+    if tool in NEVER_ALWAYS:
+        return None
+    if to is not None:
+        return {"to": None, "below": True, "covers": "messages to sessions it started"} if below else \
+            {"to": to, "below": False, "covers": f"messages to {to}"}
+    return {"to": None, "below": False, "covers": f"every call of {tool}"}
+
+
 class Hubd:
     def __init__(self, gh: Gh, shells: Shells, sessions: auth.Sessions, agent_token: str,
                  authenticate=auth.pam_authenticate, pam_service: str = PAM_SERVICE, agents: Agents | None = None,
@@ -984,7 +998,7 @@ class Hubd:
                     raise decisions.DecisionError("a tool call's card is allowed or said no to")
                 said = req.get("words") if op == "decision.approve" else req.get("why")
                 said = decisions.text(said, decisions.MAX_WORDS, "what you said") if said else None
-                return {"ok": True, "decision": self.decisions.view(await self._answer_ask(req.get("id"), op == "decision.approve", said))}
+                return {"ok": True, "decision": self.decisions.view(await self._answer_ask(req.get("id"), op == "decision.approve", said, req.get("always") is True))}
             if op in ("decision.approve", "decision.deny", "decision.end") and self.decisions._get(req.get("id"))["kind"] == decisions.PROBLEM:
                 if op == "decision.end" or self.problems is None:
                     raise decisions.DecisionError("a problem's card is approved or denied")
@@ -1219,7 +1233,7 @@ class Hubd:
         elif item_id.startswith("d-"):
             if self.decisions is None:
                 return {"ok": False, "error": "decisions aren't set up"}
-            if verdict not in ("approve", "deny", "end"):  # no "always": a decision has its own end, and an eye test never stands for good
+            if verdict not in ("approve", "deny", "end"):  # "always" is a field of an approval, and only a tool call's card takes it (012 FR-128)
                 return {"ok": False, "error": "a decision is approved, denied or ended"}
             reply = await self.decision_request(f"decision.{verdict}", {**req, "id": item_id, "why": req.get("why") or req.get("reason")})
             if reply["ok"]:
@@ -2053,6 +2067,11 @@ class Hubd:
         arguments = tool_input if isinstance(tool_input, dict) else {}
         if sid != self.agents.session_id_of(name):
             return _pre_tool("deny", "That token is from an earlier conversation of this session.")
+        reach = self._reach(name, tool, arguments)
+        if tool not in NEVER_ALWAYS and self.decisions.always_allows(name, sid, tool, *reach):
+            log.info("%s: %s goes through, always allowed", name, tool)
+            self.asks.grant(name, tool, arguments)
+            return _pre_tool("allow")
         found = self.decisions.asks_for(name, sid, tool, arguments)
         for record in found:
             if self.decisions.allowed_ask(record):
@@ -2072,7 +2091,7 @@ class Hubd:
                 why += " Allowing a merge is your merge decision for this head only: if the head moves, it asks again."
             try:
                 waiting = self.decisions.ask_request({"session": name, "session_id": sid, "tool": tool, "arguments": arguments,
-                                                      "state": self._state_of(name)}, why)
+                                                      "state": self._state_of(name), "always": _always_offer(tool, *reach)}, why)
             except decisions.DecisionError as e:
                 return _pre_tool("deny", f"Not asked: {e}.")
             log.info("%s: %s waits on card %s", name, tool, waiting["id"])
@@ -2081,15 +2100,23 @@ class Hubd:
                                  "arguments, through once; a no comes back with the maintainer's words. Calling it again before "
                                  "then changes nothing.")
 
+    def _reach(self, name: str, tool: str, arguments: dict) -> tuple[str | None, bool]:
+        """Whom a message goes to, and whether this session started them, itself or through a session under it."""
+        to = arguments.get("name") if tool == "message_session" else None
+        if not isinstance(to, str):
+            return None, False
+        return to, self.agents.started_by(to) == name or name in self.agents.chain_of(to)[1:]
+
     def _state_of(self, name: str) -> str | None:
         try:
             return self.agents.machines.load(name)[1].state if getattr(self.agents, "machines", None) is not None else None
         except Exception:  # noqa: BLE001: the card shows without it
             return None
 
-    async def _answer_ask(self, decision_id, accept: bool, words: str | None) -> dict:
+    async def _answer_ask(self, decision_id, accept: bool, words: str | None, always: bool = False) -> dict:
         """Your answer on a tool call's card. A yes lets that call through once, as the session makes it again (a merge: your
-        merge decision for that head); a no ends it with your words. Either way the session hears it and is woken."""
+        merge decision for that head); a no ends it with your words. Either way the session hears it and is woken. `always`: the
+        calls its card says it covers don't ask again, and those that wait on their cards already are allowed with it."""
         record = self.decisions._get(decision_id)
         if self.decisions.current_state(record) != "requested":
             raise decisions.DecisionError("that isn't waiting for an answer any more")
@@ -2109,6 +2136,8 @@ class Hubd:
                 text += "\n\n" + _marked("The maintainer's words, which are theirs:", words)
             self._tell_and_wake(name, text, f"Card {decision_id} is answered: no.")
             return answered
+        if always and (tool in NEVER_ALWAYS or not scope.get("always")):
+            raise decisions.DecisionError(f"{tool} asks each time: allow this call, or say no")
         if tool == "merge_pr":
             arguments = scope["arguments"]
             wanted = {k: arguments.get(k) for k in ("repo", "number", "head")}
@@ -2123,6 +2152,7 @@ class Hubd:
                 raise decisions.DecisionError(f"{why}, so this card no longer says what would merge: {name} is told to ask again")
             merge = self.decisions.check_new("merge", {**await self._with_base(wanted), "session": name})
             self.decisions.add("merge", words or f"Allowed on {name}'s card {decision_id}.", merge, {"hours": ASK_MERGE_HOURS})
+        standing = self.decisions.add_always(record, words) if always else None
         answered = self.decisions.settle(decision_id, True, "allowed: the session may make this call once", words)
         text = (f"{LABEL} Card {decision_id} is answered: the maintainer allowed your call of {tool} "
                 f"{decisions.call_words(tool, scope['arguments'])}. Make that call again now, with exactly the same arguments: it "
@@ -2131,7 +2161,14 @@ class Hubd:
             text += " It merges that head only: if the head has moved, it fails, and calling it with the new head asks again."
         if words:
             text += "\n\n" + _marked("The maintainer's words, which are theirs:", words)
+        if standing:
+            text += f"\n\nFrom now on this goes through without a card, until the maintainer ends it: {standing['scope']['covers']}."
         self._tell_and_wake(name, text, f"Card {decision_id} is answered: allowed.")
+        if standing:
+            for other in self.decisions.open_asks(name):
+                if other["scope"].get("session_id") == scope["session_id"] and other["scope"]["tool"] == tool \
+                        and self.decisions.always_allows(name, scope["session_id"], tool, *self._reach(name, tool, other["scope"]["arguments"])):
+                    await self._answer_ask(other["id"], True, None)
         return answered
 
     def _asks_first_now(self, name: str, session_id) -> list[str]:

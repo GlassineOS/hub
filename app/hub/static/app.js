@@ -4006,7 +4006,7 @@ function InteractionCard({ item, where, reload }) {
   const settled = item.status !== "pending" && !(item.kind === "decision" && item.status === "allowed");
   const body = () => {
     if (item.kind === "result" && d.type) return html`<${ResultView} r=${d} reload=${reload} where=${where} />`;
-    if (item.kind === "decision") return html`<div class="ask calm ${settled ? "done" : ""}"><div class="ask-head"><span class="ask-kind">${d.kind === "go" ? (d.scope.actions.includes("eye-test") ? "GO · EYE TEST" : "GO") : d.kind === "machine.widen" ? "WORKFLOW MOVE" : d.kind === "machine.ask" ? "TOOL CALL" : d.kind === "machine.approve" ? ((d.scope || {}).type === "stalled" ? "WORKFLOW STALLED" : "WORKFLOW APPROVAL") : d.kind === "workflow.change" ? "WORKFLOW CHANGE" : "MERGE"}</span>
+    if (item.kind === "decision") return html`<div class="ask calm ${settled ? "done" : ""}"><div class="ask-head"><span class="ask-kind">${d.kind === "go" ? (d.scope.actions.includes("eye-test") ? "GO · EYE TEST" : "GO") : d.kind === "machine.widen" ? "WORKFLOW MOVE" : d.kind === "machine.ask" ? "TOOL CALL" : d.kind === "machine.always" ? "ALWAYS ALLOWED" : d.kind === "machine.approve" ? ((d.scope || {}).type === "stalled" ? "WORKFLOW STALLED" : "WORKFLOW APPROVAL") : d.kind === "workflow.change" ? "WORKFLOW CHANGE" : "MERGE"}</span>
       <span class="small mono">${d.asked_by || (d.scope && d.scope.proposed_by) || "you"}</span></div><div class="ask-body">${d.kind === "workflow.change"
         ? html`<${WorkflowChangeCard} key=${`${d.id}-${d.state}`} d=${d} onChanged=${reload} where=${where} />`
         : html`<${DecisionRow} key=${`${d.id}-${d.state}`} d=${d} onChanged=${reload} where=${where} />`}</div></div>`;

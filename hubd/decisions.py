@@ -40,6 +40,7 @@ CHANGE = "workflow.change"  # a proposed new version of a workflow: approving it
 ASK = "machine.ask"  # a call of a tool on a state's asks_first, from a locked session: a yes lets that call through once (012 FR-054)
 TRIGGER = "workflow.trigger"  # a trigger that doesn't start by itself (012 FR-114): approving it starts the workflow (hubd/triggers.py)
 PROBLEM = "problem"  # a reported problem put to the maintainer (hubd/problems.py): the answer carries out nothing
+ALWAYS = "machine.always"  # "Always allow" on such a card: calls of that tool go through until you end it (012 FR-128)
 HUB_KINDS = (WIDEN, APPROVE, CHANGE, ASK, TRIGGER, PROBLEM)  # made by hubd itself: `add` and `request` refuse them
 STATES = ("requested", "current", "using", "ended")  # using: its merge is running
 EYE_TEST = "eye-test"  # you hold the device while a session holds the lock: "I've got the device" leaves it alone
@@ -166,6 +167,8 @@ def describe(record: dict) -> str:
         return scope["says"]
     if record["kind"] == ASK:
         return f"Tool call for {scope['session']}: {scope['tool']} {call_words(scope['tool'], scope['arguments'])}"
+    if record["kind"] == ALWAYS:
+        return f"{scope['session']} may go on without asking: {scope['covers']}"
     if record["kind"] == TRIGGER:  # the hub's own words
         return scope["says"]
     if record["kind"] == PROBLEM:
@@ -208,7 +211,7 @@ def same_call(arguments) -> str:
 
 def _kept_whole(record: dict) -> bool:
     """Whether a file has what every answer reads. One that doesn't would break the page and every other go, so it's left out."""
-    if record["kind"] not in (*KINDS, *HUB_KINDS) or record["state"] not in STATES or not isinstance(record["ends"], dict) or not isinstance(record["scope"], dict):
+    if record["kind"] not in (*KINDS, *HUB_KINDS, ALWAYS) or record["state"] not in STATES or not isinstance(record["ends"], dict) or not isinstance(record["scope"], dict):
         return False
     float(record["made"])
     for field in ("asked_by", "why", "why_ended", "words", "ended"):
@@ -343,6 +346,27 @@ class Decisions:
             raise DecisionError("that card doesn't let a call through")
         return self._save({**record, "used": self.clock()})
 
+    def add_always(self, asked: dict, words: str | None) -> dict:
+        """Your "Always allow" on a tool call's card: for that session's conversation, that tool and what the card said it covers.
+        Only what the hub offered on the card, and one for each: a second yes to the same thing is the first."""
+        scope, offered = asked["scope"], asked["scope"].get("always")
+        if asked["kind"] != ASK or not isinstance(offered, dict):
+            raise DecisionError("that card can't be allowed for good")
+        wanted = {"session": scope["session"], "session_id": scope["session_id"], "tool": scope["tool"], **offered}
+        for r in self._standing(scope["session"], scope["session_id"], scope["tool"]):
+            if r["scope"] == wanted:
+                return r
+        return self._new(ALWAYS, wanted, {}, "current", words or "Always allowed on its card.", asked_by=scope["session"],
+                         why=f"You allowed it on card {asked['id']}. It holds for this conversation, until you end it.", approved=self.clock())
+
+    def _standing(self, session: str, session_id, tool: str) -> list[dict]:
+        return [r for r in list(self._all.values()) if r["kind"] == ALWAYS and r["scope"]["session"] == session and session_id
+                and r["scope"]["session_id"] == session_id and r["scope"]["tool"] == tool and self.current(r)]
+
+    def always_allows(self, session: str, session_id, tool: str, to: str | None, below: bool) -> bool:
+        """Whether a standing yes covers this call. `to` and `below`: whom it reaches, and whether the caller started them."""
+        return any((below if r["scope"].get("below") else r["scope"].get("to") in (None, to)) for r in self._standing(session, session_id, tool))
+
     def withdraw_ask(self, record: dict, why: str) -> dict:
         """A card, or the yes it got, that can't be used any more: the session moved where the tool isn't asked about, or its
         conversation ended."""
@@ -470,6 +494,9 @@ class Decisions:
         """Its state as of now: time runs out with nobody watching, and that goes on disk when someone looks."""
         if record["state"] == "requested" and record["kind"] != ASK and record["made"] + REQUEST_LIFE < self.clock():
             record = self._end(record, "nobody answered in time")
+        elif record["state"] == "current" and record["kind"] == ALWAYS \
+                and self.session_id_of(record["scope"]["session"]) not in (None, record["scope"]["session_id"]):
+            record = self._end(record, "the conversation it was for has ended")
         elif record["state"] == "current" and "until" in record["ends"] and record["ends"]["until"] <= self.clock():
             record = self._end(record, f"its time ran out at {_clock(record['ends']['until'])}")
         return record["state"]

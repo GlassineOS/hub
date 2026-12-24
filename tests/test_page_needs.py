@@ -49,3 +49,7 @@ def test_a_second_press_never_answers_the_next_one():
 
 def test_it_is_put_away_with_one_button_and_starts_on_its_heading():
     assert '${n ? "Later" : "Close"}' in NEEDS and 'getElementById("needs-h")' in NEEDS and "useModal(ref);" in NEEDS
+
+
+def test_it_closes_when_the_last_thing_is_answered():
+    assert "if (was > 0 && n === 0 && !past) close();" in NEEDS, "opened with nothing waiting, or on what is past, it stays"

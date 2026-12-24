@@ -517,6 +517,12 @@ number, as in "Launch (005) FR-012".
 - **FR-127**: The maintainer can remove a workflow they created, unless a session of it runs or another workflow runs it. Its
   versions are kept, so sessions that ran on it can still be read, and its name isn't given again to a different one
   without saying so.
+- **FR-128**: A tool call's card (FR-054) offers "Always allow" beside the yes for one call, and says what it covers:
+  every call of that tool, or for messages, those to the sessions it started, else those to that one session. It
+  holds for that conversation, is listed with what the maintainer allowed, and ends when the maintainer ends it. A
+  merge never offers it.
+- **FR-129**: Where a start on an issue depends on a judged condition, the judge MUST be given the issue's own text and
+  state, as data, and not only what the asking session said about it.
 
 #### Cost
 

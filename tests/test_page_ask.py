@@ -80,3 +80,9 @@ def test_a_start_that_asks_first_says_what_happened_whose_it_is_and_why_it_asks(
     assert card["because"] == "It asks you first because it was opened by someone outside the organization and it comes from a fork."
     assert card["facts"][0] == "What happened: a run fails. It is by someone."
     assert "can’t tell whose" in unknown["facts"][0]
+
+
+def test_a_tool_calls_card_offers_always_only_where_the_hub_does():
+    assert 'd.kind === "machine.ask" && d.scope.always && html`<button' in ASK and "send({ ...a.body, always: true })" in ASK
+    fields = re.search(r"async def interaction_answer.*?fields = .*? in \((.*?)\)\}", (STATIC.parent / "web.py").read_text(), re.S)[1]
+    assert '"always"' in fields, "and the web API hands it on"
