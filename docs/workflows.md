@@ -79,7 +79,7 @@ A state can run other sessions under it, each an entry in its `manages` list; a 
 ```toml
 [[state.review.manages]]
 name = "reviewer"             # the entry, and the fact prefix: managed.reviewer.<field>
-persona = "reviewer"
+persona = "reviewer"          # optional: who carries it out; without it the workflow's first persona
 workflow = "pr-review"        # an action that runs this workflow as this persona starts it
 on_pr = ""                    # the workflow it runs instead when the owner is on a pull request and no issue (the engineer's: pr-engineer)
 start = "auto"                # on entering the state, or "on-request": the owner's start_managed tool
@@ -255,7 +255,10 @@ and the pull requests the hub has found for it), and the hub's (`hub:decision`, 
   workflow's review and fix rounds end at `rounds.fix >= 3`);
 - an exit whose `requires` names an unknown fact, or never moves because an earlier one always holds first;
 - an exit that leaves the states whose grant has `push` for a state without it, other than a final state, without
-  `pr.open` among its `requires`: implementation leaves its states only with a pull request. A move by hand isn't held to it.
+  `pr.open` among its `requires`: implementation leaves its states only with a pull request. A move by hand isn't held to it;
+- a workflow that runs itself, directly or through the workflows it runs (`workflow` or `on_pr`);
+- a trigger with an unknown event or none, one whose start is missing or can't be told, an event about another kind of item
+  than its start's, two triggers that are the same, and any trigger on a workflow with one session of its own (`singleton`).
 
 Grants of sensitive items (merging, `merge_pr`, approving fork runs, making a repository public or deleting one) and `full`
 access are marked; a mark adds no rule.
@@ -372,6 +375,34 @@ back to `review` for a fresh reviewer. A fork's pull request can't be taken on, 
 on its branch: nobody here may push to a fork's branch. Its page says so beside the start, and a start is refused with the
 same words; when GitHub can't say whether it is a fork's, the engineer's checkout refuses it.
 
+## Triggers
+
+A `[[trigger]]` starts the workflow without a person pressing a start (spec 012, FR-110 to FR-119):
+
+```toml
+[[trigger]]
+on = ["pr.opened", "pr.updated"]   # one or more events
+start = "pr-review"                # a start's id; left out where only one start fits every event's kind
+repos = ["hub"]                    # optional; none means every repository
+labels = ["needs review"]          # optional; the item carries at least one
+```
+
+The events are `issue.opened`, `issue.closed`, `issue.labelled`, `issue.commented`; `pr.opened`, `pr.updated` (new commits),
+`pr.labelled`, `pr.commented`, `pr.approved`, `pr.changes_requested`, `pr.merged`, `pr.closed`, `pr.checks_failed`,
+`pr.checks_passed`; `run.failed`, `run.succeeded`; and `agent`, a session asking, which needs a start on an issue, pull
+request or run. A version that names no trigger has none: unlike starts, triggers aren't inherited from the file. No shipped
+workflow has an event trigger. A version that adds a trigger or widens one (another event or start, a `repos` or `labels`
+limit removed or widened) is marked in plain words with what will start by itself, on the save dialog, the card and a draft.
+
+## Your own workflows
+
+The maintainer can make a workflow from nothing or as a copy of another (a copy gets its own start ids and labels, and
+leads no kind of item). It has no file: v1 is its first version, every version has its own `[launch]`, which may change, and
+it passes the same checks as any. One the checks later refuse is left out and reported; hubd starts anyway. If a later hub
+release ships a file of the same name, the file wins and the created one is reported. It can be removed unless a session of
+it runs or another workflow runs it; its versions are moved aside, not deleted. A Workflow author can draft one: it exists
+once you approve its card.
+
 ## Versions and the editor
 
 The file under `agents/workflows` is version 0 of the organisation's workflow. Saving one in the editor (`#/workflows`) writes the
@@ -435,7 +466,7 @@ Steps after the first difference are less certain.
   than the maintainer) and reports stalls up. It ends at its token budget.
 - **`workflow-change`** is the Workflow author's: it reads a workflow, drafts with `draft_workflow` (checked, diffed and
   replayed like a save, but never saved: when sessions ran on the workflow it is replayed over the named one or the
-  newest, and a replay that can't run fails it), and asks to move on. A draft that grants a sensitive item goes to a code
+  newest, and a replay that can't run fails it), and asks to move on. A draft that grants a sensitive item, or adds or widens a trigger, goes to a code
   reviewer (`workflow-review`) first, and a draft it failed goes back only as a new one; three failed drafts in a row send
   it to ask you with `report_up`, and a token budget ends the run. On entering `propose`, the hub puts the newest passing
   draft in Needs you as a "Workflow change" card with its replay; only your approval saves it. A draft from a version that

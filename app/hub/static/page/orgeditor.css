@@ -223,6 +223,7 @@ textarea.oe-input { resize: vertical; line-height: 1.45; }
 .oe-add { padding: 4px 16px 2px 48px; }
 .oe-add .oe-btn { border-style: dashed; color: var(--go) !important; font-weight: 600 !important; }
 .oe-card[data-kind="bare"] .oe-add { padding: 0; }
+.oe p.oe-add { margin: 0; padding: 4px 16px 2px 48px; }
 .oe-check { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 0 10px; align-items: baseline; margin: 0 8px; padding: 6px 8px; border-radius: 8px; font-size: 14px; }
 .oe-check[data-ok="false"] { background: var(--fail-bg); }
 .oe-check .oe-link { display: block; font-weight: 600; }
@@ -365,7 +366,7 @@ textarea.oe-input { resize: vertical; line-height: 1.45; }
   .oe-mark > span { flex-basis: calc(100% - 40px); }
   .oe-cond, .oe-cond:has(> .oe-light), .oe-cond[data-any="true"]:has(> .oe-light) { grid-template-columns: minmax(0, 1fr); }
   .oe-cond code { justify-self: start; }
-  .oe-add { padding-left: 16px; }
+  .oe-add, .oe p.oe-add { padding-left: 16px; }
   .oe-headmain span { flex-basis: 100%; }
   .oe-menu { top: 46px; }
   .oe-step { grid-template-columns: 16px minmax(0, 1fr) 18px; }
@@ -382,3 +383,7 @@ textarea.oe-input { resize: vertical; line-height: 1.45; }
 .oe .oe-retname { flex: 0 1 180px; font-family: var(--font-mono); }
 .oe .oe-retvals { flex: 1 1 180px; }
 .oe-fixed p { font-weight: 400; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+/* a trigger's events, by the kind of item they are about */
+.oe-events { display: flex; flex-direction: column; gap: 4px; padding-top: 8px; }
+.oe-events > b { font-size: 14px; font-weight: 600; }
+.oe-sub .oe-link { margin-left: auto; }

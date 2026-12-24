@@ -54,7 +54,7 @@ from .codesearch import CodeSearch, SearchError
 from .ghpolicy import ORG, Refused
 from . import history
 from .history import History
-from .instances import FILE as MACHINE_FILE, UNREADABLE, USAGE_KEY as MACHINE_USAGE, MachineError, Machines
+from .instances import FILE as MACHINE_FILE, UNREADABLE, USAGE_KEY as MACHINE_USAGE, MachineError, Machines, version_of
 from .instances import _parse as instances_parse
 from .results import APPLY_TOOLS
 from .seeds import SeedError, Seeds, remove_tree
@@ -141,7 +141,7 @@ MAX_MANAGED = 20
 # The chain of owners' tools (012 FR-040 to FR-053). A session gets them from where it stands, not from a grant: a managed
 # session returns and reports to its owner, a session whose workflow manages sessions starts them on request and answers
 # their reports and sees how they stand, one whose workflow can move reports up. They reach only the hub, never GitHub.
-CHAIN_TOOLS = ("start_managed", "return_result", "report_up", "withdraw_report", "answer_report", "managed_status")
+CHAIN_TOOLS = ("start_managed", "return_result", "report_up", "withdraw_report", "answer_report", "managed_status", "start_workflow")
 IDLE_FILE = "idle"  # its turn ended, and it's waiting for nothing but a person's next word
 ASKING_FILE = "asks-open"  # hubd holds a prompt of this session's
 MACHINE_HOOK_TIME = 5  # seconds; it sends one line and goes
@@ -420,7 +420,9 @@ class Library:
     repository, stays the organisation's.
 
     A saved version or override that names no starts (one saved before workflows had them) takes the file's, and its
-    `[launch]` is always the file's: what a session hands in and how a person applies it isn't changed by a save."""
+    `[launch]` is always the file's: what a session hands in and how a person applies it isn't changed by a save. A workflow
+    the maintainer created has no file (FR-125): every version of it names its own launch, and one the checks refuse is left
+    out, never stopping hubd."""
 
     profiles = None  # harness.Profiles, set by Agents: validate() checks a config's profile against it
 
@@ -519,10 +521,14 @@ class Library:
         new.refused, new._views, new._builds = self.refused, {}, {}
         new.workflows = {name: self._definition(name, text, f"{where} {name}", need_prompt=False) for name, text in texts.items()}
         for name, d in new.workflows.items():
-            if d.launch is not None and d.launch != self.files[name].launch:
+            if name not in self.files:
+                if d.launch is None:
+                    raise LibraryError(f"{where} {name}: a workflow you created has its own [launch] table")
+            elif d.launch is not None and d.launch != self.files[name].launch:
                 raise LibraryError(f"{where} {name}: its [launch] is the file's (agents/workflows/{name}.toml); a saved version "
                                    "leaves it out or keeps it as it is")
-            if problems := [f for f in machine.check_starts(d, self.starts_of(name, d)) if f.kind == "problem"] if d.starts is None else []:
+            if problems := [f for f in (*machine.check_starts(d, self.starts_of(name, d)), *machine.check_triggers(d, self.starts_of(name, d)))
+                            if f.kind == "problem"] if d.starts is None else []:
                 raise LibraryError(f"{where} {name}, with the file's starts: " + "; ".join(f"{f.where}: {f.text}" for f in problems))
         new.workflow_texts = dict(texts)
         new.actions = _Actions(new._actions_of(new.workflows), {})
@@ -530,30 +536,83 @@ class Library:
         return new
 
     def trial(self, name: str, text: str, repo: str | None = None) -> None:
-        """Raises LibraryError if this text, as the organisation's version or as `repo`'s override, would be refused."""
-        if name not in self.defaults:
-            raise LibraryError(f"there is no workflow {name!r}")
+        """Raises LibraryError if this text, as the organisation's version or as `repo`'s override, would be refused. A name
+        with no file is a workflow of the maintainer's, there or being made."""
         base = self.workflow_texts if repo is None else {**self.workflow_texts, **self.store.overrides(repo)} if self.store else dict(self.workflow_texts)
         self._with_texts({**base, name: text}, "the version of")
 
     def use_store(self, store) -> None:
-        """Takes the organisation's newest saved version of each workflow. One the checks now refuse is left out, and so
-        the file's text is used, and `refused` says why."""
+        """Takes the organisation's newest saved version of each workflow, and each one the maintainer created. One the checks
+        now refuse is left out (of a shipped one the file's text is used), and `refused` says why. They are taken in as many
+        rounds as it needs, as one may run another."""
         self.store = store
-        texts = dict(self.defaults)
-        for name in self.defaults:
-            self.refused.pop(("org", name), None)
-            latest = store.latest(name, "org")
-            if latest is None or latest[0] == 0:
+        self.refused = {k: v for k, v in self.refused.items() if k[0] != "org"}
+        pending: dict[str, tuple[int, str]] = {}
+        shadowed = []
+        for name in [*self.defaults, *store.created()]:
+            if name in self.defaults and name in pending:
+                shadowed.append(name)
                 continue
             try:
-                self._with_texts({**texts, name: latest[1]}, "the saved version of")
-            except LibraryError as e:
+                latest = store.latest(name, "org")
+            except Exception as e:  # noqa: BLE001: a file of the store that can't be read never stops hubd
                 self.refused[("org", name)] = str(e)
-                log.warning("workflow %s v%d isn't used: %s", name, latest[0], e)
+                log.warning("workflow %s can't be read: %s", name, e)
                 continue
-            texts[name] = latest[1]
+            if latest is not None and latest[0]:
+                pending[name] = latest
+        texts, why, progressed = dict(self.defaults), {}, True
+        while pending and progressed:
+            progressed = False
+            for name, (_number, text) in list(pending.items()):
+                try:
+                    self._with_texts({**texts, name: text}, "the saved version of")
+                except Exception as e:  # noqa: BLE001: likewise
+                    why[name] = str(e)
+                    continue
+                texts[name] = text
+                del pending[name]
+                progressed = True
+        for name, (number, _text) in pending.items():
+            self.refused[("org", name)] = why[name]
+            log.warning("workflow %s v%d isn't used: %s", name, number, why[name])
+        for name in set(store.created()) & set(self.defaults):
+            self.refused[("org", name)] = f"the hub ships a workflow {name!r} now: the one you created isn't used"
         self._adopt(self._with_texts(texts, "the saved version of"))
+
+    def mine(self, name: str) -> bool:
+        """Whether the maintainer created it: it has no file (FR-125)."""
+        return self.store is not None and name not in self.defaults and name in self.store.created()
+
+    def persona_of(self, m: machine.Manage) -> str:
+        """Who carries a `manages` entry out: the persona it names, else the called workflow's first (FR-120)."""
+        return machine.persona_of(m, self.actions.get)
+
+    def triggers(self, repo: str | None = None) -> list[dict]:
+        """Every trigger in force for the organisation, or as `repo` has it with its overrides, with the version it is in,
+        when that was saved (None for a file's) and the action of the start it uses (FR-110)."""
+        view = self.view(repo)
+        overrides = self.store.overrides(repo) if view is not self else {}
+        out = []
+        for name, d in view.workflows.items():
+            if not d.triggers:
+                continue
+            text = view.workflow_texts[name]
+            scope, number = "org", 0
+            if name in overrides:
+                scope = self.store.scope_of(repo)
+                number = self.store.latest_number(name, scope)
+            elif self.store is not None and text != self.defaults.get(name):
+                number = self.store.latest_number(name, scope)
+            saved_at = self.store.about(name, scope, number)["at"] if number else None
+            for place, trigger in enumerate(d.triggers, 1):
+                start = machine.trigger_start(d, trigger, view.starts_of(name, d))
+                action = view.actions.get(machine.start_id(d, start)) if start is not None else None
+                if action is None:
+                    continue
+                out.append({"workflow": name, "version": version_of(text), "scope": scope, "v": number, "saved_at": saved_at,
+                            "place": place, "trigger": trigger, "action": action})
+        return out
 
     def _adopt(self, new: Library) -> None:
         """In place, so whatever holds an action of this library reads it as the new version has it: its grant, definition,
@@ -602,6 +661,7 @@ class Library:
                 return self
             if overrides:
                 try:
+                    overrides = {n: t for n, t in overrides.items() if n in self.workflow_texts}  # not of one left out
                     view = self._with_texts({**self.workflow_texts, **overrides}, f"{repo}'s override of")
                     view.actions.gone = self.actions  # a start the override drops is still found by id
                 except LibraryError as e:
@@ -631,7 +691,7 @@ class Library:
     def states_of(self, action: dict) -> list[dict]:
         """The action as a session has it in each state of its workflow it can be in (a session is always in a leaf): the action
         with that state's effective grant. One entry, the action itself, for a one-state workflow."""
-        definition = self.workflows[action["workflow"]]
+        definition = self.workflows.get(action["workflow"]) or machine.parse(action["definition"])  # one since removed
         if len(definition.states) == 1:
             return [action]
         return [{**action, "grant": machine.effective(definition, sid)} for sid, st in definition.states.items() if st.initial is None]
@@ -733,14 +793,31 @@ class Library:
                     own = self.actions.get(m.workflow) if isinstance(self.actions, dict) else None
                     if own is None or dict.get(self.actions, m.workflow) is None or own["workflow"] != m.workflow:
                         raise LibraryError(f"workflows/{name}.toml: {m.name} manages {m.workflow}, which has no start or launch of that id")
-                    if m.persona not in own["personas"]:
+                    if m.persona and m.persona not in own["personas"]:
                         raise LibraryError(f"workflows/{name}.toml: {m.name} runs {m.workflow} as {m.persona}, which isn't one of its personas")
                     if m.on_pr:
                         alt = dict.get(self.actions, m.on_pr) if isinstance(self.actions, dict) else None
                         if alt is None or alt["workflow"] != m.on_pr or alt["object"] != "pr":
                             raise LibraryError(f"workflows/{name}.toml: {m.name}'s on_pr {m.on_pr} is no workflow on a pull request")
-                        if m.persona not in alt["personas"]:
+                        if m.persona and m.persona not in alt["personas"]:
                             raise LibraryError(f"workflows/{name}.toml: {m.name} runs {m.on_pr} as {m.persona}, which isn't one of its personas")
+
+        for name, d in self.workflows.items():
+            if d.triggers and (self.files.get(name) or d).launch.singleton:
+                raise LibraryError(f"workflows/{name}.toml: a workflow with one session of its own can't have a trigger")
+        runs = {name: sorted({w for st in d.states.values() for m in st.manages for w in (m.workflow, m.on_pr) if w})
+                for name, d in self.workflows.items()}
+        clear: set[str] = set()
+
+        def follow(name: str, path: list[str]) -> None:  # FR-121
+            if name in path:
+                raise LibraryError(f"workflows/{name}.toml: it runs itself ({' → '.join([*path[path.index(name):], name])})")
+            if name not in clear:
+                for other in runs.get(name, ()):
+                    follow(other, [*path, name])
+                clear.add(name)
+        for name in runs:
+            follow(name, [])
 
     def family(self, persona) -> dict | None:
         """{name, initials, family} of a persona, or None for one the library doesn't have (an old session's)."""
@@ -1153,7 +1230,7 @@ def managed_line(d: machine.Definition, state_id: str, running: dict | None = No
             how = f"starts by itself once the hub judges that this holds: {when}"
         else:
             how = "starts by itself"
-        parts.append(f"{m.name} ({m.persona}) {how}")
+        parts.append(f"{m.name}{f' ({m.persona})' if m.persona else ''} {how}")
     out = "Sessions under you here: " + "; ".join(parts) + "."
     if any(m.start == "auto" for _sid, m in entries):
         out += (" One that starts by itself is the hub's to start: it runs as a session under you and hands back by itself "
@@ -1675,7 +1752,17 @@ class Agents:
             leaf = self._leaf_now(inst, d, action) if here else None
             if any(machine.requests(d, sid) for sid in d.states) and (not here or (leaf is not None and machine.requests(d, leaf))):
                 tools.append("request_move")
+        if self._agent_triggers():
+            tools.append("start_workflow")
         return list(dict.fromkeys(tools))
+
+    def _agent_triggers(self) -> bool:
+        """Whether any workflow, as the organisation or one repository has it, lets an agent start it (012 FR-118)."""
+        store = self.library.store
+        repos = [None]
+        if store is not None:
+            repos += sorted({scope.partition("__")[2] for name in self.library.workflows for scope in store.scopes(name)[1:]})
+        return any("agent" in t["trigger"].on for repo in repos for t in self.library.triggers(repo))
 
     @staticmethod
     def _leaf_now(inst, d, action: dict) -> str | None:

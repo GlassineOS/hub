@@ -80,7 +80,7 @@ def _entry_states(d: machine.Definition) -> dict[str, list[str]]:
     return out
 
 
-def entries_of(inst: Instance) -> list[dict]:
+def entries_of(inst: Instance, persona_of=lambda m: m.persona) -> list[dict]:
     """Every managing entry of the instance's workflow, in force or not (FR-013): its configuration from the definition, the
     states that name it, whether it holds where the instance is now, and the round of the state it runs in."""
     d = inst.definition()
@@ -96,7 +96,7 @@ def entries_of(inst: Instance) -> list[dict]:
             if m.name in here:  # the definition in force there (a child's entry of the same name stands for its parent's)
                 m = next(x for _s, x in machine.managed_of(d, inst.state) if x.name == m.name)
             kept = inst.managed.get(m.name) or {}
-            out.append({"name": m.name, "persona": m.persona, "workflow": m.workflow, "start": m.start, "when": " ".join(m.when.split()),
+            out.append({"name": m.name, "persona": persona_of(m), "workflow": m.workflow, "start": m.start, "when": " ".join(m.when.split()),
                         "max": m.max, "reuse": m.reuse, "on_exit": m.on_exit, "states": states.get(m.name, [sid]),
                         "in_force": m.name in here, "round": int(inst.counters["rounds"].get(owner_state, 0)),
                         "returns": sorted(m.returns), "child": (kept.get("child") or {}).get("name")})
@@ -260,7 +260,7 @@ def _node(agents, name: str, directory: Path, record: dict, live_names: set[str]
         "started": created, "ended_at": ended_at,
         "seconds": int(max(0.0, (ended_at or now) - created)) if created is not None else None,
         "cost": _cost(directory, inst),
-        "_inst": inst, "_entries": entries_of(inst) if inst is not None else [],
+        "_inst": inst, "_entries": entries_of(inst, agents.library.persona_of) if inst is not None else [],
     }
 
 

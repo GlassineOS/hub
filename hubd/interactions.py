@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 
 from .agents import SCREENS, screen_of
-from .decisions import EYE_TEST, REQUEST_LIFE
+from .decisions import EYE_TEST, REQUEST_LIFE, TRIGGER
 
 KINDS = ("permission", "question", "decision", "suggestion", "result")
 STATUSES = ("pending", "allowed", "always", "denied", "answered", "started", "dismissed", "terminal", "timeout", "ended")
@@ -90,6 +90,8 @@ def from_decision(view: dict, agents: dict, now: float) -> dict:
     status = decision_status(view)
     asked_by = view.get("asked_by")
     items = [{"kind": "pr", "repo": scope["repo"], "number": scope["number"]}] if view["kind"] == "merge" else []
+    if view["kind"] == TRIGGER:
+        items = [{"kind": scope["kind"], "repo": scope["repo"], "number": scope["number"]}]
     detail = {**view, "decision_kind": view["kind"], "left": decision_left(view, now),
               "eye_test": view["kind"] == "go" and EYE_TEST in scope.get("actions", ()), "head": scope.get("head")}
     return _row(view["id"], "decision", status, asked_by, agents.get(asked_by), items, view["made"], now, view.get("handled"), detail,

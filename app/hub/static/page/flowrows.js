@@ -2,15 +2,15 @@
 // The definition as rows: the workflow, the ways to start it, each state with its sessions and exits, in the order the
 // text has them. A row's settings open right under it and close by the same bar.
 import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
-import { liveStates, childrenOf, exitsOf, rowId, terms, say, holds, anyHolds, destKind, wordFor, stateKind, plural, spoken, onWords, unitWords } from "./flowdef.js";
+import { liveStates, childrenOf, exitsOf, rowId, terms, say, holds, anyHolds, destKind, wordFor, stateKind, plural, spoken, onWords, unitWords, eventsWords, startOf, limitWords } from "./flowdef.js";
 import { RowForm, Light } from "./flowforms.js";
 import { OUT } from "./flowlist.js";
 
 const ICONS = {
   wf: "M4 7h8M18 7h2M4 17h2M12 17h8M15 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M9 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5",
-  instr: "M5 6h14M5 12h14M5 18h9", grant: "M8 11a4 4 0 1 0 0 8a4 4 0 1 0 0-8M11 12l8-8M16 7l3 3",
+  instr: "M5 6h14M5 12h14M5 18h9", trigger: "M13 3L5 14h6l-1 7 8-11h-6z", grant: "M8 11a4 4 0 1 0 0 8a4 4 0 1 0 0-8M11 12l8-8M16 7l3 3",
 };
-const Icon = ({ d }) => html`<i class="oe-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d=${d}></path></svg></i>`;
+const Icon = ({ d, dest }) => html`<i class="oe-ico" data-dest=${dest} aria-hidden="true"><svg viewBox="0 0 24 24"><path d=${d}></path></svg></i>`;
 
 export function Menu({ label, items, open, setOpen }) {
   const box = useRef(null);
@@ -64,6 +64,7 @@ function Grants({ grant, sensitive }) {
 }
 
 const who = (vocab, id) => vocab.personas.find((p) => p.id === id) || { name: id, initials: String(id || "?").slice(0, 2), family: "organise" };
+export const carrier = (vocab, x) => x.persona || ((vocab.runs || {})[x.workflow] || [])[0];
 const firstLine = (s) => { const l = String(s || "").split("\n")[0]; return l.length > 140 ? `${l.slice(0, 139).replace(/\s+\S*$/, "")}…` : l; };
 
 function AddBar({ title, onClick, open }) {
@@ -82,9 +83,10 @@ function Picker({ title, options, onPick }) {
 
 function Adders({ ctx, state }) {
   const { model: m, vocab: V } = ctx, p = ctx.picker, here = p && p.state === state ? p : null;
-  return { session: html`<div class="oe-unit" data-on=${here && here.kind !== "exit" ? "true" : "false"}><${AddBar} title="Add a session" open=${!!here && here.kind !== "exit"} onClick=${() => ctx.setPicker(here && here.kind !== "exit" ? null : { state, kind: "persona" })} />
-      ${here && here.kind === "persona" && html`<${Picker} title="Who should it be?" options=${V.personas.filter((x) => Object.values(V.runs).some((p) => p.includes(x.id))).map((x) => ({ id: x.id, text: x.name }))} onPick=${(persona) => ctx.setPicker({ state, kind: "workflow", persona })} />`}
-      ${here && here.kind === "workflow" && html`<${Picker} title=${`What should ${who(V, here.persona).name} run?`} options=${V.workflows.filter((w) => (V.runs[w] || []).includes(here.persona)).map((w) => ({ id: w, text: "" }))} onPick=${(w) => ctx.addSession(state, here.persona, w)} />`}</div>`,
+  return { session: html`<div class="oe-unit" data-on=${here && here.kind !== "exit" ? "true" : "false"}><${AddBar} title="Run a workflow" open=${!!here && here.kind !== "exit"} onClick=${() => ctx.setPicker(here && here.kind !== "exit" ? null : { state, kind: "workflow" })} />
+      ${here && here.kind === "workflow" && html`<${Picker} title="What should it run?" options=${V.workflows.filter((w) => w !== m.name && (V.runs[w] || []).length).map((w) => ({ id: w, text: `by ${who(V, V.runs[w][0]).name}${V.runs[w].length > 1 ? `, or ${plural(V.runs[w].length - 1, "other")}` : ""}` }))}
+        onPick=${(w) => (V.runs[w].length > 1 ? ctx.setPicker({ state, kind: "persona", workflow: w }) : ctx.addSession(state, undefined, w))} />`}
+      ${here && here.kind === "persona" && html`<${Picker} title=${`Who should carry out ${here.workflow}?`} options=${V.runs[here.workflow].map((x, n) => ({ id: x, text: `${who(V, x).name}${n ? "" : ", its usual one"}` }))} onPick=${(p) => ctx.addSession(state, p === V.runs[here.workflow][0] ? undefined : p, here.workflow)} />`}</div>`,
   exit: html`<div class="oe-unit" data-on=${here && here.kind === "exit" ? "true" : "false"}><${AddBar} title="Add an exit" open=${!!here && here.kind === "exit"} onClick=${() => ctx.setPicker(here && here.kind === "exit" ? null : { state, kind: "exit" })} />
       ${here && here.kind === "exit" && html`<${Picker} title="Where should it lead?" options=${liveStates(m).filter((s) => s.id !== state).map((s) => ({ id: s.id, text: s.obj.final ? "ends the work" : "" }))} onPick=${(to) => ctx.addExit(state, to)} />`}</div>` };
 }
@@ -94,7 +96,7 @@ function State({ ctx, s }) {
   const open = ctx.open.has(s.id), sel = ctx.sel === `state:${s.id}`, id = `state:${s.id}`;
   const kids = childrenOf(m, s.id), kind = stateKind(m, s), mark = ctx.marks.get(id);
   const flags = [m.initial === s.id || (s.obj.parent && m.byId.get(s.obj.parent) && m.byId.get(s.obj.parent).obj.initial === s.id) ? "Starts here" : "", s.obj.final ? (kind === "fail" ? "Ends stuck" : "Ends well") : "", s.off ? "Disabled" : ""].filter(Boolean).join(" · ");
-  const summary = kids.length ? `wraps ${kids.map((k) => k.id).join(", ")}` : [s.manages.length ? plural(s.manages.length, "session") : "", s.exits.length ? plural(s.exits.length, "exit") : ""].filter(Boolean).join(" · ") || (s.obj.final ? "final" : "nothing yet");
+  const summary = kids.length ? `wraps ${kids.map((k) => k.id).join(", ")}` : [s.manages.length ? `runs ${s.manages.map((x) => x.obj.name).join(", ")}` : "", s.exits.length ? plural(s.exits.length, "exit") : ""].filter(Boolean).join(" · ") || (s.obj.final ? "final" : "nothing yet");
   const toggle = () => { ctx.setOpen(s.id, !open); };
   const add = Adders({ ctx, state: s.id });
   const inherited = [];
@@ -117,11 +119,11 @@ function State({ ctx, s }) {
       <${Row} ctx=${ctx} id=${`grant:${s.id}`} kind="grant" icon=${html`<${Icon} d=${ICONS.grant} />`} title=${s.grant ? "What a session may do here" : s.obj.parent ? `Only what ${s.obj.parent} grants` : "Grants nothing"} right="grant"
         body=${s.grant && html`<${Grants} grant=${s.grant} sensitive=${V.sensitive} />`} note=${s.grant && s.grant.note}
         menu=${s.grant && !s.grant.inline && { name: `the grant of ${s.id}`, items: () => ctx.items(`grant:${s.id}`) }} />
-      ${!kids.length && !s.obj.final && html`<h3 class="oe-sub">Sessions</h3>`}
-      ${s.manages.map((x) => { const p = who(V, x.obj.persona); return html`<${Row} key=${rowId(x)} ctx=${ctx} id=${rowId(x)} kind="ses" off=${x.off} note=${x.note}
-        icon=${html`<i class="oe-ico ow-face" data-fam=${p.family} aria-hidden="true">${p.initials}</i>`} title=${x.obj.name}
-        sub=${`${p.name} · ${(x.obj.start || "auto") === "auto" ? (x.obj.when ? "starts if the judge agrees" : "starts on entry") : "starts when asked for"}${x.obj.max > 1 ? ` · at most ${x.obj.max}` : ""}`}
-        right=${x.obj.workflow} right2=${x.obj.returns ? `returns ${Object.keys(x.obj.returns).join(", ")}` : ""} menu=${{ name: `the session ${x.obj.name}`, items: () => ctx.items(rowId(x)) }} />`; })}
+      ${!kids.length && !s.obj.final && html`<h3 class="oe-sub">Runs</h3>`}
+      ${s.manages.map((x) => { const p = who(V, carrier(V, x.obj)); return html`<${Row} key=${rowId(x)} ctx=${ctx} id=${rowId(x)} kind="ses" off=${x.off} note=${x.note}
+        icon=${html`<i class="oe-ico ow-face" data-fam=${p.family} aria-hidden="true">${p.initials}</i>`} title=${x.obj.workflow ? `Run ${x.obj.workflow}` : x.obj.name}
+        sub=${`by ${p.name}${x.obj.persona ? "" : ", its usual one"} · ${(x.obj.start || "auto") === "auto" ? (x.obj.when ? "starts if the judge agrees" : "starts on entry") : "starts when asked for"}${x.obj.max > 1 ? ` · at most ${x.obj.max}` : ""}`}
+        right=${x.obj.name} right2=${x.obj.returns ? `returns ${Object.keys(x.obj.returns).join(", ")}` : ""} menu=${{ name: `the step ${x.obj.name}`, items: () => ctx.items(rowId(x)) }} />`; })}
       ${!kids.length && !s.obj.final && add.session}
       ${!s.obj.final && html`<h3 class="oe-sub">Exits<small>tried in this order, the first that holds moves</small></h3>`}
       ${s.exits.map((e) => { const k = destKind(m, s.id, e.obj.to); return html`<${Row} key=${rowId(e)} ctx=${ctx} id=${rowId(e)} kind="exit" off=${e.off} note=${e.note} num=${e.i + 1}
@@ -140,13 +142,20 @@ export function Rows({ ctx }) {
   return html`<div class="oe-list">
     <section class="oe-card" data-kind="bare" data-open="true">
       <${Row} ctx=${ctx} id="wf" kind="wf" icon=${html`<${Icon} d=${ICONS.wf} />`} title=${`Starts in ${m.initial}`} sub=${`${plural(liveStates(m).length, "state")} · ends with ${OUT[m.launch.result] ? OUT[m.launch.result].toLowerCase() : m.launch.result || "nothing set"}`} right="[launch]" /></section>
-    <section class="oe-card" data-kind="starts" data-open="true" aria-label="Ways to start it"><h2 class="oe-section">Ways to start it<small>each is a button on its kind of item</small></h2>
+    <section class="oe-card" data-kind="starts" data-open="true" aria-label="When it starts"><h2 class="oe-section">When<small>what starts this workflow</small></h2>
+      <h3 class="oe-sub">By itself<small>${ctx.pausedWords || "an event, or an agent that asks"}</small>${ctx.pause && html`<button class="oe-link" type="button" onClick=${ctx.pause.go}>${ctx.pause.words}</button>`}</h3>
+      ${m.triggers.map((t) => { const on = [].concat(t.obj.on || []), s = startOf(m, t.obj, V.events), made = !s && outline && (outline.triggers || [])[m.triggers.filter((x) => !x.off).indexOf(t)], label = s ? s.obj.label : made && made.label;
+        return html`<${Row} key=${rowId(t)} ctx=${ctx} id=${rowId(t)} kind="trigger" off=${t.off} note=${t.note} icon=${html`<${Icon} d=${ICONS.trigger} dest="start" />`} title=${`When ${eventsWords(on)}`}
+          sub=${`${limitWords(t.obj)} · ${label ? `does “${label}”` : "choose what it does"}`} right=${on.join(", ")} menu=${{ name: `trigger ${t.i + 1}`, items: () => ctx.items(rowId(t)) }} />`; })}
+      ${!m.triggers.length && html`<p class="oe-add ow-small">Nothing starts it by itself.</p>`}
+      <${AddBar} title="Add a trigger" onClick=${ctx.addTrigger} />
+      <h3 class="oe-sub">When you press a button<small>each stands on its kind of item</small></h3>
       ${m.starts.map((s) => html`<${Row} key=${rowId(s)} ctx=${ctx} id=${rowId(s)} kind="start" off=${s.off} note=${s.note}
         icon=${html`<i class="oe-ico" data-dest="start" aria-hidden="true">▶</i>`} title=${s.obj.label || "No label"}
         sub=${`On ${onWords(s.obj.on)}${s.obj.lead ? " · leads the work" : ""}${s.obj.summary ? ` · ${s.obj.summary}` : ""}`} right=${`state ${s.obj.state || m.initial}`} menu=${{ name: `the start ${s.obj.label}`, items: () => ctx.items(rowId(s)) }} />`)}
       ${fromFile && html`<div class="oe-add"><p class="ow-small">This version names no starts, so the file’s ${plural(outline.starts.length, "start")} apply: ${outline.starts.map((s) => s.label).join(", ")}.</p><button class="oe-btn" type="button" onClick=${ctx.writeStarts}>Write them into this version to change them</button></div>`}
-      ${!m.starts.length && !fromFile && html`<p class="oe-add ow-small">No starts: it runs only under another workflow. Add one to put it on an item’s page.</p>`}
-      ${!fromFile && html`<${AddBar} title="Add a way to start" onClick=${ctx.addStart} />`}</section>
+      ${!m.starts.length && !fromFile && html`<p class="oe-add ow-small">No buttons: it runs only under another workflow. A trigger needs one too, as it does what a button does.</p>`}
+      ${!fromFile && html`<${AddBar} title="Add a button" onClick=${ctx.addStart} />`}</section>
     ${m.states.map((s) => html`<${State} key=${s.id} ctx=${ctx} s=${s} />`)}
     ${gone.length > 0 && html`<section class="oe-card" data-kind="starts" data-open="true"><h2 class="oe-section">Also changed by the author</h2>${gone.map((c) => html`<div class="oe-row" key=${c.key} data-by="true"><div class="oe-mark"><i class="ow-face" data-fam="author" aria-hidden="true">Wa</i><span>${c.word === "Moved" ? "Moved" : "Removed"}: ${unitWords(c.key)}</span>
       <button class="oe-btn" type="button" data-keep="true" onClick=${() => ctx.keep(c.key)}>Keep</button><button class="oe-btn" type="button" data-revert="true" onClick=${() => ctx.undoMark(c.key)}>Undo</button></div></div>`)}</section>`}

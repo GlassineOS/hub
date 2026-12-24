@@ -30,7 +30,7 @@ from hub import web  # noqa: E402
 from hub.github import GitHub  # noqa: E402
 from hub.hubd_client import GhError, Hubd, HubdError  # noqa: E402
 from hub.workstore import WorkStore  # noqa: E402
-from hubd import apps, interactions  # noqa: E402
+from hubd import apps, interactions, machinestore, triggers  # noqa: E402
 from hubd.asks import AskError, Asks  # noqa: E402
 from hubd.sessiontree import arrange  # noqa: E402
 
@@ -255,6 +255,24 @@ def example_workflows(real, hubd):
     ran("fix", "turn.end", [(0, "review", True, "managed.engineer.status == done")], "review")
 
 
+def example_triggers(real, hubd):
+    """A workflow of the maintainer's own that starts by itself, one start that waits for room, one that asks, and what triggers did."""
+    text = machinestore.blank("explain-failed-runs").replace('on = "issue"', 'on = "run"').replace('label = "explain-failed-runs"', 'label = "Say why it failed"') \
+        .replace("Say what it does.", "Reads a failed run and says why it failed.").replace("Look at issue {number}", "Look at run {number}").replace('"get_issue"', '"get_run"')
+    text = text.replace("[state.session]\n", '[[trigger]]\non = ["run.failed", "agent"]\n\n[state.session]\n', 1)
+    real.workflows.create("explain-failed-runs", text, "you", "Example")
+    real.triggers = triggers.Triggers(real.agents, None, real.decisions, real.agents.sessions.parent)
+    for s in hubd.sessions:
+        if s["name"] == "images-177":
+            s["origin"] = {"kind": "trigger", "workflow": "explain-failed-runs", "event": "run.failed", "repo": "images", "number": 4007, "place": 1}
+    said = {"workflow": "explain-failed-runs", "label": "Say why it failed", "event": "run.failed", "repo": "images"}
+    real.triggers.state["waiting"] = [{**said, "id": "example-1", "number": 4021, "at": "2026-12-24T09:00:00Z", "why": "waits: 3 triggered sessions run at once"}]
+    real.triggers.state["recent"] = [{**said, "at": NOW - 5 * 3600, "number": 3988, "outcome": "skipped", "session": None, "why": "a session of this workflow did it"},
+                                     {**said, "at": NOW - 40 * MIN, "number": 4007, "outcome": "started", "session": "images-177", "why": None}]
+    real.decisions.trigger_request({"type": "workflow.trigger", **said, "number": 4033, "kind": "run", "place": 1, "what": "run", "at": "2026-12-24T09:30:00Z", "new": "failure", "version": None, "asked_by": None, "author": "someone", "action": "explain-failed-runs", "reasons": [triggers.R_OUTSIDE, triggers.R_FORK],
+                                    "says": "Start Say why it failed (explain-failed-runs) on images#4033?"}, "A trigger doesn't start this by itself.")
+
+
 class Synced:
     def __init__(self, store=None):
         self.store = store
@@ -320,6 +338,8 @@ def build(work: Path | None, empty: bool, port: int, with_board: str = "", folde
         hubd.sessions = [*hubd.sessions, session("example-archivist", "archivist", "idle", 4, "Keeps the notes", action="notes-compact")]
     if os.environ.get("WORKFLOWS") and not empty:  # an author with a draft and a past run, for the workflow pages
         example_workflows(real, hubd)
+    if os.environ.get("TRIGGERS") and not empty:
+        example_triggers(real, hubd)
     if os.environ.get("DECISIONS") and not empty:
         real.decisions.request("merge", {"repo": "ui", "number": 96, "head": "4be19a0c2d77" + "0" * 28}, "All checks pass, and the review found nothing open.", "ui-96-review")
         real.decisions.request("go", {"actions": ["reboot", "eye-test"], "session": "any", "device": "tablet"}, "Cold boot with a kernel that can't start, then a normal boot. About 8 minutes.", "images-147", {"runs": 2})

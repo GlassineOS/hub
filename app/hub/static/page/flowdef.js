@@ -12,7 +12,7 @@ const aan = (w) => (/^[aeiou]/.test(w) ? "an " : "a ") + w;
 // Every item: {kind, state, i (place among its siblings, switched-off ones too), obj, off, note, span, table | region}.
 export function load(text) {
   const doc = parse(text), data = doc.data;
-  const starts = [], states = [], byId = new Map();
+  const starts = [], triggers = [], states = [], byId = new Map();
   const entries = [];
   for (const t of doc.tables.slice(1)) entries.push({ path: t.path, pos: t.start, obj: tableValues(t), note: t.note, off: false, span: blockOf(doc, t), table: t });
   for (const region of doc.off) {
@@ -27,6 +27,7 @@ export function load(text) {
   for (const e of entries) {
     const [head, id, sub] = e.path;
     if (head === "start" && e.path.length === 1) starts.push({ ...e, kind: "start", i: starts.length });
+    if (head === "trigger" && e.path.length === 1) triggers.push({ ...e, kind: "trigger", i: triggers.length });
     if (head !== "state" || !id) continue;
     const s = stateOf(id);
     if (e.path.length === 2) Object.assign(s, { obj: e.obj, off: e.off, note: e.note, table: e.table, region: e.region });
@@ -36,7 +37,7 @@ export function load(text) {
   }
   // a grant written inside its state's table
   for (const s of states) if (!s.grant && data.state && data.state[s.id] && data.state[s.id].grant) s.grant = { kind: "grant", state: s.id, obj: data.state[s.id].grant, off: false, note: "", inline: true };
-  return { text, doc, data, name: data.name || "", initial: data.initial || "", launch: data.launch || {}, starts, states, byId };
+  return { text, doc, data, name: data.name || "", initial: data.initial || "", launch: data.launch || {}, starts, triggers, states, byId };
 }
 
 export function tryLoad(text) {
@@ -47,13 +48,14 @@ export function findRow(m, id) {
   if (!m || !id) return null;
   const [kind, a, b] = id.split(":");
   if (kind === "start") return m.starts[+a] || null;
+  if (kind === "trigger") return m.triggers[+a] || null;
   const s = m.byId.get(a);
   if (!s) return null;
   if (kind === "state" || kind === "instr") return s;
   if (kind === "grant") return s.grant || { kind: "grant", state: a, obj: {}, off: false, note: "", missing: true };
   return (kind === "ses" ? s.manages : kind === "exit" ? s.exits : [])[+b] || null;
 }
-export const rowId = (item) => (item.kind === "start" ? `start:${item.i}` : item.kind === "state" ? `state:${item.id}` : item.kind === "grant" ? `grant:${item.state}` : `${item.kind}:${item.state}:${item.i}`);
+export const rowId = (item) => (item.kind === "start" || item.kind === "trigger" ? `${item.kind}:${item.i}` : item.kind === "state" ? `state:${item.id}` : item.kind === "grant" ? `grant:${item.state}` : `${item.kind}:${item.state}:${item.i}`);
 
 export const liveStates = (m) => m.states.filter((s) => !s.off);
 export const childrenOf = (m, id) => liveStates(m).filter((s) => s.obj.parent === id);
@@ -146,6 +148,7 @@ export function units(m) {
   const seen = new Map();
   const nth = (k) => { seen.set(k, (seen.get(k) || 0) + 1); return `${k}/${seen.get(k)}`; };
   for (const s of m.starts) add(nth(`start/${s.obj.id || `${s.obj.on}:${s.obj.label}`}`), rowId(s), s, s.obj, { group: "start" });
+  for (const t of m.triggers) add(nth(`trigger/${[].concat(t.obj.on || []).join("+")}`), rowId(t), t, t.obj, { group: "trigger" });
   for (const s of m.states) {
     if (s.table || s.region) add(`state/${s.id}`, `state:${s.id}`, { ...s, span: s.region ? s.span : blockOf(m.doc, s.table) }, s.obj, { group: "state", state: s.id });
     if (s.grant && s.grant.span) add(`grant/${s.id}`, `grant:${s.id}`, s.grant, s.grant.obj, { group: "grant", state: s.id });
@@ -179,6 +182,7 @@ export const unitWords = (key) => {
   const p = key.split("/");
   if (p[0] === "wf") return "the workflow’s own settings";
   if (p[0] === "start") return `the start ${p[1].replace(/^[a-z]+:/, "")}`;
+  if (p[0] === "trigger") return `the trigger ${eventsWords(p[1].split("+"))}`;
   if (p[0] === "state") return `the state ${p[1]}`;
   if (p[0] === "grant") return `what ${p[1]} may do`;
   if (p[0] === "ses") return `the session ${p[2]} in ${p[1]}`;
@@ -215,7 +219,7 @@ export function revertUnit(cur, base, key) {
     const prev = b.get(keys[n]);
     if (!prev) continue;
     if (was.group === "state") { if (prev.state && prev.state !== was.state) pos = cur.byId.get(prev.state).span.end; }
-    else if (prev.group === was.group || (was.state && prev.state === was.state) || (was.group === "start" && prev.group === "wf")) pos = prev.group === "wf" ? cur.doc.tables.filter((t) => t.path[0] === "launch").reduce((e, t) => Math.max(e, t.end), prev.span.end) : prev.span.end;
+    else if (prev.group === was.group || (was.state && prev.state === was.state) || ((was.group === "start" || was.group === "trigger") && prev.group === "wf")) pos = prev.group === "wf" ? cur.doc.tables.filter((t) => t.path[0] === "launch").reduce((e, t) => Math.max(e, t.end), prev.span.end) : prev.span.end;
   }
   return insertBlock(cur.text, pos === null ? cur.text.length : pos, base.text.slice(span.start, span.end));
 }
@@ -275,15 +279,36 @@ export function notices(m) {
 const ON = { issue: "an issue", pr: "a pull request", run: "a run", repo: "a repository", project: "the whole project", knowledge: "knowledge", notes: "notes" };
 export const onWords = (on) => ON[on] || on;
 
+// what each event is called, as the end of "When …"
+const EVENT = { "issue.opened": "an issue is opened", "issue.closed": "an issue is closed", "issue.labelled": "an issue gets a label", "issue.commented": "someone comments on an issue",
+  "pr.opened": "a pull request is opened", "pr.updated": "a pull request gets new commits", "pr.labelled": "a pull request gets a label", "pr.commented": "someone comments on a pull request",
+  "pr.approved": "a pull request is approved", "pr.changes_requested": "a pull request is sent back", "pr.merged": "a pull request is merged", "pr.closed": "a pull request is closed without merging",
+  "pr.checks_failed": "a pull request’s checks fail", "pr.checks_passed": "a pull request’s checks pass", "run.failed": "a run fails", "run.succeeded": "a run succeeds", agent: "an agent asks" };
+export const eventWords = (e) => EVENT[e] || e;
+export const eventsWords = (list) => (list.length > 1 ? `${list.slice(0, -1).map(eventWords).join(", ")} or ${eventWords(list[list.length - 1])}` : list.length ? eventWords(list[0]) : "nothing yet");
+// the start a trigger uses: the one it names, else the only one whose kind of item fits every event (hubd decides the same way)
+export function startOf(m, t, events) {
+  const on = m.starts.filter((s) => !s.off), id = (s) => s.obj.id || m.name;
+  if (t.start) return on.find((s) => id(s) === t.start) || null;
+  const fits = on.filter((s) => [].concat(t.on || []).every((e) => fitsStart(e, s.obj.on, events)));
+  return fits.length === 1 ? fits[0] : null;
+}
+export const fitsStart = (event, on, events) => (event === "agent" ? ["issue", "pr", "run"].includes(on) : ((events || []).find((e) => e.id === event) || { kind: event.split(".")[0] }).kind === on);
+export const limitWords = (t) => [(t.repos || []).length ? `in ${listWords(t.repos)}` : "in every repository", (t.labels || []).length ? `labelled ${t.labels.join(" or ")}` : ""].filter(Boolean).join(", ");
+
 export function looking(m, id, sensitive = {}) {
   const f = findRow(m, id);
   if (!f) {
     const ends = leaves(m).filter((s) => s.obj.final).map((s) => s.id), on = m.starts.filter((s) => !s.off);
-    return { name: "the whole workflow", text: `${m.name} starts in ${m.initial}. It has ${plural(liveStates(m).length, "state")}${ends.length ? `, and ends in ${listWords(ends)}` : ""}. ${on.length ? `It is offered on ${listWords([...new Set(on.map((s) => onWords(s.obj.on)))])}.` : "Nothing offers it on an item: it runs under another session."}` };
+    return { name: "the whole workflow", text: `${m.name} starts in ${m.initial}. It has ${plural(liveStates(m).length, "state")}${ends.length ? `, and ends in ${listWords(ends)}` : ""}. ${m.triggers.some((t) => !t.off) ? `It starts by itself when ${eventsWords([...new Set(m.triggers.filter((t) => !t.off).flatMap((t) => t.obj.on || []))])}. ` : ""}${on.length ? `It is offered on ${listWords([...new Set(on.map((s) => onWords(s.obj.on)))])}.` : "Nothing offers it on an item: it runs under another session."}` };
   }
   if (f.kind === "start") {
     const s = f.obj;
     return { name: `start ${f.i + 1}`, text: `A button on ${onWords(s.on)}, “${s.label || "no label"}”. It puts the work in ${s.state || m.initial}${s.lead ? " and leads it." : "."}${s.when ? ` Offered only when ${s.when}.` : ""}` };
+  }
+  if (f.kind === "trigger") {
+    const s = startOf(m, f.obj);
+    return { name: `trigger ${f.i + 1}`, text: `When ${eventsWords(f.obj.on || [])}, ${limitWords(f.obj)}, ${s ? `the hub does what the button “${s.obj.label}” does` : "nothing fits yet: choose which button it presses"}. Someone outside the organization causes nothing by themselves: it asks you first.` };
   }
   const n = f.kind === "state" ? f.id : f.state, st = m.byId.get(n);
   if (id.startsWith("instr:")) return { name: `the instructions of ${n}`, text: f.obj.instructions ? `What a session is told on entering ${n}.` : `A session is told nothing extra on entering ${n}.` };
@@ -300,7 +325,7 @@ export function looking(m, id, sensitive = {}) {
   if (f.kind === "ses") {
     const s = f.obj, read = [];
     for (const k of liveStates(m)) for (const e of exitsOf(k)) if ((e.obj.requires || []).some((r) => terms(r).some((t) => t.fact.split(".")[1] === s.name && /^(managed|started|when)\./.test(t.fact)))) read.push(k.id);
-    return { name: `session ${s.name} in ${n}`, text: `${f.off ? "Disabled. " : ""}${(s.start || "auto") === "auto" ? `Starts ${aan(spoken(s.persona))} on entering ${n}${s.when ? ", if the judge agrees" : ""}` : `Starts ${aan(spoken(s.persona))} only when asked for`}${s.max > 1 ? `, at most ${s.max} at once` : ""}. ${read.length ? `${plural(read.length, "exit")} of ${listWords([...new Set(read)])} ${read.length === 1 ? "depends" : "depend"} on it.` : "No exit waits for what it returns."}` };
+    return { name: `step ${s.name} in ${n}`, text: `${f.off ? "Disabled. " : ""}${(s.start || "auto") === "auto" ? `Runs ${s.workflow || "a session"}${s.persona ? `, by ${aan(spoken(s.persona))},` : ""} on entering ${n}${s.when ? ", if the judge agrees" : ""}` : `Runs ${s.workflow || "a session"}${s.persona ? `, by ${aan(spoken(s.persona))},` : ""} only when asked for`}${s.max > 1 ? `, at most ${s.max} at once` : ""}. ${read.length ? `${plural(read.length, "exit")} of ${listWords([...new Set(read)])} ${read.length === 1 ? "depends" : "depend"} on it.` : "No exit waits for what it returns."}` };
   }
   const e = f.obj, reqs = e.requires || [];
   const deps = [...new Set(reqs.flatMap((r) => terms(r).filter((t) => /^(managed|started|when)\./.test(t.fact)).map((t) => t.fact.split(".")[1])))];
@@ -322,6 +347,7 @@ export function factsOf(view, history) {
 export function rowOfWhere(m, where) {
   const p = String(where || "").split(".");
   if (p[0] === "start") { const s = m.starts.filter((x) => !x.off)[+p[1] - 1]; return s ? rowId(s) : null; }
+  if (p[0] === "trigger") { const t = m.triggers.filter((x) => !x.off)[+p[1] - 1]; return t ? rowId(t) : null; }
   if (p[0] !== "state" || !m.byId.has(p[1])) return null;
   if (p[2] === "grant") return `grant:${p[1]}`;
   if (p[2] === "exit" || p[2] === "manages") { const list = m.byId.get(p[1])[p[2] === "exit" ? "exits" : "manages"].filter((x) => !x.off); const x = list[+p[3] - 1]; return x ? rowId(x) : `state:${p[1]}`; }

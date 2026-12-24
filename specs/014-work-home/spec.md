@@ -212,5 +212,4 @@ say, and tell the two apart.
 
 - The hub is used by one maintainer; there is no assignment of work between people.
 - The boards show example sessions and tests; a real page shows only what exists.
-- Out of scope: creating a new workflow. Who may run a workflow is fixed in the ones the hub ships with, so a
-  new one needs a decision on that first. The page says so.
+- What starts a workflow by itself, and making a new one, is specified in 012 (FR-110 to FR-127); its pages show both.

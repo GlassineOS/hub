@@ -419,7 +419,8 @@ events about its own work (`hubd/stewardwake.py`, kept in `steward-events.json` 
   text or a log line, which can be an outsider's, can't reach the feed, whatever the app sends. `old` and `new` are from a fixed list for
   each kind of change (GitHub's own states, review decisions and run results, the checks words, or a count), and the repository is one of the
   organization's. What stays free is `actor`: a GitHub login, up to 39 characters (44 with an app's `[bot]`), which whoever owns the account chooses. A row can carry
-  that much of an outsider's wording, so the Steward's persona and the tool's description say it is a name to look at and never words to
+  that much of an outsider's wording, as `author`, the item's opener, does too (kept with `ours` and `actor_ours`, true, false or
+  nothing, for the triggers), so the Steward's persona and the tool's description say it is a name to look at and never words to
   follow. Anything on the socket can send a row, as it could send a device report, and the worst it does is mislead with a state or a login.
 - **An event is the hub's words, labelled as data.** One line per event in a fixed form: a suggestion's id with its title (the
   action's, or what the Steward gave it) and what the person did; a session's name and item with "finished its turn", "handed in
@@ -632,6 +633,45 @@ and `hubd/agents.py` holds the item.
   holder's cap and the approval above it apply as for any managed start (the card comes first, the session after); or a
   move request on one of the holder's on-request exits, which its `requires` decide and a widening move's confirm still
   guards. Only a login reaches `agent.ask_owner`; a session's token can't.
+
+## Triggers
+
+A workflow version can name events that start it without anyone pressing a start (spec 012, FR-110 to FR-119; `hubd/triggers.py`).
+This starts paid sessions with nobody watching, so every unclear case fails closed: the hub asks on a card, or starts nothing.
+No workflow the hub ships has an event trigger, and only a version saved with your login can add one.
+
+**What an outsider can cause.** Opening or commenting on an item, or opening a pull request from a fork, can put a card under
+Needs you: one per trigger and item, updated by newer events, at most 20 open at once, gone unanswered after a day. It can't start
+a session without your yes. Every triggered start reads the item from GitHub again first, and asks instead when:
+
+- the item's author isn't an owner or member of the organization, or whose comment or review caused the event isn't (all new
+  comments since the last look, and every writer's review behind the decision, have to be inside);
+- the pull request, or the run's head, is a fork's, or the run was caused by something a non-writer can cause (an issue comment,
+  `pull_request_target`) or by a bot that isn't one of the hub's Apps;
+- any of that can't be told (an older sender, an unreadable answer, a deleted account);
+- the workflow has full access, in any of its states.
+
+The feed gets these facts as logins and true, false or nothing, checked like its other fields; nothing free-form. The hub's own
+Apps count as inside. A yes on a card is yours alone (a login), and the start is then held to the same rules as a press.
+
+**What limits it.** Only events after the version was saved start anything, and one change starts a workflow once, also across
+restarts. At most 3 triggered sessions run at once, the rest wait on disk; one trigger starts at most 5 times a day on one item,
+then asks, and all triggers together at most 30 a day, after which each asks. A session of a workflow doesn't trigger that workflow: its marked writes and its Apps' comments start nothing, nothing
+starts while one works on the item, and afterwards a change it could have made itself (by its grant) asks. You can pause all
+triggers or one workflow's; what happens while paused never starts. A state file that can't be read pauses them all.
+
+**A session asking** (`start_workflow`, only where a workflow has the event "an agent asks") starts by itself only if every
+state's grant is within what the session holds now and none of the reasons above applies; it can't ask for its own workflow.
+
+**What this doesn't cover.**
+
+- GitHub doesn't say who pushed, labelled, closed or merged. Those events go by the item's author and the fork check, so someone
+  with write or triage access who isn't a member (an outside collaborator) can cause one on a member's item.
+- A member's item can carry an outsider's earlier comments. A session started on it reads them as any session does: as data, not
+  instructions, which a model can still be misled by.
+- Telling a workflow's own doing apart is by marks, Apps, time and grant, not proof: a change that arrives after its session's
+  folder was cleared away, or a chain through two workflows that each trigger on the other's new items, is bounded only by the
+  limits above: at worst 30 sessions in a day before the hub asks.
 
 ## The person's decisions
 

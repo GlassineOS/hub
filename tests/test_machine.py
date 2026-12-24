@@ -860,3 +860,123 @@ def test_no_persona_assumes_how_it_was_started():
         assert "submit_result" not in text and "return_result" not in text, name
         assert not re.search(r"the person (reads|posts)|(checks|CI) (already )?(passed|ran)", text), name
     assert "run the tests" not in texts["reviewer.md"] + texts["sandbox.md"] + texts["qa-engineer.md"]
+
+
+# ---- triggers (FR-110 to FR-112) ----
+
+TRIGGERED = '''
+schema = 1
+name = "t"
+initial = "s"
+
+[launch]
+personas = ["researcher"]
+result = "none"
+
+[[start]]
+id = "on-pr"
+on = "pr"
+label = "Look at the pull request"
+
+[[start]]
+id = "on-issue"
+on = "issue"
+label = "Look at the issue"
+
+[[trigger]]
+on = ["pr.opened", "pr.updated"]
+repos = ["hub"]
+labels = ["needs review"]
+
+[[trigger]]
+on = ["agent"]
+start = "on-issue"
+
+[state.s]
+final = true
+'''
+
+
+def trigger_problems(text):
+    return [f"{f.where}: {f.text}" for f in check(parse(text)) if f.kind == "problem" and f.where.startswith("trigger")]
+
+
+def test_triggers_round_trip_and_are_never_inherited():
+    d = parse(TRIGGERED)
+    assert d.triggers == (machine.Trigger(on=("pr.opened", "pr.updated"), repos=("hub",), labels=("needs review",)),
+                          machine.Trigger(on=("agent",), start="on-issue"))
+    assert parse(emit(d)) == d and not trigger_problems(TRIGGERED)
+    assert machine.trigger_start(d, d.triggers[0], d.starts).id == "on-pr"
+    assert machine.trigger_start(d, d.triggers[1], d.starts).id == "on-issue"
+
+
+@pytest.mark.parametrize("trigger, why", [
+    ('on = ["pr.exploded"]', "isn't an event"),
+    ('on = []', "at least one event"),
+    ('start = "on-pr"', "at least one event"),
+    ('on = ["run.failed"]', "no start fits"),
+    ('on = ["pr.opened", "issue.opened"]', "no start fits"),
+    ('on = ["agent"]', "more than one start fits"),
+    ('on = ["pr.opened"]\nstart = "nowhere"', "there is no start"),
+    ('on = ["issue.opened"]\nstart = "on-pr"', "another kind of item"),
+    ('on = ["pr.opened", "pr.updated"]\nrepos = ["hub"]\nlabels = ["needs review"]', "the same as trigger 1"),
+])
+def test_what_the_checks_refuse_of_a_trigger(trigger, why):
+    got = trigger_problems(TRIGGERED.replace('[state.s]', f'[[trigger]]\n{trigger}\n\n[state.s]'))
+    assert any(why in p for p in got), got
+
+
+def test_an_agent_trigger_needs_an_item_and_a_singleton_has_no_trigger():
+    on_repo = TRIGGERED.replace('on = "issue"', 'on = "repo"')
+    assert any("needs a start on an issue" in p for p in trigger_problems(on_repo))
+    singleton = TRIGGERED.replace('result = "none"', 'result = "none"\nsingleton = "one"')
+    assert any("one session of its own" in p for p in trigger_problems(singleton))
+
+
+def test_no_workflow_the_hub_ships_has_an_event_trigger():
+    for path in (Path(__file__).resolve().parents[1] / "agents" / "workflows").glob("*.toml"):
+        assert all(t.on == ("agent",) for t in parse(path.read_text()).triggers), path.name
+
+
+@pytest.mark.parametrize("kind, what, old, new, events", [
+    ("issue", "opened", None, "OPEN", ("issue.opened",)),
+    ("issue", "state", "OPEN", "CLOSED", ("issue.closed",)),
+    ("issue", "state", "CLOSED", "OPEN", ()),
+    ("issue", "labels", "0", "1", ("issue.labelled",)),
+    ("issue", "labels", "2", "1", ()),
+    ("pr", "head", None, None, ("pr.updated",)),
+    ("pr", "state", "OPEN", "MERGED", ("pr.merged",)),
+    ("pr", "review", "REVIEW_REQUIRED", "CHANGES_REQUESTED", ("pr.changes_requested",)),
+    ("pr", "checks", "pending", "failing", ("pr.checks_failed",)),
+    ("pr", "checks", "failing", "passing", ("pr.checks_passed",)),
+    ("pr", "comments", None, None, ("pr.commented",)),
+    ("run", "run", "completed", "timed_out", ("run.failed",)),
+    ("run", "run", "completed", "success", ("run.succeeded",)),
+    ("run", "run", "in_progress", None, ()),
+])
+def test_which_events_a_change_of_the_feed_is(kind, what, old, new, events):
+    assert machine.events_of({"kind": kind, "what": what, "old": old, "new": new}) == events
+    assert what in feed.WHATS
+
+
+def test_an_entry_needs_no_persona():
+    text = '''
+schema = 1
+name = "o"
+initial = "s"
+[state.s]
+[[state.s.manages]]
+name = "helper"
+workflow = "h"
+prompt = "Help."
+[[state.s.exit]]
+to = "d"
+decided_by = "hand"
+[state.d]
+final = true
+'''
+    d = parse(text)
+    m = d.states["s"].manages[0]
+    assert m.persona == "" and parse(emit(d)) == d and "persona" not in emit(d)
+    assert machine.persona_of(m, {"h": {"personas": ["triager", "reviewer"]}}.get) == "triager"
+    assert machine.persona_of(dataclasses.replace(m, persona="reviewer"), lambda _n: None) == "reviewer"

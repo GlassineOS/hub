@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Workflow drafts: what a Workflow author makes in the workflow-change workflow (spec 012, FR-062).
 
+- **A new workflow** (FR-126): a draft may name one there isn't yet. It starts from no version (v0), with nothing to diff
+  against, and approving its card creates it.
 - **A draft is no version.** `draft_workflow` checks a text as a save would (the definition's checks and the library's own,
   as `workflow.check` does), diffs it against the version it starts from, replays it over a past session when one is named,
   and keeps it in hubd's state folder under the conversation that made it. It saves nothing and makes no decision: the tool
@@ -105,18 +107,22 @@ class Drafts:
             raise DraftError("text is the whole definition, at most 128 KiB")
         wscope = wscope or machinestore.ORG
         try:
-            name = self.workflows._known(name)
-            machinestore.repo_of(wscope)
-            found = self.workflows._check({"name": name, "scope": wscope, "text": text}, None)
+            new = not self.workflows.store.has(machinestore._name(name))
+            name = self.workflows._editable(name)
+            repo = machinestore.repo_of(wscope)
+            if new and repo is not None:
+                raise machinestore.StoreError("a new workflow is the organisation's: scope is org")
+            found = self.workflows._checked(name, wscope, text)
             base = self.workflows.store.latest_number(name, wscope)
-            before = self.workflows._from_text(name, wscope, base)
+            before = None if new else self.workflows._from_text(name, wscope, base)
         except machinestore.StoreError as e:
             raise DraftError(str(e)) from None
         problems = machinestore.problems_of(found["findings"])
         if before == text:
             problems = [*problems, {"kind": "problem", "where": "text", "text": "it's the same as the version it starts from"}]
         changed = machinestore.diff(before, text, machinestore._file_starts(self.workflows.library, name))
-        marks = machinestore.sensitive_marks(before, found["findings"], text, machinestore._file_starts(self.workflows.library, name))
+        marks = machinestore.sensitive_marks(before if new else self.workflows._in_force(name, wscope), found["findings"], text,
+                                             machinestore._file_starts(self.workflows.library, name), repo)
         replay = None
         if session is None:  # FR-062: replayed over the newest session that ran on it, when there is one
             past = self.workflows._sessions(name)
@@ -129,7 +135,7 @@ class Drafts:
                 replay = {"error": str(e)}
                 problems = [*problems, {"kind": "problem", "where": "replay", "text": f"the replay couldn't run: {e}"}]
         state, round_ = self._where(who)
-        draft = {"id": f"wd-{secrets.token_hex(6)}", "at": time.time(), "by": who, "workflow": name, "scope": wscope, "base_version": base,
+        draft = {"id": f"wd-{secrets.token_hex(6)}", "at": time.time(), "by": who, "workflow": name, "scope": wscope, "base_version": base, "new": new,
                  "text": text, "note": note.strip(), "ok": not problems, "problems": problems[:20], "sensitive": bool(marks),
                  "marks": marks, "stat": changed["stat"], "replay": replay, "replay_session": session, "state": state, "round": round_}
         self._keep(sid, draft)
@@ -249,6 +255,8 @@ class Drafts:
             raise DraftError("the newest draft doesn't pass the checks")
         d = rows[-1]
         latest = self.workflows.store.latest_number(d["workflow"], d["scope"])
+        if d.get("new") and self.workflows.store.has(d["workflow"]):
+            raise DraftError(f"there is a workflow {d['workflow']} now, which it was drafted without")
         if latest != d["base_version"]:
             raise DraftError(f"it was drafted from v{d['base_version']}, and v{latest} was saved since")
         if d["sensitive"]:

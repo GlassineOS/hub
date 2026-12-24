@@ -18,8 +18,9 @@ PURE = ("decisionWords", "approval", "valueOf", "answerOf", "answeredQ", "pickOp
 
 def run(body: str):
     functions = [re.search(rf"^export function {name}\(.*?^}}$", ASK, re.S | re.M).group(0).removeprefix("export ") for name in PURE]
-    script = "\n".join(functions) + f"\nconsole.log(JSON.stringify((() => {{ {body} }})()));"
-    return json.loads(subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout)
+    words = (STATIC / "page" / "flowdef.js").as_uri()
+    script = f'import {{ eventWords, listWords }} from "{words}";\n' + "\n".join(functions) + f"\nconsole.log(JSON.stringify((() => {{ {body} }})()));"
+    return json.loads(subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout)
 
 
 @needs_node
@@ -69,3 +70,13 @@ def test_a_decision_asks_in_words_and_names_its_commit():
     assert got[0]["title"] == "Merge ui#96?" and "4be19a0c2d77 only" in got[0]["facts"][0]
     assert "your decision to merge this commit only" in got[1]["facts"][0]
     assert got[2] == "Move on."
+
+
+def test_a_start_that_asks_first_says_what_happened_whose_it_is_and_why_it_asks():
+    scope = {"workflow": "explain", "label": "Say why it failed", "repo": "images", "number": 4033, "event": "run.failed", "author": "someone",
+             "reasons": ["it was opened by someone outside the organization", "it comes from a fork"]}
+    card, unknown = (run(f"return decisionWords({json.dumps({'kind': 'workflow.trigger', 'scope': s})});") for s in (scope, {**scope, "author": None}))
+    assert card["who"] == "explain" and card["title"] == "Start Say why it failed on images run 4033?" and card["yes"] == "Start it"
+    assert card["because"] == "It asks you first because it was opened by someone outside the organization and it comes from a fork."
+    assert card["facts"][0] == "What happened: a run fails. It is by someone."
+    assert "can’t tell whose" in unknown["facts"][0]

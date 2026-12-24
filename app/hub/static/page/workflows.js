@@ -6,14 +6,15 @@ import { api, post, hash, useAct, useLoad, usePhone, MachineDiagram, SaveDialog,
 import { titleOf } from "./frame.js";
 import { FlowList, flowHref, running, refusedWords } from "./flowlist.js";
 import { AuthorPanel, useAuthors, changeCards } from "./flowauthor.js";
-import { Rows } from "./flowrows.js";
+import { Menu, Rows } from "./flowrows.js";
+import { NewFlow, useTriggers } from "./flowtriggers.js";
 import { Runs, TomlView } from "./flowruns.js";
 import { tryLoad, findRow, rowId, changes, revertUnit, load, looking, notices, factsOf, rowOfWhere, liveStates, exitsOf, childrenOf, stateKind, plural } from "./flowdef.js";
 import * as edit from "./flowedit.js";
 
 export function FlowsPage(props) {
   const q = props.query || {};
-  return q.name ? html`<${Editor} key=${`${q.name}:${q.scope || "org"}:${q.proposal || ""}`} ...${props} name=${q.name} scope=${q.scope || "org"} />` : html`<${FlowList} ...${props} />`;
+  return q.name ? html`<${Editor} key=${`${q.name}:${q.scope || "org"}:${q.proposal || ""}:${q.new || ""}:${q.copy || ""}`} ...${props} name=${q.name} scope=${q.scope || "org"} />` : html`<${FlowList} ...${props} />`;
 }
 
 let held = null; // what was copied, kept while the page lives: it can be pasted into another workflow
@@ -21,7 +22,7 @@ let held = null; // what was copied, kept while the page lives: it can be pasted
 function Editor({ name, scope, query, home, inter, reload }) {
   const [version, setVersion] = useState(null);
   const [said, setSaid] = useState(""); // here, so that "Saved as v2" outlives the reload of the saved version
-  const got = useLoad(() => api(`hub-workflows/${encodeURIComponent(name)}?${new URLSearchParams({ scope, ...(version === null ? {} : { version: String(version) }), ...(query.proposal ? { proposal: query.proposal } : {}) })}`), [name, scope, version]);
+  const got = useLoad(() => (query.new ? post(`hub-workflows/${encodeURIComponent(name)}/blank`, { copy: query.copy || null, proposal: query.proposal || null }) : null) || api(`hub-workflows/${encodeURIComponent(name)}?${new URLSearchParams({ scope, ...(version === null ? {} : { version: String(version) }), ...(query.proposal ? { proposal: query.proposal } : {}) })}`), [name, scope, version]);
   const v = got.data;
   if (!v) {
     return html`<div class="ow"><main class="ow-main"><a class="ow-back" href="#/workflows">Workflows</a><h1>${name}</h1>
@@ -38,6 +39,7 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
   const nodes = (home && home.tree && home.tree.nodes) || {};
   const [hist, setHist] = useState({ list: [base], at: 0 });
   const text = hist.list[hist.at];
+  const isNew = !!v.new;             // it doesn't exist until it is created: its first text can be saved as it is
   const dirty = text !== base;
   const read = useMemo(() => tryLoad(text), [text]);
   const last = useRef(null);       // the rows of the last text that could be read
@@ -63,6 +65,8 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
   const [proposing, setProposing] = useState(false);
   const [note, setNote] = useState("");
   const [repo, setRepo] = useState(null);
+  const [aside, setAside] = useState(""); // "copy" or "remove", open under the title
+  const triggers = useTriggers();
   const act = useAct();
   const dragging = useRef("");
   const typing = useRef({ field: null, at: 0 });
@@ -113,7 +117,7 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
   // --- what hubd says about this text, a moment after the last change ---
   const [checked, setChecked] = useState({ text: base, findings: v.findings, outline: v.outline });
   useEffect(() => {
-    if (text === base) { setChecked({ text, findings: v.findings, outline: v.outline }); return undefined; }
+    if (text === base && !isNew) { setChecked({ text, findings: v.findings, outline: v.outline }); return undefined; }
     let live = true;
     const timer = setTimeout(() => post(`hub-workflows/${encodeURIComponent(name)}/check`, { scope, text })
       .then((r) => { if (live) setChecked((old) => ({ text, findings: r.findings, outline: r.outline || old.outline })); })
@@ -211,18 +215,22 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
     return { head: `${newest.name}, the newest run: ${ev.moved === f.obj.to ? "taken" : "not taken"}.`, checks: x.checks, go: () => { setRun(newest.session_id); setView("runs"); } };
   };
 
-  const form = model && { model, vocab: V, outline, facts: facts && facts.facts, raw, setRaw, last: lastTime(),
+  const form = model && { model, vocab: V, outline, facts: facts && facts.facts, raw, setRaw, last: lastTime(), mine: !!v.mine,
     set: (key, value) => apply((t) => edit.setField(t, sel.replace(/^instr:/, "state:"), key, value), `${sel}:${key}`),
     note: (words) => apply((t) => edit.setNote(t, sel, words)),
     rename: (to) => apply((t) => (sel.startsWith("state:") ? edit.renameState(t, sel.slice(6), to) : edit.renameSession(t, sel, to))),
     editRaw: () => setRaw({ id: sel, text: edit.rowSource(model, sel), error: "" }),
     applyRaw: () => { try { const r = edit.setSource(text, raw.id, raw.text); push(r.text); setRaw(null); } catch (e) { setRaw({ ...raw, error: e.message }); } } };
+  const tr = triggers.data, off = !!tr && tr.paused_workflows.includes(name);
   const ctx = model && { model, vocab: V, outline, sel, open, setOpen, pick, form, menu, setMenu, items, marks, hl, facts: facts && facts.facts, picker, setPicker, dragging,
     removed: marked.filter((c) => !c.row), keep, undoMark: (key) => undoMarks([key]),
     canMove: (id, by) => edit.canMove(model, id, by), move: (id, by) => apply((t) => ({ ...edit.move(t, id, by), sel: undefined })),
     drop: (target) => { const id = dragging.current; dragging.current = ""; if (id && id !== target) apply((t) => ({ ...edit.moveTo(t, id, target), sel: undefined })); },
     addSession: (state, persona, workflow) => added(apply((t) => edit.addSession(t, state, persona, workflow))),
     addExit: (state, to) => added(apply((t) => edit.addExit(t, state, to))), addState: () => added(apply(edit.addState)), addStart: () => added(apply(edit.addStart)),
+    addTrigger: () => added(apply((t) => { const on = model.starts.filter((s) => !s.off), first = on.find((s) => ["issue", "pr", "run"].includes(s.obj.on)) || on[0], kind = first ? first.obj.on : ((outline && outline.starts) || [{}]).map((s) => s.on).find((k) => ["issue", "pr", "run"].includes(k)) || "issue";
+      return edit.addTrigger(t, kind === "run" ? "run.failed" : kind === "pr" ? "pr.opened" : "issue.opened", on.length > 1 ? first.obj.id || name : undefined); })),
+    pausedWords: tr && (tr.paused ? "all triggers are paused" : off ? "paused" : ""), pause: tr && !isNew && !tr.paused && model.triggers.length > 0 && { words: off ? "Resume" : "Pause", go: () => act.run(async () => { await post("triggers/pause", { workflow: name, paused: !off }); triggers.reload(); }) },
     writeStarts: () => added(apply((t) => edit.writeStarts(t, outline.starts))) };
 
   // --- what the author's panel says about the chosen row, with the changes it can make itself ---
@@ -261,15 +269,22 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
 
   // --- save and propose ---
   const onLatest = v.shown.v === v.latest;
-  const why = !dirty ? "Nothing is changed yet." : !current ? "The hub is checking it." : problems.length ? "A problem stops the save." : !onLatest ? `This is v${v.shown.v}: open v${v.latest}, the newest, and change that.` : "";
+  const why = !dirty && !isNew ? "Nothing is changed yet." : !current ? "The hub is checking it." : problems.length ? "A problem stops the save." : !onLatest ? `This is v${v.shown.v}: open v${v.latest}, the newest, and change that.` : "";
   const blocked = dirty && current && (problems.length > 0 || !onLatest);
-  const saveWords = `Save as v${v.latest + 1}…`;
+  const saveWords = isNew ? "Create it…" : `Save as v${v.latest + 1}…`;
   const startSave = () => { if (!why) setSaving(true); };
   const save = () => act.run(async () => {
+    if (isNew) {
+      await post(`hub-workflows/${encodeURIComponent(name)}/create`, { text, note: note || null });
+      setSaving(false); setNote("");
+      location.hash = flowHref(name);
+      return;
+    }
     const r = await post(`hub-workflows/${encodeURIComponent(name)}/save`, { scope, text, base_version: v.latest, note: note || null });
     setSaving(false); setNote(""); setSaid(`Saved as v${r.saved.v} for ${refusedWords(scope)}. Sessions take it at their next move.`);
     setVersion(null); await refresh();
   });
+  const drop = () => act.run(async () => { await post(`hub-workflows/${encodeURIComponent(name)}/remove`, {}); location.hash = "#/workflows"; });
   const propose = () => act.run(async () => {
     const r = await post(`hub-workflows/${encodeURIComponent(name)}/propose`, { scope, text, note, session: run || (v.sessions[0] && v.sessions[0].session_id) || undefined });
     setProposing(false); setNote(""); setSaid(`Sent to Needs you as ${r.decision.id}: approving it there saves it.`); reload();
@@ -284,19 +299,23 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
   return html`<div class="ow oe" data-dock=${dock ? "true" : "false"}><div class="ow-content oe-content">
     <div class="oe-bartop">
       <div class="oe-title"><a class="oe-back" href="#/workflows">Workflows</a><h1>${name}</h1>
-        <select class="oe-select" aria-label="Version" value=${String(v.shown.v)} onChange=${(e) => { if (!dirty || window.confirm("Leave your unsaved changes?")) setVersion(Number(e.target.value)); else e.target.value = String(v.shown.v); }}>
+        ${isNew ? html`<span class="ow-small ow-soft">New. It doesn’t exist until you create it.</span>` : html`<select class="oe-select" aria-label="Version" value=${String(v.shown.v)} onChange=${(e) => { if (!dirty || window.confirm("Leave your unsaved changes?")) setVersion(Number(e.target.value)); else e.target.value = String(v.shown.v); }}>
           ${v.versions.map((x) => html`<option value=${String(x.v)} selected=${x.v === v.shown.v}>v${x.v}${x.default ? " · the file" : x.who ? ` · by ${x.who}` : ""}${x.v === v.latest ? " · newest" : ""}</option>`)}
           ${!v.versions.length && html`<option value="0">no override yet: starts from v${v.shown.from}</option>`}</select>
         <select class="oe-select" aria-label="Where it applies" value=${scope} onChange=${(e) => { const s = e.target.value; e.target.value = scope; if (s === "+") setRepo(""); else location.hash = flowHref(name, s === "org" ? {} : { scope: s }); }}>
           ${scopes.map((s) => html`<option value=${s} selected=${s === scope}>${s === "org" ? "Every repository" : `${refusedWords(s)}, its own version`}</option>`)}<option value="+">Another repository…</option></select>
+        <${Menu} label=${`Copy or remove ${name}`} open=${menu === "flow"} setOpen=${(o) => setMenu(o ? "flow" : "")} items=${() => [["Make a copy…", () => setAside("copy")], [v.mine ? "Remove it…" : "Remove it (it comes with the hub)", () => setAside("remove"), !v.mine]]} />`}
         ${repo !== null && html`<form class="fl-repo" onSubmit=${(e) => { e.preventDefault(); if (repo.trim()) location.hash = flowHref(name, { scope: `GlassineOS__${repo.trim()}` }); }}>
           <input class="oe-input" aria-label="Repository to override for" placeholder="Repository, for example boot" autofocus value=${repo} onInput=${(e) => setRepo(e.target.value)} />
           <button class="oe-btn" type="submit" disabled=${!repo.trim()}>Open</button><button class="oe-btn" type="button" onClick=${() => setRepo(null)}>Cancel</button></form>`}
-        <span class="ow-small ow-soft">${v.in_use.scope === scope && v.in_use.v === v.shown.v ? "In use. " : ""}${plural(v.running, "session")} ${v.running === 1 ? "runs" : "run"} it now.</span></div>
+        ${!isNew && html`<span class="ow-small ow-soft">${v.in_use.scope === scope && v.in_use.v === v.shown.v ? "In use. " : ""}${plural(v.running, "session")} ${v.running === 1 ? "runs" : "run"} it now.</span>`}</div>
       <div class="oe-tools">
         <div class="oe-history" role="group" aria-label="History"><button type="button" onClick=${() => step(-1)} disabled=${!hist.at}><i aria-hidden="true">↶</i>Undo</button><button type="button" onClick=${() => step(1)} disabled=${hist.at >= hist.list.length - 1}><i aria-hidden="true">↷</i>Redo</button></div>
         <div class="ow-seg" role="group" aria-label="View">${views.map(([k, words]) => html`<button type="button" key=${k} aria-pressed=${view === k ? "true" : "false"} onClick=${() => setView(k)}>${words}</button>`)}</div>
         <div class="oe-save"><button class="ow-btn" type="button" data-main=${why ? "false" : "true"} disabled=${!!why} aria-describedby="oe-why" onClick=${startSave}>${saveWords}</button></div></div>
+      ${aside === "copy" && html`<${NewFlow} names=${V.workflows} from=${name} flowHref=${flowHref} onClose=${() => setAside("")} />`}
+      ${aside === "remove" && html`<div class="oe-dirty" role="alertdialog" aria-label=${`Remove ${name}`}><b>Remove ${name}?</b><span>Its buttons and triggers go. The hub keeps its versions aside.</span>
+        <button class="oe-btn" type="button" data-revert="true" disabled=${act.busy} onClick=${drop}>Remove it</button><button class="oe-btn" type="button" onClick=${() => setAside("")}>Keep it</button>${act.error && html`<p class="fr-err" role="alert">${act.error}</p>`}</div>`}
       ${dirty && html`<div class="oe-dirty" role="status"><b>Unsaved changes</b><span>${changed.length ? plural(changed.length, "change") : "The text changed"}</span>
         <button class="oe-btn" type="button" onClick=${() => { push(base); setFrom(from && { ...from }); setSel(""); }}>Discard</button>
         <button class="oe-btn" type="button" onClick=${() => { setProposing(true); }}>Propose it…</button>
@@ -327,12 +346,12 @@ function Loaded({ v, error, refresh, setVersion, said, setSaid, name, scope, que
             onPick=${(s) => { const id = s.exit && m ? rowId(m.byId.get(s.state).exits.filter((x) => !x.off)[s.exit - 1]) : `state:${s.state}`; reveal([id], true); }} /></div>`
           : html`<p>The text doesn’t parse, so there is no diagram.</p>`)}
       </main>
-      <${AuthorPanel} name=${name} scope=${scope} authors=${authors} nodes=${nodes} inter=${inter} reload=${reload} dirty=${dirty} dock=${dock} setDock=${setDock} count=${count} offer=${offer} notices=${broken}
+      <${AuthorPanel} name=${name} isNew=${isNew} scope=${scope} authors=${authors} nodes=${nodes} inter=${inter} reload=${reload} dirty=${dirty} dock=${dock} setDock=${setDock} count=${count} offer=${offer} notices=${broken}
         here=${{ name: look.name, text: look.text, drop: sel ? () => { setSel(""); setRaw(null); } : null, suggestions }}
         save=${html`<button class="ow-btn oe-docksave" type="button" data-main=${why ? "false" : "true"} disabled=${!!why} aria-label=${saveWords} title=${why} onClick=${startSave}>Save</button>`} />
     </div></div>
     ${(saving || proposing) && html`<div class="hub-old">
-      ${saving && html`<${SaveDialog} name=${name} scope=${scope} next=${v.latest + 1} latest=${v.latest} text=${text} marks=${marksFound} running=${v.running} note=${note} setNote=${setNote} busy=${act.busy} error=${act.error} onSave=${save} onClose=${() => setSaving(false)} />`}
+      ${saving && html`<${SaveDialog} isNew=${isNew} name=${name} scope=${scope} next=${v.latest + 1} latest=${v.latest} text=${text} marks=${marksFound} running=${v.running} note=${note} setNote=${setNote} busy=${act.busy} error=${act.error} onSave=${save} onClose=${() => setSaving(false)} />`}
       ${proposing && html`<${ProposeDialog} name=${name} scope=${scope} note=${note} setNote=${setNote} findings=${findings} busy=${act.busy} error=${act.error} onSend=${propose} onClose=${() => setProposing(false)} />`}</div>`}
   </div>`;
 }

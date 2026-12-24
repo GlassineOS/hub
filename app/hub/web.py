@@ -690,13 +690,27 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
     wf_steps = {"check": ("text", "scope"), "diff": ("scope", "from", "text"), "replay": ("text", "session"),
                 "save": ("scope", "text", "base_version", "note"), "propose": ("scope", "text", "note", "session"),
                 "reorder": ("text", "state", "place", "by"), "start": ("text", "place", "start", "scope"),
-                "entry": ("text", "state", "entry", "prompt", "scope"), "run": ("session",)}
+                "entry": ("text", "state", "entry", "prompt", "scope"), "run": ("session",),
+                "create": ("text", "note"), "remove": (), "blank": ("copy", "proposal")}
 
     async def wf_step(r, b, token):
         step = p(r, "step")
         if step not in wf_steps:
             raise BadRequest(f"unknown step: {step}")
         return relay(await hubd.call(op=f"workflow.{step}", token=token, name=p(r, "name"), **{k: b[k] for k in wf_steps[step] if k in b}))
+
+    # 012 FR-116, FR-117: what waits, and pausing, starting and dropping it. The maintainer's, as a save is.
+    async def trigger_view(_r, _b, token):
+        return relay(await hubd.call(op="trigger.view", token=token))
+
+    async def trigger_pause(_r, b, token):
+        return relay(await hubd.call(op="trigger.pause", token=token, workflow=b.get("workflow"), paused=b.get("paused")))
+
+    async def trigger_move(r, _b, token):
+        move = p(r, "move")
+        if move not in ("start", "drop"):
+            raise BadRequest(f"unknown move: {move}")
+        return relay(await hubd.call(op=f"trigger.{move}", token=token, id=p(r, "id")))
 
     # --- the personas' GitHub Apps (FR-032): the page relays, hubd holds the nonce, the code exchange and the key ---------
     async def apps_list(_r, _b, token):
@@ -808,6 +822,9 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/agents/{step}", api(agent_step), methods=["POST"]),
         Route("/api/hub-workflows", api(wf_list)),
         Route("/api/workflow-authors", api(wf_authors)),
+        Route("/api/triggers", api(trigger_view)),
+        Route("/api/triggers/pause", api(trigger_pause), methods=["POST"]),
+        Route("/api/triggers/{id}/{move}", api(trigger_move), methods=["POST"]),
         Route("/api/hub-workflows/{name}", api(wf_get)),
         Route("/api/hub-workflows/{name}/{step}", api(wf_step), methods=["POST"]),
         Route("/api/machines/{name}", api(machine_get)),

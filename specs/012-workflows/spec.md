@@ -470,6 +470,54 @@ number, as in "Launch (005) FR-012".
 - **FR-105**: The Workflows page is reached from the primary navigation, and lists each workflow's starts by
   kind of item.
 
+#### Triggers
+
+- **FR-110**: A workflow names its triggers: what starts it without a person pressing a start (FR-100). A trigger names
+  one or more events, the start it uses, and optionally the repositories it is limited to and labels of which the item
+  carries at least one. A workflow without triggers is started by a person, or by a workflow that runs it (FR-040).
+- **FR-111**: The events are: an issue opened, closed, labelled or commented on; a pull request opened, updated with new
+  commits, labelled, commented on, approved, sent back with requested changes, merged or closed; its checks failed or
+  passed; a workflow run failed or succeeded; and **an agent asks**. The checks refuse an event whose kind of item isn't
+  the start's, and a start that doesn't exist.
+- **FR-112**: Triggers are part of the definition: versioned, overridable per repository, shown in a change's diff. Saving a
+  version that adds a trigger, or widens one, MUST be confirmed by the maintainer and say what will start by itself. No
+  workflow the hub ships with has an event trigger.
+- **FR-113**: An event starts something only when it came after the version with its trigger was saved. One event starts one
+  trigger's work at most once, across restarts of the hub.
+- **FR-114**: A trigger starts nothing by itself, and asks the maintainer in Needs you instead, when: the item was opened by
+  someone outside the organization, or the event was caused by one; the pull request or the run comes from a fork; who it
+  was can't be told; or the workflow starts with full access. The card says what would start, on what, whose item it is and
+  why it asks. The organization's members and the hub's own Apps count as inside.
+- **FR-115**: What a workflow did MUST NOT trigger that workflow again: an event caused by a session of the workflow, or by one
+  under it, starts nothing. A trigger also starts nothing on an item a session of that workflow is working on; it is looked at
+  once more when that session ends. Each trigger starts at most a fixed number of times per item and day, and all together at most a fixed number a day, then they ask.
+- **FR-116**: At most a fixed number of triggered sessions run at once. The others wait in a queue that survives a restart of
+  the hub, in order; one whose item was closed, merged or changed so that the trigger no longer holds is dropped. The
+  Workflows page shows what waits, and the maintainer can start or drop it.
+- **FR-117**: The maintainer can pause all triggers, or one workflow's, at once and without a new version. Pausing stops nothing
+  that runs. What happens while paused starts nothing later.
+- **FR-118**: A session MAY start a workflow that has the event "an agent asks", on an item in the organization. It starts by
+  itself only when the workflow's grant is within the session's own and none of FR-114 holds; otherwise it asks as any
+  request to start does. The started session is its own, not a managed one, and records who asked.
+- **FR-119**: A triggered start is held to the rules of a press: an item another session holds (FR-104), pull requests from
+  forks, one session per repository. The session records its trigger and event, and shows them as its origin.
+
+#### Nesting and who carries it out
+
+- **FR-120**: A state runs other workflows (FR-040). What it hands in is `with` and the prompt; what comes back is `returns`. The
+  persona is only who carries the workflow out: an entry that names none gets the called workflow's first persona.
+- **FR-121**: The checks refuse a workflow that runs itself, directly or through the workflows it runs.
+
+#### New workflows
+
+- **FR-125**: The maintainer can create a workflow, from nothing or as a copy of another. It passes the same checks as any
+  definition, names its own launch (FR-100), and is the maintainer's: unlike a workflow the hub ships with, its launch can be
+  changed later. Saving confirms sensitive capabilities as FR-024 says.
+- **FR-126**: The workflow author can draft a new workflow. It exists once the maintainer approves the draft.
+- **FR-127**: The maintainer can remove a workflow they created, unless a session of it runs or another workflow runs it. Its
+  versions are kept, so sessions that ran on it can still be read, and its name isn't given again to a different one
+  without saying so.
+
 #### Cost
 
 - **FR-090**: The hub measures and shows per piece of work: the sessions that ran at once, judge calls, tokens and
@@ -483,6 +531,7 @@ number, as in "Launch (005) FR-012".
 - **Exit**: a possible move from a state, with who decides, `when`, `requires`, `on`, `move` and `approve`.
 - **Start**: a way to begin a workflow from an item: its kind of item, label, summary, starting state, lead
   flag, prompt, and what it does when an instance holds the item.
+- **Trigger**: an event, or an agent asking, that uses a start of the workflow without a person pressing it.
 - **Instance**: a session's machine: its workflow version, current state, counters and history.
 - **Grant**: the capabilities a state allows; the effective grant adds those of its parents.
 - **Managed session**: a session a state started, with its owner, the prompt its entry gives it, context, and what it returns.
@@ -523,6 +572,8 @@ from a branch to merge-ready, with the cost measurements (FR-090).
 - **SC-003**: A move happens within ten seconds of the session signal that makes it hold, judge time included;
   for a change feed signal, within ten seconds of the hub learning of the change.
 - **SC-004**: A loop between two states ends at the count the definition sets, in every test.
+- **SC-006**: In every test, an event by an outsider, on a fork, or of unknown origin starts nothing without a yes.
+- **SC-007**: In every test, a workflow's own changes never start it again, and one event never starts it twice.
 - **SC-005**: Evaluations run only on matching signals: a session with no matching signal costs no judge call.
 
 ## Assumptions

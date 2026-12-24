@@ -437,8 +437,8 @@ class Managed:
         try:  # only one in force there: a start an override or a later version took out doesn't run on its old definition
             action = self.agents.library.action(m.workflow, repo)
         except AgentError as e:
-            raise ManagedStuck(f"no action runs {m.workflow} as {m.persona}: {e}") from None
-        if action.get("workflow") != m.workflow or m.persona not in action["personas"]:
+            raise ManagedStuck(f"no action runs {m.workflow}: {e}") from None
+        if action.get("workflow") != m.workflow or (m.persona and m.persona not in action["personas"]):
             raise ManagedStuck(f"no action runs {m.workflow} as {m.persona}")
         return action
 
@@ -757,7 +757,7 @@ class Managed:
                 self._spawn(self._nudge(child, NEW_ROUND_WORDS))
                 resumed = child
         if resumed is None:
-            config = self.agents.defaults(action["id"], item[0], item[1], persona=m.persona)
+            config = self.agents.defaults(action["id"], item[0], item[1], persona=self.agents.library.persona_of(m))
             for key in ("tools", "hub_tools"):
                 config[key] = [t for t in config[key] if t in getattr(capped, key)]
             if "github" in config:
@@ -880,7 +880,7 @@ class Managed:
             note = f"{m.name} starts by itself; it hasn't started yet, and the hub tries again on your workflow's next signals."
         if m.start == "auto" and not names:
             note += " Don't start it or do its work."
-        return {"entry": m.name, "persona": m.persona, "starts": "on request" if m.start == "on-request" else "by itself",
+        return {"entry": m.name, "persona": self.agents.library.persona_of(m), "starts": "on request" if m.start == "on-request" else "by itself",
                 "when": when or None, "sessions": rows, "note": note}
 
     async def request_start(self, scope: dict, entry, item=None) -> dict:
@@ -930,7 +930,7 @@ class Managed:
             # the session above may approve only what it holds itself (FR-051): it goes to you
             why, above = f"{above[0]}, above it, doesn't hold that much itself, so it asks you", None
         about = f" for GlassineOS/{item}" if item else ""
-        evidence = f"{owner}'s state {path_of(inst.definition(), inst.state)} manages {entry} ({m.persona} on {m.workflow}), " \
+        evidence = f"{owner}'s state {path_of(inst.definition(), inst.state)} manages {entry} ({self.agents.library.persona_of(m)} on {m.workflow}), " \
                    f"whose grant holds more than {owner}'s: {_words(extra)}." + (f" It asks to start it for GlassineOS/{item}." if item else "") \
                    + (f" {holder} holds that item now, so even approved, {entry} doesn't start while it does." if holder else "")
         proposal = (f"Let {entry} run with that much for GlassineOS/{item} only." if item

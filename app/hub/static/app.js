@@ -10,6 +10,7 @@ import { RoadmapPage } from "./page/roadmap.js";
 import { KnowledgePage } from "./page/knowledge.js";
 import { FlowsPage } from "./page/workflows.js";
 import { AgentsPage } from "./page/agents.js";
+import { eventWords } from "./page/flowdef.js";
 
 class ApiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
@@ -2423,6 +2424,7 @@ const byWords = (by) => (by === "you" ? "you" : by === STEWARD ? "the Steward" :
 // 004 FR-002: where and why it was started, from its Launch record (005 FR-010).
 function originWords(a) {
   const o = a.origin;
+  if (o && o.kind === "trigger") return o.event === "agent" ? `started by the workflow ${o.workflow}, as ${byWords(a.started_by || "an agent")} asked` : `started by itself, by the workflow ${o.workflow}: ${eventWords(o.event)}`;
   if (!o && a.started_by) return `started by ${byWords(a.started_by)}`;
   if (!o) return "started before origins were kept";
   const f = o.from || {};
@@ -3270,23 +3272,23 @@ function receivesPreview(on, prompt) {
 }
 
 
-function SaveDialog({ name, scope, next, latest, text, marks, running, note, setNote, busy, error, onSave, onClose }) {
+function SaveDialog({ isNew, name, scope, next, latest, text, marks, running, note, setNote, busy, error, onSave, onClose }) {
   const ref = useRef();
   useModal(ref);
-  const diff = useLoad(() => post(`hub-workflows/${encodeURIComponent(name)}/diff`, { scope, from: latest, text }), [text]);
+  const diff = useLoad(() => (isNew ? Promise.resolve({ rows: [] }) : post(`hub-workflows/${encodeURIComponent(name)}/diff`, { scope, from: latest, text })), [text]);
   const changed = diff.data && diff.data.rows ? diff.data.rows.filter((r) => r.kind !== "same") : [];
   return html`<dialog ref=${ref} class="il-dialog wfconfirm" aria-labelledby="wfs-t" onClose=${onClose}>
-    <div class="il-dialog__head"><span class="il-label">Save a workflow</span><h2 class="il-dialog__title" id="wfs-t">Save ${name} as v${next} for ${scopeWords(scope)}?</h2></div>
+    <div class="il-dialog__head"><span class="il-label">${isNew ? "New workflow" : "Save a workflow"}</span><h2 class="il-dialog__title" id="wfs-t">${isNew ? `Create ${name}?` : `Save ${name} as v${next} for ${scopeWords(scope)}?`}</h2></div>
     <div class="il-dialog__body stack">
-      <p class="small">${scope === "org" ? `It replaces v${latest} for every repository without its own override.` : `It replaces v${latest} of this repository’s override.`} v${latest} stays as it was: a version never changes.</p>
+      <p class="small">${isNew ? "Its buttons and triggers work in every repository as soon as you create it." : html`${scope === "org" ? `It replaces v${latest} for every repository without its own override.` : `It replaces v${latest} of this repository’s override.`} v${latest} stays as it was: a version never changes.`}</p>
       ${diff.data && (diff.data.starts || []).some((r) => r.kind !== "same") && html`<ul class="stack tight small" aria-label="Starts that change">${diff.data.starts.filter((r) => r.kind !== "same").map((r) => html`<li>start ${r.label} (${r.on}) · ${r.kind}${r.fields.length ? `: ${r.fields.join(", ")}` : ""}${r.fields.includes("prompt") ? " · the prompt needs no confirm" : ""}</li>`)}</ul>`}
-      ${diff.data ? html`<ul class="stack tight small">${changed.slice(0, 12).map((r) => html`<li>${r.exit ? `${r.state}: exit ${r.exit} → ${r.to}` : r.state} · ${r.kind}${r.fields.length ? `: ${r.fields.join(", ")}` : ""}</li>`)}${changed.length > 12 && html`<li>and ${changed.length - 12} more</li>`}${!changed.length && html`<li>The outline is the same; only the text changes.</li>`}</ul>` : html`<p class="small soft">Reading what changes…</p>`}
-      <${Sensitive} marks=${marks.map((m) => ({ ...m, new: true }))} intro="It grants" />
-      <p class="small">${count(running, "session")} run ${name} now. Each takes v${next} at its next move, and keeps its own version until then. One in a state v${next} doesn’t have stays on its version until you move it by hand. Saving it is the approval: nothing asks again.</p>
+      ${isNew ? null : diff.data ? html`<ul class="stack tight small">${changed.slice(0, 12).map((r) => html`<li>${r.exit ? `${r.state}: exit ${r.exit} → ${r.to}` : r.state} · ${r.kind}${r.fields.length ? `: ${r.fields.join(", ")}` : ""}</li>`)}${changed.length > 12 && html`<li>and ${changed.length - 12} more</li>`}${!changed.length && html`<li>The outline is the same; only the text changes.</li>`}</ul>` : html`<p class="small soft">Reading what changes…</p>`}
+      <${Sensitive} marks=${marks.map((m) => ({ ...m, new: true }))} intro="It grants or starts" />
+      ${!isNew && html`<p class="small">${count(running, "session")} run ${name} now. Each takes v${next} at its next move, and keeps its own version until then. One in a state v${next} doesn’t have stays on its version until you move it by hand. Saving it is the approval: nothing asks again.</p>`}
       <label class="stack tight small"><span class="eyebrow">What it’s for (kept with the version)</span><input value=${note} onInput=${(e) => setNote(e.target.value)} /></label>
       <${Err} text=${error || diff.error} /></div>
     <div class="il-dialog__actions"><button type="button" class="il-btn" disabled=${busy} onClick=${onClose}>Keep editing</button>
-      <button type="button" class="il-btn il-btn--primary" disabled=${busy} onClick=${onSave}>Save v${next}${marks.length ? `, with ${count(marks.length, "marked item")}` : ""}</button></div>
+      <button type="button" class="il-btn il-btn--primary" disabled=${busy} onClick=${onSave}>${isNew ? "Create it" : `Save v${next}`}${marks.length ? `, with ${count(marks.length, "marked item")}` : ""}</button></div>
   </dialog>`;
 }
 
@@ -3345,7 +3347,7 @@ function WorkflowChangeCard({ d, onChanged, where }) {
       ${why && html`<p class="il-btn-reason" id=${`wcw-${d.id}`}>${why}</p>`}
       <div class="row" style="gap: 8px">
         <button type="button" class="il-btn il-btn--primary" aria-disabled=${why ? "true" : "false"} aria-describedby=${why ? `wcw-${d.id}` : undefined} disabled=${act.busy} onClick=${() => { if (!why) send("approve", { words: words || null }); }}>Approve and save${sens.length ? `, with ${sens.length} sensitive` : ""}</button>
-        <a class="il-btn" href=${hash(`workflows/${s.workflow}`, { scope: s.scope === "org" ? "" : s.scope, proposal: d.id })}>Open in the editor</a>
+        <a class="il-btn" href=${hash(`workflows/${s.workflow}`, { scope: s.scope === "org" ? "" : s.scope, proposal: d.id, ...(s.new ? { new: "1" } : {}) })}>Open in the editor</a>
         <button type="button" class="il-btn" disabled=${act.busy} onClick=${() => send("deny", { why: words || null, changes: true })}>Ask for changes</button>
         <button type="button" class="il-btn" disabled=${act.busy} onClick=${() => send("deny", { why: words || null })}>Discard</button></div></div>`}
     <${Err} text=${act.error} /></article>`;

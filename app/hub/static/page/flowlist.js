@@ -6,6 +6,7 @@ import { api, hash, count, useLoad, costLine } from "../app.js";
 import { Face, liveOf, sessionHref, titleOf, waitingOf, whoOf } from "./frame.js";
 import { AuthorBuddy, changeCards, useAuthors } from "./flowauthor.js";
 import { plural } from "./flowdef.js";
+import { NewFlow, Triggers, useTriggers } from "./flowtriggers.js";
 
 const PLACES = [["From an issue", ["issue"]], ["From a pull request", ["pr"]], ["From a run", ["run"]], ["From a repository", ["repo"]], ["From the project", ["project", "knowledge", "notes"]]];
 export const OUT = { pr: "A draft pull request", comment: "A comment", labels: "Labels for you to apply", findings: "Findings", drafts: "Draft issues", report: "A report", notes: "Note changes for you to apply", none: "Yours to steer" };
@@ -63,7 +64,9 @@ export function FlowList({ home, inter, reload }) {
   const got = useLoad(() => api("hub-workflows"), []);
   const costs = useLoad(() => api("machine-costs"), []);
   const authors = useAuthors();
+  const triggers = useTriggers();
   const [find, setFind] = useState("");
+  const [making, setMaking] = useState(false);
   const rows = (got.data && got.data.workflows) || [];
   const nodes = (home && home.tree && home.tree.nodes) || {};
   const costOf = Object.fromEntries(((costs.data && costs.data.workflows) || []).map((c) => [c.workflow, costLine(c)]));
@@ -89,13 +92,16 @@ export function FlowList({ home, inter, reload }) {
 
   return html`<div class="ow fl"><main class="ow-main">
     <div class="ow-head"><div><h1>Workflows</h1>${got.data && html`<p class="ow-soft">${plural(starts, "way")} to start a workflow. ${busy ? `${plural(busy, "session")} ${busy === 1 ? "runs" : "run"} on them now.` : "Nothing runs on them now."}</p>`}</div>
-      <input class="ow-find" type="search" aria-label="Find a workflow, a step or the work in it" placeholder="Find" value=${find} onInput=${(e) => setFind(e.target.value)} /></div>
+      <div class="fl-headright"><button class="ow-btn" type="button" aria-expanded=${making ? "true" : "false"} disabled=${!got.data} onClick=${() => setMaking(!making)}>New workflow</button>
+      <input class="ow-find" type="search" aria-label="Find a workflow, a step or the work in it" placeholder="Find" value=${find} onInput=${(e) => setFind(e.target.value)} /></div></div>
+    ${making && html`<${NewFlow} names=${rows.map((w) => w.name)} flowHref=${flowHref} onClose=${() => setMaking(false)} />`}
     <${AuthorBuddy} authors=${authors} nodes=${nodes} inter=${inter} />
     ${got.error && html`<p class="fr-err" role="alert">The workflows can't be read: ${got.error} <button class="ow-back" onClick=${got.reload}>Try again</button></p>`}
     ${!got.data && !got.error && html`<p class="ow-soft">Loading…</p>`}
     ${refused.length > 0 && html`<ul class="fl-refused" aria-label="Versions not in use">${refused.map((r) => html`<li class="fr-err"><a href=${flowHref(r.name, r.scope === "org" ? {} : { scope: r.scope })}>${r.name}</a> is not in use for ${refusedWords(r.scope)}: ${r.why}</li>`)}</ul>`}
     ${got.data && q && !all.length && html`<p role="status">Nothing matches. <button class="ow-back" onClick=${() => setFind("")}>Show everything</button></p>`}
-    ${columns.length > 0 && html`<section class="of-starts" aria-label="Where a workflow starts">${columns.map((c) => html`<div key=${c.name}><h2>${c.name}</h2>
+    ${got.data && html`<${Triggers} got=${triggers} rows=${rows} hit=${hit} flowHref=${flowHref} />`}
+    ${columns.length > 0 && html`<section class="of-starts" aria-label="Buttons that start a workflow">${columns.map((c) => html`<div key=${c.name}><h2>${c.name}</h2>
       ${c.rows.map(({ w, s, first }) => { const n = first ? running(nodes, w.name).length : 0, waits = first && changes.some((x) => x.detail.scope.workflow === w.name);
         return html`<a class="of-start" key=${s.id} href=${flowHref(w.name)}><span><b>${s.label}</b>${n > 0 && html`<em>${n} running</em>`}</span><small>${OUT[s.result] || s.result}${s.lead ? " · leads the work" : ""}</small>${waits && html`<span><em data-waits="true">change waits</em></span>`}</a>`; })}</div>`)}</section>`}
     ${long.length > 0 && html`<section class="ow-group"><h2>Several steps</h2>${long.map((w) => html`<${Flow} key=${w.name} w=${w} initial=${initialOf(w)} work=${running(nodes, w.name)} inter=${inter} about=${extra(w)} />`)}</section>`}
@@ -103,7 +109,7 @@ export function FlowList({ home, inter, reload }) {
       ${running(nodes, w.name).map((n) => html`<${WorkAt} key=${n.name} n=${n} inter=${inter} />`)}</div>`)}</div></section>`}
     ${all.length > 0 && html`<details class="ow-loose" open=${!!q}><summary>Every workflow · ${count(all.length, "workflow")}</summary>
       <p class="ow-soft">A version you save is never changed after; a session takes the newest at its next move. A repository can have its own override. A workflow without starts runs only under another one.</p>
-      <ul class="fl-all">${all.map((w) => html`<li key=${w.name}><a class="of-title ow-mono" href=${flowHref(w.name)}>${w.name}</a>${w.managed_only && html`<span class="ow-tag" data-tone="soft">runs only under another</span>`}
+      <ul class="fl-all">${all.map((w) => html`<li key=${w.name}><a class="of-title ow-mono" href=${flowHref(w.name)}>${w.name}</a>${w.mine && html`<span class="ow-tag" data-tone="soft">yours</span>`}${w.managed_only && html`<span class="ow-tag" data-tone="soft">runs only under another</span>`}
         ${w.overrides.map((o) => html`<a class="ow-small" href=${flowHref(w.name, { scope: o.scope })}>${o.repo} v${o.v}</a>`)}${extra(w)}</li>`)}</ul></details>`}
   </main></div>`;
 }

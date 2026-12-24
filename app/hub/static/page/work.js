@@ -4,9 +4,13 @@ import { html, useState, useEffect, useRef } from "../vendor/preact-htm.js";
 import { count, hash, launch, post, useAct, useLoad, api, Md, SessionView, TerminalView, ScreenDialog, askWhy, needsYou, STEWARD } from "../app.js";
 import { Face, WAITING, doing, forWords, liveOf, pieceHref, sessionHref, titleOf, waitingOf, whoOf } from "./frame.js";
 import { askedOf } from "./ask.js";
+import { eventWords } from "./flowdef.js";
 
 const FROM = { from: { view: "Overview" } };
 export const itemHref = (i) => hash("work", { tab: i.kind === "pr" ? "prs" : "issues", at: i.repo, item: i.number });
+
+// What a trigger started says so (spec 012 FR-119).
+export const byTrigger = (node) => { const o = node.origin; return o && o.kind === "trigger" ? (o.event === "agent" ? `started because ${node.started_by && node.started_by !== "you" ? node.started_by : "an agent"} asked` : `started by itself: ${eventWords(o.event)}`) : ""; };
 
 // How an issue or pull request stands: a tone and the words that say the same.
 export function standing(i) {
@@ -187,7 +191,7 @@ export function Chat({ node, session, inter, asks, reload, extra, terminal, wher
   const ended = node.live === "ended" || node.live === "stopped";
   return html`<section class="ow-chat" aria-label=${`${whoOf(node)}, ${titleOf(node)}`}>
     <div class="ow-chathead"><${Face} node=${cards.length ? { ...node, cards: 1 } : node} />
-      <div><h2>${whoOf(node)}</h2><p class="ow-small ow-soft">${[...refs, cards.length ? WAITING : doing(node), forWords(node.seconds)].join(" · ")}</p></div>
+      <div><h2>${whoOf(node)}</h2><p class="ow-small ow-soft">${[...refs, cards.length ? WAITING : doing(node), forWords(node.seconds)].join(" · ")}${byTrigger(node) && html` · <a href=${hash(`workflows/${encodeURIComponent(node.origin.workflow)}`)}>${byTrigger(node)}</a>`}</p></div>
       ${node.persona && html`<div class="ow-seg" role="group" aria-label="Show as"><button aria-pressed=${chat ? "true" : "false"} onClick=${() => setMode("chat")}>Chat</button><button aria-pressed=${chat ? "false" : "true"} onClick=${() => setMode("terminal")}>Terminal</button></div>`}</div>
     ${extra}
     ${chat ? html`<div class="ow-log">
