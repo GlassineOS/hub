@@ -273,6 +273,26 @@ def example_triggers(real, hubd):
                                     "says": "Start Say why it failed (explain-failed-runs) on images#4033?"}, "A trigger doesn't start this by itself.")
 
 
+def example_problems(real):
+    """Three reports: one the Steward put to the maintainer, one with the Workflow author, one just in; and a closed one."""
+    def one(n, title, tool, session, workflow, repo, number, tried, said, needs, minutes, **more):
+        return {"id": f"p-{n:08x}", "session": session, "session_id": "example", "persona": "ci-fixer", "workflow": workflow, "state": "work", "repo": repo, "number": number,
+                "kind": "permission", "title": title, "tool": tool, "tried": tried, "said": said, "needs": needs, "blocking": False, "at": NOW - minutes * MIN, "status": "open", "outcome": None,
+                "note": None, "ref": None, "by": None, "answered": None, "card": None, "read_at": None, "maintainer": None, "carded": False, **more}
+    rerun = one(1, "The CI fixer can't rerun the job it fixed", "rerun", "images-177", "pr-fix-checks", "images", 177, "Rerun the failed job of images run 4007 after the fix was pushed.",
+                "this session can't use rerun", "To rerun failed jobs of the pull request it works on.", 9, blocking=True)
+    card = real.decisions.problem_request({"problem": rerun["id"], "title": rerun["title"], "session": rerun["session"], "repo": "images", "number": 177, "blocking": True,
+        "question": "May the CI fixer rerun failed jobs of the pull request it works on?",
+        "proposal": "I'd ask the Workflow author to add that one right to pr-fix-checks. It reruns only what already ran, on its own pull request."}, "The Steward asks you about a reported problem.", "steward")
+    rerun.update(status="person", card=card["id"], read_at=NOW - 8 * MIN)
+    real.problems.data["problems"] = [rerun,
+        one(2, "The QA step asks for a check this repository doesn't have", "request_move", "docs-61", "implementor", "docs", 61, "Move on to review with every check green.",
+            "pr.checks is not known: the repository runs no checks", "A way on for repositories without checks.", 40, status="author", read_at=NOW - 30 * MIN),
+        one(3, "The code search finds nothing in a repository made today", "code_search", "researcher-search", "research", None, None, "Search for the index format.", "No matches.", "New repositories in the index.", 3),
+        one(4, "May not merge", "merge_pr", "ui-96-review", "pr-review", "ui", 96, "Merge the pull request.", "this session can't use merge_pr", "To merge.", 300,
+            status="closed", outcome="declined", note="Merging waits for the maintainer. Say in your result that it is ready.", by="steward", answered=NOW - 280 * MIN, read_at=NOW - 290 * MIN)]
+
+
 class Synced:
     def __init__(self, store=None):
         self.store = store
@@ -340,6 +360,8 @@ def build(work: Path | None, empty: bool, port: int, with_board: str = "", folde
         example_workflows(real, hubd)
     if os.environ.get("TRIGGERS") and not empty:
         example_triggers(real, hubd)
+    if os.environ.get("PROBLEMS") and not empty:
+        example_problems(real)
     if os.environ.get("DECISIONS") and not empty:
         real.decisions.request("merge", {"repo": "ui", "number": 96, "head": "4be19a0c2d77" + "0" * 28}, "All checks pass, and the review found nothing open.", "ui-96-review")
         real.decisions.request("go", {"actions": ["reboot", "eye-test"], "session": "any", "device": "tablet"}, "Cold boot with a kernel that can't start, then a normal boot. About 8 minutes.", "images-147", {"runs": 2})
@@ -384,6 +406,7 @@ def main():
     o = a.parse_args()
 
     folder = Path(tempfile.mkdtemp(prefix="hub-page-"))
+    os.environ["TMUX_TMPDIR"] = str(folder)  # a terminal server of its own: what the page starts never lands in the real hub
 
     async def run():  # a question waits on the running loop, so the page is built inside it
         await uvicorn.Server(uvicorn.Config(build(o.work, o.empty, o.port, o.board, folder), host="127.0.0.1", port=o.port, log_level="warning")).serve()
@@ -391,6 +414,7 @@ def main():
     try:
         asyncio.run(run())
     finally:  # it holds a copy of the whole work store
+        subprocess.run(["tmux", "-L", "glassine-hub", "kill-server"], capture_output=True, check=False)  # that server, by TMUX_TMPDIR
         shutil.rmtree(folder, ignore_errors=True)
 
 

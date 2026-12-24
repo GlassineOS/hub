@@ -712,6 +712,13 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
             raise BadRequest(f"unknown move: {move}")
         return relay(await hubd.call(op=f"trigger.{move}", token=token, id=p(r, "id")))
 
+    # 010 FR-013: what sessions reported as stopping them, and closing one. The maintainer's.
+    async def problem_view(_r, _b, token):
+        return relay(await hubd.call(op="problem.view", token=token))
+
+    async def problem_close(r, b, token):
+        return relay(await hubd.call(op="problem.close", token=token, id=p(r, "id"), note=b.get("note")))
+
     # --- the personas' GitHub Apps (FR-032): the page relays, hubd holds the nonce, the code exchange and the key ---------
     async def apps_list(_r, _b, token):
         return {"apps": (await hubd.call(op="apps.list", token=token))["apps"]}
@@ -822,6 +829,8 @@ def build(hubd: Hubd, github: GitHub, docs: DocSearch, secure_cookie: bool, allo
         Route("/api/agents/{step}", api(agent_step), methods=["POST"]),
         Route("/api/hub-workflows", api(wf_list)),
         Route("/api/workflow-authors", api(wf_authors)),
+        Route("/api/problems", api(problem_view)),
+        Route("/api/problems/{id}/close", api(problem_close), methods=["POST"]),
         Route("/api/triggers", api(trigger_view)),
         Route("/api/triggers/pause", api(trigger_pause), methods=["POST"]),
         Route("/api/triggers/{id}/{move}", api(trigger_move), methods=["POST"]),

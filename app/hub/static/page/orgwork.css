@@ -341,3 +341,13 @@ body { margin: 0; }
 /* a button that can't be used now: dashed, and the reason stands beside it */
 .ow .ow-btn:disabled:not(.oa-send) { border: 1.5px dashed var(--ink-soft); background: var(--card); color: var(--ink-soft); box-shadow: none; cursor: default; }
 .st-more > p:empty { display: none; }
+
+/* what sessions reported as stopping them, on the Steward's page */
+.pr-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.pr-list > li { border-bottom: 1px solid var(--line); }
+.pr summary { min-height: 44px; padding: 8px 0; cursor: pointer; } .pr-one > summary > b { display: inline; font-weight: 600; }
+.pr-one > summary > span { display: block; padding-left: 18px; }
+.pr dl { margin: 0 0 12px; padding-left: 18px; display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 16px; } .pr dt { font-weight: 600; } .pr dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-one > :is(.ow-acts, form) { margin: 0 0 12px 18px; }
+.pr { max-height: 50vh; overflow: auto; }
+@media (max-width: 760px) { .pr dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .pr dd { margin-bottom: 8px; } }

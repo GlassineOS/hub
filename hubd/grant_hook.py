@@ -30,13 +30,14 @@ def decide(grant: dict, tool: str) -> str | None:
     """Why the tool is refused, or None if this has nothing to say."""
     tools, hub_tools, server = grant.get("tools"), grant.get("hub_tools"), grant.get("server")
     prefix = f"mcp__{server}__"
+    hint = ". If your task needs it, say so with report_problem; don't work around it." if "report_problem" in (hub_tools or ()) else ""
     if tool.startswith(prefix):
         if hub_tools is None or tool[len(prefix):] in hub_tools:
             return None
-        return f"{tool[len(prefix):]} isn't granted in this session's current workflow state"
+        return f"{tool[len(prefix):]} isn't granted in this session's current workflow state{hint}"
     if tools is None or tool in tools:
         return None
-    return f"{tool} isn't granted in this session's current workflow state"
+    return f"{tool} isn't granted in this session's current workflow state{hint}"
 
 
 def main() -> None:

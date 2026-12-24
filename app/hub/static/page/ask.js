@@ -68,7 +68,7 @@ export function previewOf(text) {
 // --- words ----------------------------------------------------------------------------------------------------------
 const questionsOf = (ask) => (ask.kind === "question" && ask.input && ask.input.questions) || [];
 const previewText = (o) => (typeof o.preview === "string" && o.preview.trim() ? o.preview : null);
-export const whoName = (item) => (item.session === STEWARD ? "The Steward" : (item.persona && item.persona.name) || item.session || (item.kind === "decision" && item.detail.kind === "workflow.trigger" ? "A trigger" : "The hub"));
+export const whoName = (item) => (item.session === STEWARD ? "The Steward" : (item.persona && item.persona.name) || item.session || (item.kind === "decision" && item.detail.kind === "workflow.trigger" ? "A trigger" : item.kind === "decision" && item.detail.kind === "problem" ? "A reported problem" : "The hub"));
 const askerName = (item) => (item.session === STEWARD ? "the Steward" : item.persona && item.persona.name ? `the ${item.persona.name.replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase())}` : item.session);
 const titleFor = (ask, qs) => (ask.kind === "permission" ? `${toolTitle(ask.tool)}?` : qs.length > 1 ? `${qs.length} questions` : qs.length ? qs[0].question : "A question");
 const refWords = (i) => (i.kind === "run" ? `${i.repo} run ${i.number}` : `${i.repo}#${i.number}`);
@@ -259,6 +259,9 @@ export function decisionWords(d) {
   if (d.kind === "go") return { asks: "asks for a device", title: sc.device === "any" ? "May it use any device?" : `May it use ${sc.device}?`, yes: "Lend it", facts: [sc.session === "any" ? "Any session may use this." : `Only ${sc.session} may use this.`] };
   if (d.kind === "machine.ask") return { asks: "wants to use a tool", title: `Let it call ${sc.tool}?`, yes: "Allow this call", facts: [`${sc.tool === "merge_pr" ? "Allowing is your decision to merge this commit only. " : ""}It goes through once, when the session makes the same call again.`] };
   if (d.kind === "workflow.trigger") return { who: sc.workflow, asks: "would start by itself", because: `It asks you first because ${listWords(sc.reasons || [])}.`, title: `Start ${sc.label || sc.workflow} on ${sc.repo} ${String(sc.event).startsWith("run.") ? "run " : "#"}${sc.number}?`, yes: "Start it", facts: [`What happened: ${eventWords(sc.event)}.${sc.author ? ` It is by ${sc.author}.` : " The hub can’t tell whose it is."}`, "Starting it runs the workflow with the rights it has. Saying no starts nothing, and a later event asks again."] };
+  if (d.kind === "problem") return { who: d.asked_by ? null : "A reported problem", asks: d.asked_by ? "asks about a problem a session reported" : "waits, and the Steward isn’t running", title: sc.question, because: sc.proposal,
+    yes: d.asked_by ? "Do that" : "Sorted out", deny: d.asked_by ? "What to do instead" : "What the session should do instead", send: "Say no and send",
+    facts: [`Reported by ${sc.session}${sc.number ? ` on ${sc.repo}#${sc.number}` : ""}: “${sc.title}”.${sc.blocking ? " It holds the session up." : ""}`, d.asked_by ? "Your answer goes to the Steward, which carries it out. It changes no rights by itself." : "Your words go to the session. They change no rights by themselves."] };
   return { asks: "waits for your word", title: `${d.says}.`, yes: "Approve", facts: sc.does ? [`Approving does this: ${sc.does}, as your decision. If it no longer holds, this card says why and stays open.`] : [] };
 }
 // What goes with an approval: nothing that stayed as it was asked for.
@@ -297,8 +300,8 @@ function Decision({ item, act, where }) {
         ${draft.note && html`<label>Kept with your decision, as your words<input class="oa-field oa-words" maxlength=${MAX_TEXT} value=${draft.words || ""} onInput=${(e) => set({ words: e.target.value })} /></label>`}</div></div>
     <footer class="oa-foot"><div class="oa-bar"><div class="oa-go" data-stack="true"><button type="button" class="ow-btn" data-main="true" disabled=${act.busy || !a.ready} onClick=${() => send(a.body)}>${w.yes}</button>
         <button type="button" class="ow-btn oa-deny" aria-expanded=${draft.deny ? "true" : "false"} disabled=${act.busy} onClick=${() => toggle("deny", ".oa-denytext")}>Say no</button></div></div>
-      ${draft.deny && html`<form class="oa-open" onSubmit=${(e) => { e.preventDefault(); send({ verdict: "deny", why: (draft.reason || "").trim() || null }); }}><label>${w.who ? "Why not, kept with your decision" : "Tell it why, or what to do instead"}<textarea class="oa-field oa-denytext" rows="2" maxlength=${MAX_TEXT} value=${draft.reason || ""} onInput=${(e) => set({ reason: e.target.value })}></textarea></label>
-        <button type="submit" class="ow-btn" disabled=${act.busy}>${w.who ? "Start nothing" : "Say no and send"}</button><small>You can ${w.who ? "do so" : "send it"} without a reason.</small></form>`}
+      ${draft.deny && html`<form class="oa-open" onSubmit=${(e) => { e.preventDefault(); send({ verdict: "deny", why: (draft.reason || "").trim() || null }); }}><label>${w.deny || (w.who ? "Why not, kept with your decision" : "Tell it why, or what to do instead")}<textarea class="oa-field oa-denytext" rows="2" maxlength=${MAX_TEXT} value=${draft.reason || ""} onInput=${(e) => set({ reason: e.target.value })}></textarea></label>
+        <button type="submit" class="ow-btn" disabled=${act.busy}>${w.send || (w.who ? "Start nothing" : "Say no and send")}</button><small>You can ${w.who && !w.send ? "do so" : "send it"} without a reason.</small></form>`}
       ${act.error && html`<p class="fr-err" role="alert">${act.error}</p>`}</footer></article>`;
 }
 

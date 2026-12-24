@@ -398,7 +398,7 @@ def test_review_starts_a_capped_reviewer_whose_pass_takes_it_to_merge_ready(hub)
         owner_grant = a.machines.load(name)[1].definition()
         owner_tools = set(machine.effective(owner_grant, "review").hub_tools)
         child_tools = set(a.scope(token_of(a, child))["tools"])
-        assert child_tools - owner_tools == {"return_result", "report_up", "withdraw_report"}
+        assert child_tools - owner_tools == {"return_result", "report_up", "withdraw_report", "report_problem"}
         assert not record["full"] and "github" not in record["config"]
         # the machine panel lists it, with its own chip
         view = a.machines.view(*a.machines.load(name))

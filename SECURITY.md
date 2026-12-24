@@ -673,6 +673,46 @@ state's grant is within what the session holds now and none of the reasons above
   folder was cleared away, or a chain through two workflows that each trigger on the other's new items, is bounded only by the
   limits above: at worst 30 sessions in a day before the hub asks.
 
+## Problem reports
+
+A session can say what needlessly stops it (`report_problem`), and the Steward sorts it out (spec 010, FR-009 to FR-015;
+`hubd/problems.py`).
+
+**Who can write what.**
+
+- **A session** started from an action, except the Steward's, by its own token, from its current conversation. It writes the
+  kind, one line of title and tool, three texts of at most 1,500 characters and whether it is blocked, with no control or
+  invisible characters. Which session, persona, workflow, state, repository and item the report is about come from the
+  session's record; what a request says of those is ignored. The shared token can't report.
+- **The Steward** alone reads reports, closes them, puts one to you, or starts a Workflow author for one. Both its grant and its
+  session's name are checked. A Steward without `all_repos` sees only reports about public repositories or about none.
+- **You,** at a login, see all of them (`problem.view`), close one (`problem.close`) and answer its card.
+
+**A report never widens anything.** It is words. So are the Steward's answer, which the reporter is told is a session's and not
+yours, and your answer on a `problem` card: approving carries out nothing. A right changes only the ways it did before, such as a
+workflow version you save.
+
+**The reporter's text is data.** A session may have read an outsider's text, and can put it in a report. So the Steward's event
+carries the hub's words only (id, kind, session, whether it is blocked), `list_problems` says what the texts are, and the
+persona says the same. A model can still be misled by them: what holds is that the Steward's writes ask you first. The four
+tools for reports don't, and the worst a misled Steward does with them is close reports, tell a reporter wrong things, fill up to
+20 cards, or have drafts made.
+
+**The Workflow author starts with no card.** `ask_workflow_author` starts the `workflow-change` action, started by the Steward,
+with notes that say the request is the Steward's and not yours. This is bounded because that workflow can only draft, and only
+your login saves a version: the draft comes to you as a Workflow change, marked and diffed like any other. Before each start
+the hub checks every state of `workflow-change` as it is saved, and refuses if one has full access, a checkout, or a tool that does more than read and draft. One such author
+is at work at a time, at most three start in a day, and the usual limit on started sessions holds. What it can still do is spend
+usage, and put a proposal in front of you that argues for a wider grant: read the diff, not the reason.
+
+**The hub's own card.** A report that says it is blocked, that no Steward has read after 15 minutes while none runs, gets one card,
+in the hub's words; the reporter's title is shown as the reporter's.
+
+**Limits.** 5 open reports per session and 50 new ones a day for all sessions together; the same kind and title again updates
+the open one. At most 500 are kept, the oldest closed going first, and a closed one is forgotten after 90 days. The store is one
+file, `problems.json` in hubd's state folder, mode 0600, written whole; one that can't be read is set aside under another name,
+logged, and the hub starts with none. As for other state there, a full session runs as your user and could write it.
+
 ## The person's decisions
 
 Goes and merge approvals, each a file in hubd's state folder, on disk before anything acts on it.

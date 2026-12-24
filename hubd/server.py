@@ -33,6 +33,7 @@ from .statusline import StatusLines
 from .managed import Managed, ManagedError, _marked
 from . import feed as feedlib
 from . import triggers as triggerlib
+from . import problems as problemslib
 from . import devicequeue, devicetool, stewardwake
 from .designs import TICK as DESIGN_TICK, DesignError, Designs, Tools as DesignTools
 from .agents import _REPO_RE as _AGENT_REPO_RE, MAX_REPO_NAME, NO_REPO_OBJECTS, _draws_nothing
@@ -61,6 +62,14 @@ def _pre_tool(behavior: str, reason: str | None = None) -> dict:
     if reason:
         out["permissionDecisionReason"] = reason
     return {"hookSpecificOutput": out}
+
+
+def _cant_use(scope: dict | None, tool: str) -> str:
+    """The refusal of a tool that isn't on a session's list, saying where to take it if the session can report problems."""
+    words = f"this session can't use {tool}"
+    if scope and "report_problem" in (scope.get("tools") or ()) and tool != "report_problem":
+        words += ". If your task needs it, say so with report_problem; don't work around it."
+    return words
 
 
 def runtime_dir() -> Path:
@@ -95,6 +104,8 @@ COPIES_EVERY = 1800  # seconds between refreshes of the repository copies
 WORK_TOOL_OPS = {"work.offer": "plan_work", "work.suggest": "suggest_session", "work.submit": "submit_drafts", "work.handed": "new_work_drafts",
                  "work.mine": "my_suggestions"}
 STEWARD = "steward"
+PROBLEM_TOOL_OPS = {"problem.report": "report_problem", "problem.list": "list_problems", "problem.answer": "answer_problem",
+                    "problem.escalate": "escalate_problem", "problem.author": "ask_workflow_author"}  # By a session's own token
 DEVICE_PERSON_OPS = ("device.refresh", "device.shot", "device.break")  # the person's, by a login: no token of a session reaches them
 DIRECT_ORIGIN = {"launch": None, "from": None, "by": "you"}  # a session you started with the one click or the advanced form: no Launch record behind it
 RESULT_TOOL_OPS = {"result.submit": "submit_result", "result.report": "read_report"}  # By a session's own token, checked like WORK_TOOL_OPS
@@ -175,7 +186,7 @@ class Hubd:
                  machine_run: machinerun.Runner | None = None, app_creation: Creation | None = None,
                  health: Health | None = None, commit: str | None = None,
                  device_tool: devicetool.DeviceTool | None = None, device_queue: devicequeue.DeviceQueue | None = None,
-                 triggers: triggerlib.Triggers | None = None):
+                 triggers: triggerlib.Triggers | None = None, problems_file: Path | None = None):
         self.triggers = triggers  # 012 FR-110: what starts a workflow without a press
         self.health = health  # what the host has to have, for ping and the page; None in a stand-in with nothing to check
         self.commit = commit  # the commit of the checkout hubd started from, which deploy/update.sh asks after a restart
@@ -216,6 +227,8 @@ class Hubd:
         self.workflows = machinestore.Workflows(agents, decision_store) if getattr(agents, "workflow_store", None) is not None else None
         # 012 FR-062: a Workflow author's drafts. They save nothing; the hub proposes the newest passing one on entering propose.
         self.drafts = Drafts(agents, self.workflows, machine_run) if self.workflows is not None and self.effects is not None else None
+        # 010 FR-009: what sessions report as stopping them, for the Steward (in memory without a file)
+        self.problems = problemslib.Problems(problems_file, self) if agents else None
         self.work = work
         self._work_tasks: set[asyncio.Task] = set()  # or they could be collected mid-run
         self.apps = apps
@@ -280,6 +293,8 @@ class Hubd:
             return await self.chain_tool(op, req)
         if op == "session.start_workflow":
             return await self.start_workflow(req)
+        if op in PROBLEM_TOOL_OPS:
+            return await self.problem_tool(op, req)
         if op in DRAFT_OPS:
             return self.draft_tool(op, req)
         if op == "feed.changes":
@@ -311,13 +326,15 @@ class Hubd:
             return await self.design_tool(op, req)
         if op in REPO_OPS:
             return await self.repo_request(op, req)
-        if op in ("shell.list", "shell.tree", "shell.new", "shell.kill") or op.startswith(("agent.", "ask.", "work.", "decision.", "notes.", "interaction.", "usage.", "result.", "machine.", "apps.", "workflow.", "trigger.")):
+        if op in ("shell.list", "shell.tree", "shell.new", "shell.kill") or op.startswith(("agent.", "ask.", "work.", "decision.", "notes.", "interaction.", "usage.", "result.", "machine.", "apps.", "workflow.", "trigger.")) or op in ("problem.view", "problem.close"):
             if not self.sessions.check(req.get("token")):
                 return {"ok": False, "error": "login required", "denied": True}
             if op.startswith("apps."):
                 return await self.apps_request(op, req)
             if op.startswith("interaction."):
                 return await self.interaction_request(op, req)
+            if op.startswith("problem."):  # 010 FR-013: the maintainer's view and close
+                return await self.problem_request(op, req)
             if op.startswith("trigger."):  # 012 FR-116, FR-117: the maintainer's, as saving a version is
                 return await self.trigger_request(op, req)
             if op.startswith("workflow."):  # 012 FR-060: only the maintainer saves a version, or approves one proposed
@@ -476,13 +493,49 @@ class Hubd:
             return {"ok": False, "error": str(e)}
         return {"ok": False, "error": f"unknown request: {op}"}
 
+    async def problem_tool(self, op: str, req: dict) -> dict:
+        """report_problem and the Steward's four tools for what was reported: by a session's own token, from its current
+        conversation, with the tool on its list. Reporting is every session's but the Steward's; the rest is the Steward's."""
+        scope = self.agents.scope(req.get("agent_token")) if self.agents else None
+        tool = PROBLEM_TOOL_OPS[op]
+        if not scope or not scope.get("session"):
+            return {"ok": False, "refused": True, "error": "not a session's token"}
+        steward = scope["session"] == STEWARD
+        if not self._lists(scope, tool) or steward == (op == "problem.report"):
+            return {"ok": False, "refused": True, "error": _cant_use(scope, tool)}
+        if scope.get("instance") != self.agents.session_id_of(scope["session"]):
+            return {"ok": False, "refused": True, "error": "that token is from an earlier conversation of this session"}
+        try:
+            if op == "problem.report":
+                return {"ok": True, **await self.problems.report(scope, req)}
+            if op == "problem.list":
+                return {"ok": True, **await self.problems.listed(scope, req.get("id"), req.get("closed"))}
+            if op == "problem.answer":
+                return {"ok": True, **await self.problems.answer(scope, req.get("id"), req.get("outcome"), req.get("note"), req.get("ref"))}
+            if op == "problem.escalate":
+                return {"ok": True, **await self.problems.escalate(scope, req.get("id"), req.get("question"), req.get("proposal"))}
+            return {"ok": True, **await self.problems.ask_author(scope, req.get("id"), req.get("workflow"), req.get("change"))}
+        except (problemslib.ProblemError, decisions.DecisionError, AgentError) as e:
+            return {"ok": False, "error": str(e)}
+
+    async def problem_request(self, op: str, req: dict) -> dict:
+        """Behind the login check."""
+        if self.problems is None:
+            return {"ok": False, "error": "problem reports aren't set up"}
+        try:
+            if op == "problem.view":
+                return {"ok": True, **await self.problems.view()}
+            return {"ok": True, **self.problems.close(req.get("id"), req.get("note"))}
+        except problemslib.ProblemError as e:
+            return {"ok": False, "error": str(e)}
+
     async def start_workflow(self, req: dict) -> dict:
         """FR-118: by a session's own token, from its current conversation, with the tool on its list."""
         scope = self.agents.scope(req.get("agent_token")) if self.agents else None
         if not scope or not scope.get("session"):
             return {"ok": False, "refused": True, "error": "not a session's token"}
         if not self._lists(scope, "start_workflow"):
-            return {"ok": False, "refused": True, "error": "this session can't use start_workflow"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, "start_workflow")}
         if scope.get("instance") != self.agents.session_id_of(scope["session"]):
             return {"ok": False, "refused": True, "error": "that token is from an earlier conversation of this session"}
         if self.triggers is None:
@@ -532,7 +585,7 @@ class Hubd:
         if not scope or not scope.get("session"):
             return {"ok": False, "refused": True, "error": "not a session's token"}
         if not self._lists(scope, tool):
-            return {"ok": False, "refused": True, "error": f"this session can't use {tool}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, tool)}
         if self.drafts is None:
             return {"ok": False, "error": "workflow drafts aren't set up here"}
         if scope.get("instance") != self.agents.session_id_of(scope["session"]):
@@ -554,7 +607,7 @@ class Hubd:
         if not scope or not scope.get("session"):
             return {"ok": False, "refused": True, "error": "not a session's token"}
         if not self._lists(scope, tool):
-            return {"ok": False, "refused": True, "error": f"this session can't use {tool}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, tool)}
         if self.managed is None:
             return {"ok": False, "error": "managed sessions aren't set up here"}
         if scope.get("instance") != self.agents.session_id_of(scope["session"]):
@@ -695,7 +748,7 @@ class Hubd:
         """For the tool server, before a tool this session has to ask about. Its own token says which session."""
         scope = self.agents.scope(req.get("agent_token")) if self.agents else None
         if not scope or req.get("tool") not in (scope.get("asks_first") or ()):
-            return {"ok": False, "refused": True, "error": f"this session can't use {req.get('tool')}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, req.get('tool'))}
         if not self.asks.use_grant(scope["session"], req["tool"], req.get("arguments")):
             return {"ok": False, "refused": True, "error": self._why_not_allowed(scope, req["tool"], req.get("arguments"))}
         return {"ok": True}
@@ -746,7 +799,7 @@ class Hubd:
         """By a session's own token, if its list has the tool."""
         scope = self.agents.scope(req.get("agent_token")) if self.agents else None
         if not scope or STARTED_OPS[op] not in (scope.get("tools") or ()):
-            return {"ok": False, "refused": True, "error": f"this session can't use {STARTED_OPS[op]}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, STARTED_OPS[op])}
         if op == "started.list":
             return {"ok": True, "sessions": await self.agents.started()}
         if op == "started.running":
@@ -859,7 +912,7 @@ class Hubd:
         if self.decisions is None:
             return {"ok": False, "error": "decisions aren't set up"}
         if not self._lists(scope, tool):
-            return {"ok": False, "refused": True, "error": f"this session can't use {tool}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, tool)}
         session = scope["session"]
         try:
             if op == "decision.request":
@@ -929,6 +982,16 @@ class Hubd:
                 said = req.get("words") if op == "decision.approve" else req.get("why")
                 said = decisions.text(said, decisions.MAX_WORDS, "what you said") if said else None
                 return {"ok": True, "decision": self.decisions.view(await self._answer_ask(req.get("id"), op == "decision.approve", said))}
+            if op in ("decision.approve", "decision.deny", "decision.end") and self.decisions._get(req.get("id"))["kind"] == decisions.PROBLEM:
+                if op == "decision.end" or self.problems is None:
+                    raise decisions.DecisionError("a problem's card is approved or denied")
+                said = req.get("words") if op == "decision.approve" else req.get("why")
+                said = decisions.text(said, decisions.MAX_WORDS, "what you said") if said else None
+                try:
+                    answered = self.problems.card_answered(req.get("id"), op == "decision.approve", said)
+                except problemslib.ProblemError as e:
+                    return {"ok": False, "error": str(e)}
+                return {"ok": True, "decision": self.decisions.view(answered)}
             if op in ("decision.approve", "decision.deny", "decision.end") and self.decisions._get(req.get("id"))["kind"] == decisions.TRIGGER:
                 if op == "decision.end" or self.triggers is None:
                     raise decisions.DecisionError("a triggered start is approved or denied")
@@ -998,7 +1061,7 @@ class Hubd:
         scope = self.agents.scope(token) if self.agents else None
         shell = isinstance(token, str) and auth.same(token, self.agent_token)
         if self.notes is None or not (shell or (scope and (scope.get("tools") is None or NOTES_TOOL in scope["tools"]))):
-            return {"ok": False, "refused": True, "error": f"this session can't use {NOTES_TOOL}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, NOTES_TOOL)}
         try:  # a locked session gets the notes and not the archive: a full session and a shell could read the files anyway
             return {"ok": True, **await self.notes.find(req.get("words"), req.get("limit"), archive=shell or scope.get("tools") is None)}
         except notes.NotesError as e:
@@ -1181,7 +1244,7 @@ class Hubd:
         """By a session's own token, if its list has the tool. A full session has no list. The general token is a shell's, which has git."""
         scope = self.agents.scope(req.get("agent_token")) if self.agents else None
         if not scope or not (scope.get("tools") is None or REPO_OPS[op] in scope["tools"]):
-            return {"ok": False, "refused": True, "error": f"this session can't use {REPO_OPS[op]}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, REPO_OPS[op])}
         if op == "repos.request":
             return {"ok": True, **await self.agents.request_repository(scope["session"], req.get("repo"))}
         if op == "repos.fetch":
@@ -1413,7 +1476,7 @@ class Hubd:
         tools = scope.get("tools") if scope else ()
         allowed = self.work and scope and scope["session"] and (tool in (tools or ()) or (tools is None and op == "work.offer"))
         if not allowed:
-            return {"ok": False, "refused": True, "error": f"this session can't use {tool}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, tool)}
         try:
             if op == "work.offer":
                 if not (req.get("why") or "").strip():
@@ -1652,7 +1715,7 @@ class Hubd:
         scope = self.agents.scope(req.get("agent_token")) if self.agents else None
         tool = RESULT_TOOL_OPS[op]
         if not self.results or not scope or not scope["session"] or tool not in (scope.get("tools") or ()):
-            return {"ok": False, "refused": True, "error": f"this session can't use {tool}"}
+            return {"ok": False, "refused": True, "error": _cant_use(scope, tool)}
         if op == "result.report":
             return self._read_report(scope, req.get("id"))
         name = scope["session"]
@@ -2355,6 +2418,11 @@ async def _steward(hubd: Hubd) -> None:
             await hubd.steward_events.look()
         except Exception:  # the next tick may go better
             log.exception("the Steward's events weren't looked at")
+        try:  # 010 FR-014: a report that holds a session up and nobody reads
+            if hubd.problems:
+                await hubd.problems.tick()
+        except Exception:
+            log.exception("the problem reports weren't looked at")
         await asyncio.sleep(stewardwake.TICK)
 
 
@@ -2531,7 +2599,8 @@ def main(argv=None) -> int:
         reports = devices.Devices(state_dir() / "devices")
         decision_store = decisions.Decisions(state_dir() / "decisions")
         hubd = Hubd(gh, shells, auth.Sessions(), agent_token, pam_service=a.pam_service, agents=agents, apps=apps,
-                    change_feed=change_feed, steward_file=state_dir() / "steward-events.json", usage_allowance=allowance,
+                    change_feed=change_feed, steward_file=state_dir() / "steward-events.json", problems_file=state_dir() / "problems.json",
+                    usage_allowance=allowance,
                     work=newwork.NewWork(state_dir() / "newwork"), result_store=results.Results(state_dir() / "results"), device_reports=reports,
                     device_tool=devicetool.DeviceTool(agents.workspace, state_dir(), reports),
                     device_queue=devicequeue.DeviceQueue(state_dir() / "device-queue.json", agents, reports),

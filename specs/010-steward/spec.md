@@ -67,7 +67,25 @@ the spec's name and number, as in "App frame (001) FR-011".
 - **FR-008**: When it starts, the Steward names the items that need the maintainer and
   what each needs from them, most urgent first. It does not answer with counts alone.
 
+- **FR-009**: Every session the hub starts can report what stops it needlessly: a permission, a tool, a workflow step, an
+  instruction, its environment or a bug. A report says what it tried, what it was told, what it needs, and whether it
+  holds the session up. Who reports, from which workflow and on which item comes from the hub's own record.
+- **FR-010**: A report changes nothing by itself and gives no session a right. The session goes on with what it can.
+- **FR-011**: A report wakes the Steward in the hub's words. The session's own words are read as data, with other open
+  reports of the same kind and tool beside them.
+- **FR-012**: The Steward can answer a report, file an issue for it, ask the Workflow author for a change, or put it to the
+  maintainer. Filing an issue asks the maintainer first.
+- **FR-013**: A Workflow author the Steward asks starts without the maintainer's yes, because it only drafts: only the
+  maintainer saves a workflow (Workflows (012) FR-060). One runs at a time and three start in a day.
+- **FR-014**: Closing a report tells the session that made it, and those whose report was closed as the same, what was decided.
+- **FR-015**: A report that holds a session up and that no Steward is there to read is put to the maintainer after 15 minutes.
+- **FR-016**: The maintainer sees every open report and what became of the others on the Steward's page, and can close one
+  there. No page calls for attention about them, except the card of FR-012 or FR-015.
+
 ### Key Entities
+
+- **Report**: what a session says stops it needlessly, where it stands (open, with the maintainer, with the Workflow author,
+  closed), and what was decided.
 
 - **Steward**: the planning session beside every view; it proposes work, which the
   maintainer launches.
