@@ -19,7 +19,10 @@
   session's words; a sensitive draft only with the reviewer's pass on that very draft. The author never calls it. A draft
   made from a version that is no longer the newest isn't proposed: the session goes back to drafting, told why.
 - **Reading.** `read_workflow` gives a workflow's text as it runs, its versions and the sessions that ran on it, for a
-  replay; `read_draft` the session's newest draft, or for a managed session its owner's.
+  replay; `read_draft` the session's newest draft, or for a managed session its owner's. Both give long texts in parts
+  (PART_CHARS): an agent's client cuts a long answer in the middle, and what it cut was once rebuilt from memory (FR-141).
+- **Edits.** A change to a workflow is drafted as edits, so what they don't name stays as it was, to the letter (FR-142). A
+  whole text for a workflow there is already is taken only from a conversation that was given every part of it.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ import logging
 import os
 import secrets
 import asyncio
+import hashlib
 import time
 from pathlib import Path
 
@@ -36,13 +40,55 @@ from .instances import MachineError
 
 log = logging.getLogger("hubd.drafts")
 
+PART_CHARS = 12_000  # of a text in one answer: well under what the agents' clients pass on whole
+MAX_EDITS = 60
+MAX_PAST = 20        # past sessions named for a replay, the newest
 KEPT = 20            # drafts kept per conversation, the newest
 OPS = ("wfdraft.make", "wfdraft.read", "wfdraft.workflow")
 TOOLS = {"wfdraft.make": "draft_workflow", "wfdraft.read": "read_draft", "wfdraft.workflow": "read_workflow"}
 
 
+def _more(part: int, parts: int) -> dict:
+    return {"next": f"This is part {part} of {parts}. Read part {part + 1} too: the rest isn't here."} if part < parts else {}
+
+
 class DraftError(Exception):
     """A request about a draft that can't be done; the message goes back to the caller."""
+
+
+def parts_of(text: str) -> list[str]:
+    """A text in parts of whole lines, none longer than PART_CHARS unless one line is: joined, they are the text."""
+    out, now = [], ""
+    for line in text.splitlines(keepends=True):
+        if now and len(now) + len(line) > PART_CHARS:
+            out.append(now)
+            now = ""
+        now += line
+    return [*out, now] if now or not out else out
+
+
+def part_of(text: str, part) -> tuple[str, int, int]:
+    """One part of a text, its number and how many there are."""
+    parts, part = parts_of(text), 1 if part is None else part
+    if type(part) is not int or not 1 <= part <= len(parts):
+        raise DraftError(f"part is a number from 1 to {len(parts)}")
+    return parts[part - 1], part, len(parts)
+
+
+def edited(text: str, edits) -> str:
+    """A text with edits made in order: each replaces words that stand in it exactly once."""
+    if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_EDITS:
+        raise DraftError(f"edits is a list of 1 to {MAX_EDITS}, each {{old, new}}")
+    for n, e in enumerate(edits, 1):
+        if not isinstance(e, dict) or set(e) != {"old", "new"} or not all(isinstance(v, str) for v in e.values()) or not e["old"]:
+            raise DraftError(f"edit {n} is {{old, new}}: the exact words to replace, and what takes their place")
+        if (found := text.count(e["old"])) != 1:
+            raise DraftError(f"edit {n}: its old words are in the text {found} times, not once. " + (
+                "Take more lines around them." if found else "Copy them from read_workflow (or read_draft, for an edit on your draft)."))
+        text = text.replace(e["old"], e["new"])
+        if len(text) > machinestore.MAX_TEXT:
+            raise DraftError("the definition is at most 128 KiB")
+    return text
 
 
 class Drafts:
@@ -54,6 +100,7 @@ class Drafts:
         self.machines = agents.machines
         self.machines.on_move(self.on_move)
         self._tasks: set[asyncio.Task] = set()
+        self._given: dict[tuple, set[int]] = {}  # (conversation, workflow, scope, digest of its text) -> the parts it was given
         if runner is not None:
             before = runner.more_facts
 
@@ -84,11 +131,11 @@ class Drafts:
         os.replace(tmp, self._file(session_id))
 
     # --- the tools ---------------------------------------------------------------------------
-    def make(self, scope: dict, name, wscope, text, note, session=None) -> dict:
+    def make(self, scope: dict, name, wscope, text, note, session=None, edits=None, on=None) -> dict:
         """draft_workflow: check, diff and replay a text, and keep it as the conversation's newest draft. A call refused before
         the checks is kept too, as a failed draft, so refusals count toward the failures in a row."""
         try:
-            return self._make(scope, name, wscope, text, note, session)
+            return self._make(scope, name, wscope, text, note, session, edits, on)
         except DraftError as e:
             state, round_ = self._where(scope.get("session"))
             try:
@@ -99,12 +146,38 @@ class Drafts:
                 pass
             raise
 
-    def _make(self, scope: dict, name, wscope, text, note, session=None) -> dict:
+    def _whole(self, sid, name: str, wscope: str, base: int, before: str | None, text, edits, on) -> str:
+        """The draft's whole text: the edits made on the version or on the conversation's newest draft of it, or the text given."""
+        if (text is None) == (edits is None):
+            raise DraftError("give edits, or for a new workflow its whole text: one of the two")
+        if edits is not None:
+            if on not in (None, "version", "draft"):
+                raise DraftError("on is version (the workflow as it is) or draft (your newest draft of it)")
+            if on == "draft":
+                rows = [r for r in self.drafts(sid) if not r.get("refused")]
+                if not rows or (rows[-1]["workflow"], rows[-1]["scope"], rows[-1]["base_version"]) != (name, wscope, base):
+                    raise DraftError("you have no draft of this workflow's newest version to edit: leave `on` out")
+                return edited(rows[-1]["text"], edits)
+            if before is None:
+                raise DraftError("there is no such workflow to edit: give a new one's whole text")
+            return edited(before, edits)
+        if not isinstance(text, str) or len(text) > machinestore.MAX_TEXT:
+            raise DraftError("text is the whole definition, at most 128 KiB")
+        if before is not None:
+            missing = set(range(1, len(parts_of(before)) + 1)) - self._given.get(self._seen_key(sid, name, wscope, before), set())
+            if missing:
+                raise DraftError("this workflow exists, so draft the change as edits: what they don't name stays as it is. A whole text "
+                                 f"is only taken once you have read all of it with read_workflow (not yet: part {', '.join(map(str, sorted(missing)))})")
+        return text
+
+    @staticmethod
+    def _seen_key(sid, name: str, wscope: str, text: str) -> tuple:
+        return sid, name, wscope, hashlib.sha256(text.encode()).hexdigest()
+
+    def _make(self, scope: dict, name, wscope, text, note, session=None, edits=None, on=None) -> dict:
         who, sid = scope.get("session"), scope.get("instance")
         if not isinstance(note, str) or not note.strip() or len(note) > machinestore.MAX_NOTE:
             raise DraftError("say what the draft changes and why, in at most 2000 characters")
-        if not isinstance(text, str) or len(text) > machinestore.MAX_TEXT:
-            raise DraftError("text is the whole definition, at most 128 KiB")
         wscope = wscope or machinestore.ORG
         try:
             new = not self.workflows.store.has(machinestore._name(name))
@@ -112,9 +185,10 @@ class Drafts:
             repo = machinestore.repo_of(wscope)
             if new and repo is not None:
                 raise machinestore.StoreError("a new workflow is the organisation's: scope is org")
-            found = self.workflows._checked(name, wscope, text)
             base = self.workflows.store.latest_number(name, wscope)
             before = None if new else self.workflows._from_text(name, wscope, base)
+            text = self._whole(sid, name, wscope, base, before, text, edits, on)
+            found = self.workflows._checked(name, wscope, text)
         except machinestore.StoreError as e:
             raise DraftError(str(e)) from None
         problems = machinestore.problems_of(found["findings"])
@@ -147,8 +221,9 @@ class Drafts:
                 "next": ("It passes. Ask to move on: to review, as it grants a sensitive item." if draft["ok"] and marks else
                          "It passes. Ask to move on to propose." if draft["ok"] else "Fix what the checks found and draft again.")}
 
-    def read(self, scope: dict) -> dict:
-        """read_draft: the conversation's newest draft, or for a managed session its owner's (a reviewer reads what it reviews)."""
+    def read(self, scope: dict, what=None, part=None) -> dict:
+        """read_draft: the conversation's newest draft, or for a managed session its owner's (a reviewer reads what it reviews):
+        its diff against the version it starts from, or its text, a part at a time."""
         name, sid = scope.get("session"), scope.get("instance")
         owner = self.agents.owner_record(name) if isinstance(name, str) else None
         if owner:
@@ -161,17 +236,30 @@ class Drafts:
             base = self.workflows._from_text(d["workflow"], d["scope"], d["base_version"])
         except machinestore.StoreError:
             base = None
-        return {k: d[k] for k in ("id", "workflow", "scope", "base_version", "text", "note", "problems", "sensitive", "marks",
-                                  "stat", "replay")} | {"passes": d["ok"], "text_diff": machinestore.diff(base, d["text"])["text"] if base is not None else None}
+        if what not in (None, "diff", "text"):
+            raise DraftError("what is diff (what changes) or text (the whole draft)")
+        what = what or ("diff" if base is not None else "text")
+        if what == "diff":
+            sign = {"add": "+", "del": "-", "ctx": " "}
+            whole = "\n".join(sign.get(x["kind"], "") + x["text"] for x in machinestore.diff(base, d["text"])["text"])
+        else:
+            whole = d["text"]
+        piece, part, parts = part_of(whole, part)
+        about = ("id", "workflow", "scope", "base_version", "note", "problems", "sensitive", "marks", "stat", "replay") if part == 1 else ("id",)
+        return {k: d[k] for k in about} | {"passes": d["ok"], what: piece, "part": part, "parts": parts} | _more(part, parts)
 
-    def read_workflow(self, name, wscope=None) -> dict:
-        """read_workflow: a workflow's text as it runs for a scope, its versions, and the sessions that ran on it."""
+    def read_workflow(self, name, wscope=None, part=None, sid=None) -> dict:
+        """read_workflow: a workflow's text as it runs for a scope, a part at a time, and with the first its versions and the
+        sessions that ran on it. Which parts a conversation (`sid`) was given is kept, for a draft of a whole text."""
         try:
             got = self.workflows._get({"name": name, "scope": wscope or machinestore.ORG}, None)
         except machinestore.StoreError as e:
             raise DraftError(str(e)) from None
-        return {k: got[k] for k in ("name", "scope", "text", "shown", "latest", "in_use", "versions", "findings")} | {
-            "sessions": [{"session": s.get("session_id"), "name": s.get("name"), "versions": s.get("versions")} for s in got["sessions"]]}
+        piece, part, parts = part_of(got["text"], part)
+        self._given.setdefault(self._seen_key(sid, got["name"], got["scope"], got["text"]), set()).add(part)
+        out = {k: got[k] for k in ("name", "scope", "shown", "latest")} | {"text": piece, "part": part, "parts": parts} | _more(part, parts)
+        return out if part > 1 else out | {k: got[k] for k in ("in_use", "versions", "findings")} | {
+            "sessions": [{"session": s.get("session_id"), "name": s.get("name"), "versions": s.get("versions")} for s in got["sessions"][:MAX_PAST]]}
 
     # --- facts -------------------------------------------------------------------------------
     def _where(self, name) -> tuple[str | None, int]:

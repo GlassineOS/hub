@@ -193,6 +193,7 @@ that a start which writes asks its owner instead.
   the old one until then.
 - A session is resumed or relaunched: its machine continues in the state it was in, with its counters.
 - A managed session can't be resumed and a fresh one takes over: what the first one opened still counts for the work.
+- A workflow is too long for one answer to its author: the author reads it in parts, and never writes from memory what it wasn't shown.
 - What a move needs became true while the hub was down, or no event told of it: the move is made at a later look.
 - A managed session's workflow needs more than its owner holds: it starts only after approval at a level above
   the owner.
@@ -402,6 +403,10 @@ number, as in "Launch (005) FR-012".
   change in a state that may read workflows and session history and write drafts, and may not save. The hub
   checks and replays each draft. A draft that grants a sensitive item goes to a reviewer first. After three
   failed drafts the author asks the maintainer.
+- **FR-141**: Who drafts or reviews a change can read all of the workflow and of the draft, however long: a long one comes in parts
+  that say how many there are. Nothing is left out without saying so.
+- **FR-142**: A change to a workflow is drafted as edits to it: whatever the edits don't name stays exactly as it was. A whole new
+  text for a workflow there is already is refused unless its author was given all of the present one.
 - **FR-063**: A proposed change reaches Needs you with the request, what changed and why, the before and after as
   an outline diff (state by state and exit by exit, with each row added, removed, changed or moved in the order
   of exits; "only what changes" folds the rest but keeps a changed state's other exits), both diagrams and the

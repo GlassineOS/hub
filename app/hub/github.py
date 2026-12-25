@@ -516,16 +516,17 @@ class GitHub:
         return {k: reply[k] for k in ("state", "entries", "others") if k in reply}
 
     # --- workflow drafts: a Workflow author drafts, and the hub checks; nothing here saves ------------
-    async def draft_workflow(self, name, scope, text, note, session=None) -> dict:
-        reply = await self.hubd.call(op="wfdraft.make", agent_token=CALLER.get(), name=name, scope=scope, text=text, note=note, session=session)
+    async def draft_workflow(self, name, scope, text, note, session=None, edits=None, on=None) -> dict:
+        reply = await self.hubd.call(op="wfdraft.make", agent_token=CALLER.get(), name=name, scope=scope, text=text, note=note, session=session,
+                                     edits=edits, on=on)
         return {k: v for k, v in reply.items() if k != "ok"}
 
-    async def read_draft(self) -> dict:
-        reply = await self.hubd.call(op="wfdraft.read", agent_token=CALLER.get())
+    async def read_draft(self, what=None, part=None) -> dict:
+        reply = await self.hubd.call(op="wfdraft.read", agent_token=CALLER.get(), what=what, part=part)
         return {k: v for k, v in reply.items() if k != "ok"}
 
-    async def read_workflow(self, name, scope=None) -> dict:
-        reply = await self.hubd.call(op="wfdraft.workflow", agent_token=CALLER.get(), name=name, scope=scope)
+    async def read_workflow(self, name, scope=None, part=None) -> dict:
+        reply = await self.hubd.call(op="wfdraft.workflow", agent_token=CALLER.get(), name=name, scope=scope, part=part)
         return {k: v for k, v in reply.items() if k != "ok"}
 
     async def return_result(self, fields) -> dict:
