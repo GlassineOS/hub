@@ -225,6 +225,10 @@ class Runner:
                 continue
         return out
 
+    def look(self, name: str, signal: str) -> bool:
+        """One session's exits for a signal, tried though no event came: for a fact that changed with none (managed.py)."""
+        return bool(self._route(signal, [name]))
+
     def _route(self, signal: str, names: list[str]) -> list[str]:
         out = []
         for name in names:

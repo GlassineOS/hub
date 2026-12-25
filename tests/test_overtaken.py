@@ -235,6 +235,33 @@ def test_a_stalled_workflow_raises_one_card_after_the_quiet_time_which_a_move_en
     asyncio.run(go())
 
 
+def test_a_move_whose_facts_hold_is_made_though_no_event_told_of_it(team):
+    """FR-139: the trial's implementor stayed in fix with everything there, as the pull request was found again with no event."""
+    h, a, gh, _apps, judge = team
+
+    async def go():
+        name, engineer = await stalled_in_fix(h, a, gh)
+        old = time.time() - 60
+        os.utime(a.sessions / name / IDLE_FILE, (old, old))
+        now = [1_000_000.0]
+        a.machines.clock = lambda: now[0]
+        await h.managed.watch()
+        await settle(h)
+        assert state_of(a, name) == "fix", "its checks fail, so nothing is due"
+        (a.sessions / name / IDLE_FILE).touch()  # the turn the first look woke it for has ended
+        os.utime(a.sessions / name / IDLE_FILE, (old, old))
+        a._sends.clear()
+        # what the hub knows changes, and no signal says so
+        facts = h.managed.runner._facts_of
+        h.managed.runner._facts_of = lambda who, rec: {**facts(who, rec), "pr.open": True, "pr.checks": "pass", "pr.reviewed": False}
+        asked = len(getattr(judge, "asked", ()))
+        await h.managed.watch()
+        await settle(h)
+        assert state_of(a, name) == "review"
+        assert len(getattr(judge, "asked", ())) == asked
+    asyncio.run(go())
+
+
 def test_pending_checks_or_a_working_session_are_a_wait_not_a_stall(team):
     h, a, gh, _apps, _judge = team
 

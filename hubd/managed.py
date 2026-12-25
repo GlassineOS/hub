@@ -55,7 +55,7 @@ from .decisions import APPROVE, DecisionError
 from .effects import LABEL, path_of
 from .instances import MachineError
 from .machine_log import YOU, LogError
-from .machinerun import MOVED_WORDS
+from .machinerun import MOVED_WORDS, WHEN_SIGNALS
 from .titles import headline
 
 log = logging.getLogger("hubd.managed")
@@ -78,6 +78,7 @@ NAMED_WAKE_GAP = 300.0  # seconds: a report's reporter is woken for its named fa
 STALL_AFTER = 600.0      # seconds a workflow sits stalled before it is put to you: long enough for checks and lookups to land
 WAKE_WAIT = 30.0         # seconds a wake waits for the evaluation its signal started, so it comes after any move it makes
 TURN_GRACE = 30.0        # seconds an owner has sat at its prompt before the tick wakes it for an unjudged `when`
+LOOK_AGAIN = 300.0       # seconds between looks at the exits of a workflow that sits idle though one of them may hold
 MOVE_GRACE = 5.0         # seconds a session has sat at its prompt before the tick wakes it for a move's words it hasn't read
 MAX_OUTCOMES = 1024 * 1024  # bytes of what waits for a session's next turn read to tell whether a move's words are in it
 START_RETRIES = (5.0, 15.0, 45.0)  # seconds before an automatic start on entering that didn't happen is tried again
@@ -153,6 +154,7 @@ class Managed:
         self._full: set[tuple] = set()  # (owner, conversation, entry, round) told that MAX_MANAGED held its start back: told once, signalled on room
         self._stuck: dict[tuple, str] = {}  # (conversation, entry, round, item) -> why it can't start: told and raised once, not tried again
         self._wakes: dict[str, list[str]] = {}  # owner -> the fixed sentences its next wake says, one wake for what came together
+        self._looked: dict[str, float] = {}  # owner -> when its exits were last tried on the tick (_look_again)
         self._quiet: dict[str, tuple] = {}  # owner -> ((conversation, state, version), since): seen stalled without a break
         self._raised: set[tuple] = set()  # (conversation, state, version, entered): stalls put to you, once a stay
         self._answering: set[str] = set()  # reports whose proposed move is being carried out: that move doesn't withdraw them
@@ -1663,6 +1665,7 @@ class Managed:
         why = self.stall_of(name, record, inst, live)
         key = (record.get("session_id"), inst.state, inst.version)
         if why is None:
+            self._look_again(name, record, inst, live, now)
             self._quiet.pop(name, None)
             return
         seen = self._quiet.get(name)
@@ -1674,6 +1677,32 @@ class Managed:
             return
         self._raised.add((*key, inst.entered))
         self._stall_up(name, record, inst, why, now - seen[1])
+
+    def _look_again(self, name: str, record: dict, inst, live: set[str], now: float) -> bool:
+        """On the tick (FR-139): a session idle at its prompt with nothing working under it, in a state one of whose exits is
+        decided by facts and may hold, has its exits tried, at most every LOOK_AGAIN. Exits are tried on signals, and a fact can
+        change with none: the hub was down when the event came, or learned something late. The signal is one the exit names
+        that brings no judge call. Whether it had them tried."""
+        if self.runner is None or inst.paused or inst.pending or now - self._looked.get(name, float("-inf")) < LOOK_AGAIN:
+            return False
+        try:
+            if time.time() - (self.agents.sessions / name / IDLE_FILE).stat().st_mtime < TURN_GRACE:
+                return False  # a turn just ended: the pass its end started tries them
+        except OSError:
+            return False
+        children = self.children(name, record.get("session_id"))
+        if self._words_wait(name) or self.runner.running(name) is not None or self._waits_on_someone(name, record.get("session_id"), children) \
+                or any(self._running(c, live) and not (self.agents.sessions / c / IDLE_FILE).exists() for c, _r in children):
+            return False
+        exits = [e for e in machine.exits_of(inst.definition(), inst.state) if e.decided_by != "hand" and e.move == "auto"]
+        judged = {s for e in exits if e.decided_by == "judge" for s in e.on} | set(WHEN_SIGNALS)
+        facts = self.runner.facts_known(name, record, inst)
+        for e in exits:
+            signal = next((s for s in e.on if s not in judged), None)
+            if e.decided_by == "facts" and signal and not _known_false(e, facts):
+                self._looked[name] = now
+                return self.runner.look(name, signal)
+        return False
 
     def stall_of(self, name: str, record: dict, inst, live: set[str]) -> list[str] | None:
         """Why the workflow can't move by itself, an exit a line with the requirements that fail and the values they saw;
