@@ -552,6 +552,8 @@ number, as in "Launch (005) FR-012".
   checks and reviews go on deciding the owner's moves.
 - **FR-139**: A session that sits idle in a state whose next move is decided by facts takes that move when its facts hold, also
   when no event told of the change. Looking again never asks a judge.
+- **FR-140**: A managed session resumed for another round has the rights it was started with, as far as its workflow and its owner's
+  state allow now. What an earlier state of its owner took off comes back when the state allows it again.
 
 #### Cost
 
