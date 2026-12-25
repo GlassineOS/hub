@@ -540,6 +540,8 @@ number, as in "Launch (005) FR-012".
   what, why it asks, what the agent does, what it may do, what it does only after a yes each time, what it can't do,
   and how far the yes goes. The rights by name and the sessions' own words are there on request. A right without plain words is shown by
   its name, never left out.
+- **FR-138**: A pull request a managed session opened stays the work's when a fresh session takes over from that one: its state,
+  checks and reviews go on deciding the owner's moves.
 - **FR-135**: While a start waits for an approval, a report by the same session about that start isn't sent: the session is
   told that it is asked for already and starts by itself.
 - **FR-134**: What an approval added for one item stays with the session started for it as it moves between states.
