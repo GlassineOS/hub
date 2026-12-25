@@ -31,7 +31,8 @@ from hub import web  # noqa: E402
 from hub.github import GitHub  # noqa: E402
 from hub.hubd_client import GhError, Hubd, HubdError  # noqa: E402
 from hub.workstore import WorkStore  # noqa: E402
-from hubd import apps, interactions, machinestore, triggers  # noqa: E402
+from hubd import apps, interactions, machine, machinestore, triggers  # noqa: E402
+from hubd.instances import Instance  # noqa: E402
 from hubd.asks import AskError, Asks  # noqa: E402
 from hubd.sessiontree import arrange  # noqa: E402
 
@@ -268,6 +269,81 @@ def example_workflows(real, hubd):
     ran("fix", "turn.end", [(0, "review", True, "managed.engineer.status == done")], "review")
 
 
+def example_run(real, hubd):
+    """The implementor of images#147 with the run its workflow panel tells: a review, a QA run that found something, three tries to go to fix
+    that the hub took back, and now merge-ready. Moving it by hand to fix goes through, and an engineer starts; to review, the hub takes it back."""
+    a, name, sid = real.agents, "images-147", "example-run-147"
+    text = (ROOT / "agents" / "workflows" / "implementor.toml").read_text()
+    folder = a.sessions / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "session.json").write_text(json.dumps({"name": name, "session_id": sid, "object": "issue", "config": {"action": "implementor", "persona": "implementor"}}))
+    inst = Instance.new(text, NOW - 44 * MIN)
+    inst.state, inst.entered = "merge-ready", NOW - 12 * MIN
+    inst.counters["rounds"] = {"work": 4, "implement": 1, "review": 1, "qa": 1, "fix": 3, "merge-ready": 1}
+    inst.counters["time"] = {"work": 32 * MIN, "implement": 10 * MIN, "review": 5 * MIN, "qa": 17 * MIN}
+    log, clock = a.machines.log, a.machines.log._clock
+
+    def save():
+        (folder / "machine.json").write_text(json.dumps(inst.to_json()))
+
+    def at(minutes, what, *args, **kw):
+        log._clock = lambda: NOW - minutes * MIN
+        what(*args, **kw)
+
+    def tried(minutes, signal, state, to, *held):
+        rows = [{"requires": f"{f} == {v}", "holds": True, "terms": [{"fact": f, "op": "==", "want": v, "value": v, "holds": True}]} for f, v in held]
+        at(minutes, log.evaluation, sid, name, signal, state, inst.version, proposal=f"exit 0 to {to}",
+           checks={"exits": [{"exit": 0, "to": to, "decided_by": "facts", "holds": True, "checks": rows}], "move": {"moved": True, "to": to}})
+        at(minutes, log.move, sid, name, state, to, "machine")
+
+    def back(minutes, state, to):
+        at(minutes, log.evaluation, sid, name, "hub:relaunch", state, inst.version,
+           checks=[{"check": "the session can run under the new grant", "value": "a GitHub token is for a session with a shell", "holds": False}])
+        at(minutes, log.move, sid, name, state, to, "rollback", who="hub")
+    try:
+        tried(34, "feed:pr.checks", "implement", "review", ("managed.engineer.status", "done"), ("pr.checks", "pass"))
+        tried(29, "hub:managed.return", "review", "qa", ("managed.reviewer.verdict", "pass"), ("pr.checks", "pass"))
+        for minutes in (28, 27, 24):
+            tried(minutes, "hub:managed.return", "qa", "fix", ("managed.qa.verdict", "fail"))
+            back(minutes - .05, "fix", "qa")
+        tried(12, "hub:managed.return", "qa", "merge-ready", ("managed.qa.verdict", "pass"), ("pr.checks", "pass"))
+        now = {"pr.open": True, "pr.merged": False, "pr.checks": "pass"}
+        rows = [{"exit": i, "to": e.to, "decided_by": e.decided_by, "holds": False, "checks": [
+            {"requires": q, "holds": False, "terms": [{"fact": t.name, "op": t.op, "want": t.value, "value": now.get(t.name), "holds": None} for t in machine.parse_requires(q).terms]}
+            for q in e.requires]} for i, e in enumerate(inst.definition().states["merge-ready"].exits)]
+        at(11, log.evaluation, sid, name, "turn.end", "merge-ready", inst.version, checks={"exits": rows})
+    finally:
+        log._clock = clock
+    save()
+    children, view, call = [], a.machines.children_of, hubd.call
+    session_too = a.machines.is_session
+    a.machines.is_session = lambda who: who == name or session_too(who)  # its record is only what the panel needs
+    a.machines.children_of = lambda who, conversation: list(children) if who == name else view(who, conversation) if view else []
+
+    async def moving(**req):
+        if req.get("name") != name or req["op"] != "machine.move":
+            return await call(**req)
+        came, to = inst.state, req["to"]
+        log.move(sid, name, came, to, "hand", who="you")
+        inst.state, inst.entered = to, time.time()
+        inst.counters["rounds"][to] = inst.counters["rounds"].get(to, 0) + 1
+        save()
+
+        def then():
+            if to == "review":
+                log.evaluation(sid, name, "hub:relaunch", to, inst.version,
+                               checks=[{"check": "the session can run under the new grant", "value": "a GitHub token is for a session with a shell", "holds": False}])
+                log.move(sid, name, to, came, "rollback", who="hub")
+                inst.state = came
+                save()
+            elif to == "fix":
+                children.append({"name": "images-147-engineer", "entry": "engineer", "persona": "engineer", "action": "issue-implement", "title": "Fix what QA found",
+                                 "state": "Working", "machine": None})
+        asyncio.get_running_loop().call_later(4, then)
+        return {"ok": True, "moved": True, "to": to}
+    hubd.call = moving
+
+
 def example_triggers(real, hubd):
     """A workflow of the maintainer's own that starts by itself, one start that waits for room, one that asks, and what triggers did."""
     text = machinestore.blank("explain-failed-runs").replace('on = "issue"', 'on = "run"').replace('label = "explain-failed-runs"', 'label = "Say why it failed"') \
@@ -371,6 +447,8 @@ def build(work: Path | None, empty: bool, port: int, with_board: str = "", folde
         hubd.sessions = [*hubd.sessions, session("example-archivist", "archivist", "idle", 4, "Keeps the notes", action="notes-compact")]
     if os.environ.get("WORKFLOWS") and not empty:  # an author with a draft and a past run, for the workflow pages
         example_workflows(real, hubd)
+    if not empty:
+        example_run(real, hubd)
     if os.environ.get("TRIGGERS") and not empty:
         example_triggers(real, hubd)
     if os.environ.get("PROBLEMS") and not empty:

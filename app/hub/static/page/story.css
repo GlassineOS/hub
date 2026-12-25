@@ -1,0 +1,67 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* A session's workflow told as a story (MachinePanel, page/flowstory.js): one column, sized by its own width, since it
+   stands in a pane as often as on a page. Tones are orgwork.css's; the words say the same. */
+.fs-panel { container-type: inline-size; max-width: 720px; display: flex; flex-direction: column; gap: 20px; }
+.ow.fs { min-height: 0; background: transparent; display: flex; flex-direction: column; gap: 28px; overflow-wrap: anywhere; }
+.fs p { margin: 0; }
+.fs ul, .fs ol { list-style: none; margin: 0; padding: 0; }
+.fs [data-tone="pass"] { --tone: var(--pass); }
+.fs [data-tone="fail"] { --tone: var(--fail); }
+.fs [data-tone="go"] { --tone: var(--go); }
+.fs [data-tone="back"] { --tone: var(--back); }
+.fs .fs-soft { color: var(--ink-soft); font-size: 13.5px; }
+.fs .fs-h { margin: 0 0 12px; padding: 0; font-size: 16px; font-weight: 600; }
+.fs-card { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border: 1px solid var(--line); border-left: 6px solid var(--tone, var(--go)); border-radius: 12px; background: var(--card); }
+.fs .fs-title { margin: 0; padding: 0; font-size: 20px; line-height: 1.3; font-weight: 600; }
+.fs-card [role="status"] > * + * { margin-top: 8px; }
+.fs .fs-held { list-style: disc; padding-left: 20px; }
+.fs-after:not(:empty) { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.fs .fs-after li { display: flex; gap: 8px; }
+.fs-after li[data-state="done"] .fs-mark { color: var(--pass); }
+.fs-after li[data-state="fail"] { color: var(--fail); }
+.fs-after li[data-state="fail"] .fs-soft { color: inherit; }
+.fs-mark { flex: none; width: 1.2em; font-weight: 600; }
+
+/* the path: a line with a dot for each stay, the time at the right */
+.fs .fs-stay { position: relative; padding: 0 0 16px 24px; }
+.fs-stay::before { content: ""; position: absolute; left: 3px; top: 6px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--tone, var(--ink-soft)); background: var(--tone, var(--ink-soft)); }
+.fs-stay::after { content: ""; position: absolute; left: 9px; top: 20px; bottom: -4px; width: 2px; background: var(--line); }
+.fs-stay:last-child { padding-bottom: 0; }
+.fs-stay:last-child::after { display: none; }
+.fs-stay[data-now="true"]::before { background: var(--card); border-width: 4px; }
+.fs-stayhead { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.fs-took { flex: none; color: var(--ink-soft); font-size: 13.5px; }
+.fs-now-word { margin-left: 4px; color: var(--ink-soft); font-size: 13.5px; font-weight: 600; }
+.fs-tries { color: var(--fail); }
+.fs-data { white-space: pre-wrap; }
+.fs summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; font-size: 13.5px; }
+.fs summary::before { content: "▸"; }
+.fs details[open] > summary::before { content: "▾"; }
+
+.fs .fs-next > li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 0; border-top: 1px solid var(--line); }
+.fs-to { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.fs-to b { font-weight: 600; }
+.fs-word { color: var(--tone, var(--ink-soft)); font-size: 13.5px; font-weight: 600; }
+.fs-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+.fs-confirm { align-self: stretch; display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 12px 14px; border: 1.5px solid var(--go); border-radius: 12px; background: var(--go-bg); }
+.fs-else { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.fs-else > label { display: flex; flex-direction: column; gap: 4px; align-self: stretch; max-width: 360px; font-weight: 600; }
+.fs .fs-else select { min-height: 44px; width: 100%; padding: 0 10px; border: 1.5px solid var(--ink-soft); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
+.fs-else fieldset { margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.fs-radio { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.fs .fs-other { display: flex; flex-direction: column; gap: 8px; }
+.fs .fs-other .fs-h { margin: 0; }
+
+/* the hub's older button rules reach into .hub-old: these keep the story's own buttons as they are there and outside it */
+.fs .fs-btn.fs-btn { min-height: 44px; height: auto; font-size: 15px; white-space: normal; text-align: left; }
+.fs .fs-btn.fs-btn[data-main="true"]:hover:not(:disabled) { background: var(--go); color: var(--on-go); filter: brightness(1.12); }
+.fs .fs-btn.fs-btn:disabled { opacity: .55; cursor: default; }
+
+.fs-details > summary { display: list-item; min-height: 44px; padding: 10px 0; cursor: pointer; font-size: 15px; font-weight: 600; }
+.fs-details > .stack { margin-top: 8px; }
+
+@container (max-width: 420px) {
+  .fs-card { padding: 12px; }
+  .fs-stayhead { flex-wrap: wrap; }
+  .fs-row > *, .fs-row .fs-btn, .fs-next .fs-btn, .fs-else > .fs-btn { width: 100%; }
+}
