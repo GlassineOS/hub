@@ -287,6 +287,7 @@ def test_hubd_tells_the_page_the_choices_the_shapes_the_authors_and_the_runs(tmp
     (folder / "session.json").write_text(json.dumps({"session_id": "s-1", "config": {"action": "workflow-change", "notes": "The workflow: run-explain, for the organisation.\n\nThe change I ask for:\nshorter"}}))
     assert call("workflow.authors")["authors"] == [{"name": "wf-1", "workflow": "run-explain", "draft": None}]
     text = TEXTS["run-explain"].replace(', "work_search"]', "]")
+    hub.drafts.read_workflow("run-explain", sid="s-1")
     hub.drafts.make({"session": "wf-1", "instance": "s-1"}, "run-explain", None, text, "without work_search")
     (got,) = call("workflow.authors")["authors"]
     assert got["draft"]["text"] == text and got["draft"]["ok"] and got["draft"]["base_version"] == 0

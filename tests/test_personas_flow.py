@@ -15,6 +15,7 @@ import pytest
 
 from starts_util import start_again
 from hubd import agents as agents_module
+from hubd import drafts as drafts_module
 from hubd import judge as judgelib
 from hubd import machine, machinestore, summary
 from hubd.agents import HUB_SENDER, IDLE_FILE, OUTCOMES_FILE, Library
@@ -485,6 +486,55 @@ def _implement_text(edit=None) -> str:
     return edit(text) if edit else text
 
 
+async def read_whole(h, tok, name) -> str:
+    """Every part of a workflow, as an author has to be given before it may draft a whole text."""
+    text, part, parts = "", 1, 1
+    while part <= parts:
+        got = await h.request({"op": "wfdraft.workflow", "agent_token": tok, "name": name, "part": part})
+        assert got["ok"], got
+        text, part, parts = text + got["text"], part + 1, got["parts"]
+    return text
+
+
+def test_a_long_workflow_is_read_in_parts_and_a_change_is_edits_to_it(team):
+    """FR-141, FR-142: an author was shown a cut text, wrote what was missing from memory, and its draft dropped rules nobody named."""
+    h, a, _gh, _apps, _judge = team
+
+    async def go():
+        name = (await a.run("workflow-change", None, None, notes="The workflow: implementor."))["name"]
+        await settle(h)
+        tok = token_of(a, name)
+        there = (REPO / "agents" / "workflows" / "implementor.toml").read_text()
+        make = lambda **kw: h.request({"op": "wfdraft.make", "agent_token": tok, "name": "implementor", "note": "One line.", **kw})  # noqa: E731
+        first = await h.request({"op": "wfdraft.workflow", "agent_token": tok, "name": "implementor"})
+        assert first["parts"] > 1 and "Read part 2" in first["next"] and len(first["text"]) <= drafts_module.PART_CHARS
+        old = "Don't edit, commit or push yourself."
+        # a whole text by one that was given only a part of it
+        got = await make(text=there.replace(old, "Never edit."))
+        assert not got["ok"] and "draft the change as edits" in got["error"] and "part 2" in got["error"]
+        # edits: everything else is as it was, to the letter
+        got = await make(edits=[{"old": old, "new": "Never edit."}])
+        assert got["ok"] and got["passes"] and got["stat"] == {"added": 1, "removed": 1}, got
+        assert h.drafts.drafts(a.session_id_of(name))[-1]["text"] == there.replace(old, "Never edit.")
+        got = await make(edits=[{"old": "Never edit.", "new": "Never edit it."}], on="draft")
+        assert got["ok"] and h.drafts.drafts(a.session_id_of(name))[-1]["text"] == there.replace(old, "Never edit it.")
+        for bad, why in (([{"old": "no such words here", "new": "x"}], "0 times"), ([{"old": "[state.", "new": "x"}], "not once"), ([], "1 to"),
+                         ([{"old": "", "new": "x"}], "edit 1"), ("x", "a list")):
+            got = await make(edits=bad)
+            assert not got["ok"] and why in got["error"], got
+        assert not (await make(edits=[{"old": old, "new": "x"}], text=there))["ok"] and not (await make())["ok"]
+        # the draft's diff and its text, for who reviews it
+        diff = await h.request({"op": "wfdraft.read", "agent_token": tok})
+        assert diff["parts"] == 1 and "+" in diff["diff"] and "Never edit it." in diff["diff"] and "text" not in diff
+        pieces = [(await h.request({"op": "wfdraft.read", "agent_token": tok, "what": "text", "part": n + 1}))["text"] for n in range(first["parts"])]
+        assert "".join(pieces) == there.replace(old, "Never edit it.")
+        assert not (await h.request({"op": "wfdraft.workflow", "agent_token": tok, "name": "implementor", "part": 99}))["ok"]
+        # once it was given all of it, a whole text is taken
+        assert await read_whole(h, tok, "implementor") == there
+        assert (await make(text=there.replace(old, "Never edit.")))["passes"]
+    asyncio.run(go())
+
+
 def test_drafts_are_checked_never_saved_a_sensitive_one_goes_to_a_reviewer_and_the_hub_proposes_it(team):
     h, a, _gh, _apps, _judge = team
 
@@ -521,7 +571,7 @@ def test_drafts_are_checked_never_saved_a_sensitive_one_goes_to_a_reviewer_and_t
         await settle(h)
         assert got["moved"] and state_of(a, name) == "review"
         [reviewer] = [n for n, _r in h.managed.children(name, a.session_id_of(name), "reviewer")]
-        seen = await h.request({"op": "wfdraft.read", "agent_token": token_of(a, reviewer)})
+        seen = await h.request({"op": "wfdraft.read", "agent_token": token_of(a, reviewer), "what": "text"})
         assert seen["ok"] and seen["text"] == good and seen["sensitive"]
         # in review the author can't draft: what is reviewed is what is proposed
         assert not (await draft(good))["ok"]
@@ -541,6 +591,7 @@ def test_three_failed_drafts_send_the_author_to_ask_you(team):
         await settle(h)
         tok = token_of(a, name)
         broken = _implement_text(lambda t: t.replace('to = "merge-ready"', 'to = "nowhere"', 1))
+        await read_whole(h, tok, "implement")
         for i in range(3):
             got = await h.request({"op": "wfdraft.make", "agent_token": tok, "name": "implement", "text": broken, "note": f"Try {i}."})
             assert got["ok"] and not got["passes"] and got["failed_in_a_row"] == i + 1
@@ -786,6 +837,7 @@ def test_a_refused_call_counts_as_a_failed_draft_and_a_replay_that_cant_run_fail
         facts = await h.machine_run.facts_now(name, *a.machines.load(name))
         assert facts["drafts.failed"] == 1 and facts["draft.ok"] is False
         text = (REPO / "agents" / "workflows" / "implementor.toml").read_text().replace("Don't edit, commit or push yourself.", "Never edit.", 1)
+        await read_whole(h, tok, "implementor")
         replayed = []
         real = h.workflows._replay
 
@@ -819,6 +871,7 @@ def test_a_re_review_needs_a_new_draft_and_a_stale_draft_goes_back_to_drafting(t
         name = (await a.run("workflow-change", None, None, notes="The workflow: implement."))["name"]
         await settle(h)
         tok = token_of(a, name)
+        await read_whole(h, tok, "implement")
         good = _implement_text(lambda t: t.replace("Your pull request waits for review.", "It waits for review.", 1))
         assert (await h.request({"op": "wfdraft.make", "agent_token": tok, "name": "implement", "text": good, "note": "Shorter."}))["passes"]
         assert (await h.request({"op": "session.request_move", "reasons": "Ready.", "handover": "Read it all.", "agent_token": tok, "to": "review"}))["moved"]
@@ -858,7 +911,7 @@ def test_an_author_drafts_a_workflow_there_isnt_yet_and_approval_creates_it(team
         got = await h.request({"op": "wfdraft.make", "agent_token": tok, "name": "my-flow", "text": text, "note": "New."})
         assert got["ok"] and got["passes"], got
         read = await h.request({"op": "wfdraft.read", "agent_token": tok})
-        assert read["ok"] and read["text_diff"] is None
+        assert read["ok"] and read["text"] == text and "diff" not in read
         card = h.workflows.request("workflow.propose", {"name": "my-flow", "scope": "org", "text": text, "note": "New."}, name)
         assert card["ok"] and card["decision"]["scope"]["new"]
         assert h.workflows.answer(card["decision"]["id"], True, "me")

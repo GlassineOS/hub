@@ -257,6 +257,8 @@ def example_workflows(real, hubd):
     text = (ROOT / "agents" / "workflows" / "implementor.toml").read_text()
     head, tail = text.split("[state.review]", 1)
     tail = tail.replace('to = "fix"\n', 'to = "fix"\napprove = "me"\n', 1)
+    for part in range(1, real.drafts.read_workflow("implementor", sid="example-author")["parts"] + 1):
+        real.drafts.read_workflow("implementor", part=part, sid="example-author")
     real.drafts.make({"session": "wf-implementor", "instance": "example-author"}, "implementor", None, head + "[state.review]" + tail, "A fix round waits for you.")
     version = next(iter(a.workflow_store.known_versions("implementor")))
 

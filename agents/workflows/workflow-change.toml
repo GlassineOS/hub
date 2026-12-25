@@ -35,12 +35,15 @@ prompt = '''
 You're drafting a change to one of the hub's workflow definitions. The change asked for, and the workflow it is about,
 are in the notes below, in the maintainer's own words.
 
-Read the workflow with read_workflow (its text, its versions and the sessions that ran on it) and the docs on workflows
-(docs_search "workflows"). Then draft the new text with draft_workflow, naming a past session to replay it on where one
+Read the workflow with read_workflow (its text, its versions and the sessions that ran on it), every part of it, and the docs
+on workflows (docs_search "workflows"). Then draft the change with draft_workflow as edits, naming a past session to replay it on where one
 fits. The hub checks each draft as a save would, replays it, and says whether it grants a sensitive item. Drafting saves
 nothing.
 
-A draft may name a workflow there isn't yet: it has no version to read, names its own [launch], its scope is org, and the
+Never write a part of a workflow from memory. If you can't read something you need, say so and stop. Change only what was
+asked for: if you find the cause isn't in the workflow, say that instead of drafting.
+
+A draft may name a workflow there isn't yet: it takes the whole text, has no version to read, names its own [launch], its scope is org, and the
 maintainer's approval creates it. What starts a workflow without a person is a [[trigger]] table: `on` lists events (an
 issue, pull request or run event such as "pr.opened" or "run.failed", or "agent" for a session asking), `start` the id of
 one of its starts (left out where only one fits), and optionally `repos` and `labels` that limit it. A version that names
@@ -67,7 +70,7 @@ on = ["turn.end"]
 [state.draft]
 parent = "work"
 instructions = """Draft the change with draft_workflow: the workflow's name, its scope (org, or GlassineOS__<repo> for one \
-repository's override), the whole new text and a note on what changed and why. The hub checks and replays each draft and \
+repository's override), your edits (a new workflow: its whole text) and a note on what changed and why. The hub checks and replays each draft and \
 tells you what it found; fix what it finds and draft again. When the newest draft passes, move on with `request_move` to \
 `propose`, or to `review` if the hub says it grants a sensitive item."""
 [state.draft.grant]
@@ -120,13 +123,14 @@ on_exit = "stop"
 returns = { verdict = ["pass", "fail"], findings = "text-list" }
 prompt = '''
 Review the workflow draft {owner}, a Workflow author, made, before it goes to the maintainer. Read it with read_draft: its
-text, the note on what it changes and why, what the hub's checks found, its diff against the version it starts from and
+note on what it changes and why, what the hub's checks found, its diff against the version it starts from, every part of it, and
 the sensitive items it grants. Read the workflow as it is with read_workflow, and the docs on workflows (docs_search
 "workflows").
 
 Check that each sensitive item the draft grants (merging, approving fork runs, making a repository public or deleting one,
 full access) is needed for what the note says, that every right a state adds is needed there, and that no exit lets a
-session reach those rights without the facts and approvals it should need.
+session reach those rights without the facts and approvals it should need. Check too that the diff changes nothing the note
+doesn't name: a rule, a prompt or an exit that goes unmentioned is a fail.
 
 Verdict pass if the draft is fit to put to the maintainer, fail if not. In findings, one line each, most severe first, with
 the state or exit it is about.

@@ -208,26 +208,31 @@ def build(github: GitHub, docs: DocSearch) -> MCPServer:
 
     @mcp.tool(annotations=WRITE)
     @_says_why
-    async def draft_workflow(name: str, text: str, note: str, scope: str = "org", session: str | None = None) -> dict:
-        """Draft a new text of a workflow: its name, the whole definition as text, a note on what it changes and why, and its scope
-        (org, or GlassineOS__<repo> for one repository's override). The hub checks it as a save would, diffs it, replays it over
+    async def draft_workflow(name: str, note: str, edits: list[dict] | None = None, on: str = "version", text: str | None = None,
+                             scope: str = "org", session: str | None = None) -> dict:
+        """Draft a change to a workflow: its name, a note on what it changes and why, its scope (org, or GlassineOS__<repo> for one
+        repository's override), and `edits`, made in order: each {old, new}, where `old` is exact words that stand in the text once.
+        What you don't name stays as it is. `on`: version (the workflow as it is) or draft (your newest draft, to correct it). Only
+        a workflow there isn't yet takes its whole definition as `text`. The hub checks it as a save would, diffs it, replays it over
         the past session you name (a conversation id from read_workflow), and keeps it as your newest draft. It saves nothing and
         proposes nothing: the answer says what the checks found and whether it grants a sensitive item."""
-        return await github.draft_workflow(name, scope, text, note, session)
+        return await github.draft_workflow(name, scope, text, note, session, edits, on if edits is not None else None)
 
     @mcp.tool(annotations=READ)
     @_says_why
-    async def read_draft() -> dict:
-        """Your newest workflow draft, or your owner's if you review one: its text, note, what the checks found, its diff against
-        the version it starts from, and the sensitive items it grants."""
-        return await github.read_draft()
+    async def read_draft(what: str = "diff", part: int = 1) -> dict:
+        """Your newest workflow draft, or your owner's if you review one: its note, what the checks found, the sensitive items it
+        grants, and its diff against the version it starts from (`what` = text: the whole draft). A long one comes in parts:
+        read all `parts`."""
+        return await github.read_draft(what, part)
 
     @mcp.tool(annotations=READ)
     @_says_why
-    async def read_workflow(name: str, scope: str = "org") -> dict:
+    async def read_workflow(name: str, scope: str = "org", part: int = 1) -> dict:
         """One of the hub's workflow definitions as it runs for a scope (org, or GlassineOS__<repo>): its text, its versions, what
-        its checks find, and the past sessions that ran on it, which a draft can be replayed over."""
-        return await github.read_workflow(name, scope)
+        its checks find, and the past sessions that ran on it, which a draft can be replayed over. A long one comes in parts: read
+        all `parts`."""
+        return await github.read_workflow(name, scope, part)
 
     @mcp.tool(annotations=WRITE)
     @_says_why

@@ -609,10 +609,11 @@ class Hubd:
             return {"ok": False, "refused": True, "error": "that token is from an earlier conversation of this session"}
         try:
             if op == "wfdraft.make":
-                return {"ok": True, **self.drafts.make(scope, req.get("name"), req.get("scope"), req.get("text"), req.get("note"), req.get("session"))}
+                return {"ok": True, **self.drafts.make(scope, req.get("name"), req.get("scope"), req.get("text"), req.get("note"), req.get("session"),
+                                                      req.get("edits"), req.get("on"))}
             if op == "wfdraft.read":
-                return {"ok": True, **self.drafts.read(scope)}
-            return {"ok": True, **self.drafts.read_workflow(req.get("name"), req.get("scope"))}
+                return {"ok": True, **self.drafts.read(scope, req.get("what"), req.get("part"))}
+            return {"ok": True, **self.drafts.read_workflow(req.get("name"), req.get("scope"), req.get("part"), scope.get("instance"))}
         except DraftError as e:
             return {"ok": False, "error": str(e)}
 

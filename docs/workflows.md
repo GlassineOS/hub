@@ -465,7 +465,9 @@ Steps after the first difference are less certain.
   state doesn't count), started by the Steward: it reads the repository's issues, pull requests and
   runs, starts implementors for ready issues (at most 3; each issue's first start asks you, as an implementor holds more
   than the maintainer) and reports stalls up. It ends at its token budget.
-- **`workflow-change`** is the Workflow author's: it reads a workflow, drafts with `draft_workflow` (checked, diffed and
+- **`workflow-change`** is the Workflow author's: it reads a workflow (a long one in parts), drafts with
+  `draft_workflow` as edits, so what they don't name stays to the letter (a whole text only for a new workflow, or once it was
+  given all of the present one; checked, diffed and
   replayed like a save, but never saved: when sessions ran on the workflow it is replayed over the named one or the
   newest, and a replay that can't run fails it), and asks to move on. A draft that grants a sensitive item, or adds or widens a trigger, goes to a code
   reviewer (`workflow-review`) first, and a draft it failed goes back only as a new one; three failed drafts in a row send
