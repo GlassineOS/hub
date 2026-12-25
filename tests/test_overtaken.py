@@ -235,6 +235,37 @@ def test_a_stalled_workflow_raises_one_card_after_the_quiet_time_which_a_move_en
     asyncio.run(go())
 
 
+def test_an_engineer_resumed_after_a_review_can_push_again(team):
+    """FR-140: review holds no push, so leaving for it took push off the engineer, and the next fix round's push was refused."""
+    h, a, gh, _apps, judge = team
+
+    async def go():
+        name, engineer = await personas.through_implement(h, a, gh, judge)
+        first = record(a, engineer).get("launched") or record(a, engineer)["config"]
+        assert "push" in first["github"]
+        [reviewer] = children(h, a, name, "reviewer")
+        (a.sessions / name / IDLE_FILE).touch()
+        assert (await give(h, reviewer, verdict="fail", findings=["one"]))["ok"]
+        await base.at_prompt(h, a, name)
+        assert state_of(a, name) == "fix" and children(h, a, name, "engineer") == [engineer] and engineer in a.shells.live
+        now = record(a, engineer)["config"]
+        assert now["github"] == first["github"] and now["tools"] == first["tools"] and now["hub_tools"] == first["hub_tools"]
+        # and after a state that holds no shell at all
+        a.machines.move(name, "escalated", "hand", who="you")
+        await settle(h)
+        assert engineer not in a.shells.live or (a.sessions / engineer / "ended").exists()
+        (a.sessions / name / IDLE_FILE).touch()
+        a.machines.move(name, "fix", "hand", who="you")
+        await base.at_prompt(h, a, name)
+        assert children(h, a, name, "engineer") == [engineer] and engineer in a.shells.live
+        assert record(a, engineer)["config"]["github"] == first["github"]
+        # while its owner holds less, so does it
+        a.machines.move(name, "review", "hand", who="you")
+        await settle(h)
+        assert "push" not in a._current_config(record(a, engineer)["config"], engineer, first)["github"]
+    asyncio.run(go())
+
+
 def test_a_move_whose_facts_hold_is_made_though_no_event_told_of_it(team):
     """FR-139: the trial's implementor stayed in fix with everything there, as the pull request was found again with no event."""
     h, a, gh, _apps, judge = team

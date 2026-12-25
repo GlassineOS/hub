@@ -3050,6 +3050,8 @@ class Agents:
         if action.get("singleton"):
             return {**self._usual(config, action), "tools": list(_grant(action).tools), "hub_tools": list(_grant(action).hub_tools)}
         grant = _grant(action)
+        if launched:  # what its owner's states took off since isn't its own: the cap (_capped) decides that anew each time
+            config = {**config, **{f: launched[f] for f in ("tools", "hub_tools", "github") if isinstance(launched.get(f), list)}}
         narrowed = {**config, **{field: [t for t in config[field] if t in getattr(grant, field)] if isinstance(config.get(field), list) else config.get(field)
                                  for field in ("tools", "hub_tools")}}
         if not grant.github:
