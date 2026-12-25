@@ -77,6 +77,17 @@ the item badges and liveness, and that the open tiles follow without a reload.
    open as side-by-side tiles; choosing a row focuses its tile and focusing a tile selects
    its row.
 
+### User Story 4 - Stop a session that is no longer needed (Priority: P2)
+
+**Independent Test**: Open a running session's conversation and stop it, without opening its terminal.
+
+**Acceptance Scenarios**:
+
+1. **Given** a running session open as a conversation, **When** the maintainer presses "Stop…" at the top
+   and confirms, **Then** that session ends, and the sessions it doesn't own keep running.
+2. **Given** a session idle until GitHub's checks finish, **When** the maintainer looks at the list of
+   sessions, **Then** it says that it waits for the checks, not only that it is idle.
+
 ### Edge Cases
 
 - A past session is already running again: Resume says so instead of starting a second
@@ -108,8 +119,8 @@ that spec's name and number, as in "App frame (001) FR-011".
 - **FR-005**: The session view shows the live terminal of the session on night paper
   (#121212), scrolled to the end, with the user's scroll position kept while new output
   arrives.
-- **FR-006**: Pending interactions for that session are shown inline above the terminal
-  and can be answered there, with the same effect as answering them in Needs you.
+- **FR-006**: The session view names what the session waits for the maintainer to answer, with a
+  way to it in Needs you, the only place that answers it in the browser (Needs you (003) FR-019).
 - **FR-007**: A SEND row offers the session's preset reply buttons and Esc.
 - **FR-008**: Every agent session, the Steward included, is a full chat: the
   session view has a message field, and what the maintainer types is sent to the session
@@ -122,7 +133,6 @@ that spec's name and number, as in "App frame (001) FR-011".
 - **FR-010**: A session can be switched between embedded and background; a background
   session leaves the view and is counted in the view's "N sent to background" line.
 - **FR-011**: A session can be stopped from its session view only after a confirmation.
-
 - **FR-011a**: A session that waits for a device is woken once, at its prompt, each time the
   device's lock is reported free while it is in the device's queue, the first in line (one
   that said it is ready first). A session that holds a lock past the time it gave, while
@@ -166,13 +176,13 @@ that spec's name and number, as in "App frame (001) FR-011".
   that tile is pinned; focusing a tile selects its row and opens the rows above it.
 - **FR-029**: Running offers "＋ Plain shell" (a shell in a chosen repository's worktree) and
   "Resume a past session" (opens Worktrees (015)).
+- **FR-030**: On a phone, the tree is a list that drills into an owner; a session opens alone,
+  with switches to its owner, the sessions under it and its siblings.
 - **FR-031**: A session without an item of its own is listed by where it works and as what ("pim maintainer"), never by
   the words of the button that started it.
 - **FR-032**: An idle session says what it waits for where that is known ("Waiting for GitHub's checks on pim#12", "Waiting for
   its engineer"), and "Idle" only where nothing is.
 - **FR-033**: Every session can be stopped, and its workflow opened, from the top of its page, in its chat as in its terminal.
-- **FR-030**: On a phone, the tree is a list that drills into an owner; a session opens alone,
-  with switches to its owner, the sessions under it and its siblings.
 
 #### Past sessions and cleanup
 

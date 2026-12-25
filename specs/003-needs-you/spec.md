@@ -18,8 +18,7 @@ It uses the header button (App frame (001) FR-002), the yellow rule (App frame (
 FR-011), live updates (App frame (001) FR-020), the trust rule (App frame (001) FR-023)
 and the item pill, session chip and persona badge (Building blocks, 002). Results open the
 result actions of Launch (005); the session view (Sessions, 004) shows a session's
-interactions inline; the Steward's waiting strip (Steward, 010) opens Needs you filtered
-to the Steward.
+interactions by name and leads to them here.
 
 ### Views
 
@@ -41,10 +40,11 @@ and answer it from the header.
 **Acceptance Scenarios**:
 
 1. **Given** a session is waiting for permission to run `git push`, and the maintainer is
-   on Knowledge, **When** they press the yellow "Needs you 1" button in the header and
-   choose "Allow" on the permission card, **Then** the session continues, the card shows
-   "allowed" in the "handled in this view" line, the count drops to 0, and the yellow is
-   gone from the header.
+   on Knowledge, **When** they open Needs you from the bell in the header, or it opens by itself, and
+   choose "Allow" on the permission card, **Then** the session continues, Needs you closes as
+   nothing else waits, and the bell is plain again with no number.
+2. **Given** the maintainer reads a card, **When** the session no longer needs the answer,
+   **Then** the card says so and why, and stays until they have read it.
 
 ---
 
@@ -73,6 +73,8 @@ it count down.
   longer applies.
 - An eye-test Go is asked for as "always": it is never granted that way.
 - A session ends with interactions still pending: they show as ended.
+- A session asks something with only one answer to choose: it goes back to the session, and the
+  maintainer never sees it.
 
 ## Requirements
 

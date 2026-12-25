@@ -66,11 +66,14 @@ session's machine panel.
 
 1. **Given** a session in review inside work, **When** it shows anywhere, **Then** its chip reads the path of
    states (for example "work › review") and its kind (holds, moving, waits for someone, sent up, over) in words.
-2. **Given** the machine panel of a session, **When** the maintainer opens it, **Then** it shows the machine, the
-   current state's exits in order with each check, its value and its result, the parent's exits, the sessions
-   running under the state, and the history with evidence and counters.
+2. **Given** the machine panel of a session, **When** the maintainer opens it, **Then** it says in plain words where
+   the work stands and what it waits for, how it got there and what can happen next; and on request it shows the
+   machine, each exit's checks with their values and results, the parent's exits, and the history with evidence and
+   counters.
 3. **Given** the machine panel, **When** the maintainer moves the session by hand, rolls back a move or pauses
    the machine, **Then** that happens, is logged as theirs, and a widening move by hand still shows the confirm.
+4. **Given** a move by hand that the hub has to take back, **When** the maintainer looks at the panel, **Then** it says
+   that the move didn't hold and why, and the move stays in the story of how the work got there.
 
 ---
 
@@ -189,6 +192,8 @@ that a start which writes asks its owner instead.
 - A definition changes while sessions run on it: each session takes the new version at its next move, and keeps
   the old one until then.
 - A session is resumed or relaunched: its machine continues in the state it was in, with its counters.
+- A managed session can't be resumed and a fresh one takes over: what the first one opened still counts for the work.
+- What a move needs became true while the hub was down, or no event told of it: the move is made at a later look.
 - A managed session's workflow needs more than its owner holds: it starts only after approval at a level above
   the owner.
 - Text from outsiders in a transcript (issue bodies, review comments, logs) asks for a move: the judge treats it
@@ -540,13 +545,13 @@ number, as in "Launch (005) FR-012".
   what, why it asks, what the agent does, what it may do, what it does only after a yes each time, what it can't do,
   and how far the yes goes. The rights by name and the sessions' own words are there on request. A right without plain words is shown by
   its name, never left out.
-- **FR-139**: A session that sits idle in a state whose next move is decided by facts takes that move when its facts hold, also
-  when no event told of the change. Looking again never asks a judge.
-- **FR-138**: A pull request a managed session opened stays the work's when a fresh session takes over from that one: its state,
-  checks and reviews go on deciding the owner's moves.
+- **FR-134**: What an approval added for one item stays with the session started for it as it moves between states.
 - **FR-135**: While a start waits for an approval, a report by the same session about that start isn't sent: the session is
   told that it is asked for already and starts by itself.
-- **FR-134**: What an approval added for one item stays with the session started for it as it moves between states.
+- **FR-138**: A pull request a managed session opened stays the work's when a fresh session takes over from that one: its state,
+  checks and reviews go on deciding the owner's moves.
+- **FR-139**: A session that sits idle in a state whose next move is decided by facts takes that move when its facts hold, also
+  when no event told of the change. Looking again never asks a judge.
 
 #### Cost
 
@@ -602,9 +607,10 @@ from a branch to merge-ready, with the cost measurements (FR-090).
 - **SC-003**: A move happens within ten seconds of the session signal that makes it hold, judge time included;
   for a change feed signal, within ten seconds of the hub learning of the change.
 - **SC-004**: A loop between two states ends at the count the definition sets, in every test.
+- **SC-005**: A session with no matching signal costs no judge call: without one, only moves decided by facts are looked at
+  again (FR-139).
 - **SC-006**: In every test, an event by an outsider, on a fork, or of unknown origin starts nothing without a yes.
 - **SC-007**: In every test, a workflow's own changes never start it again, and one event never starts it twice.
-- **SC-005**: Evaluations run only on matching signals: a session with no matching signal costs no judge call.
 
 ## Assumptions
 

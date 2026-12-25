@@ -12,8 +12,8 @@
   maintainer, sees the view they are on and proposes work.
 
 Depends on: App frame (001) for the phone sheet (App frame (001) FR-008), Building blocks
-(002) for the Steward's badge (Building blocks (002) FR-013), Needs you (003) where the
-waiting strip leads, Sessions (004) for the compact session view and typed messages
+(002) for the Steward's badge (Building blocks (002) FR-013), Needs you (003) for what the
+Steward asks, Sessions (004) for the compact session view and typed messages
 (Sessions (004) FR-008), and Launch (005), since proposed work arrives as suggestions
 that open Launch.
 
@@ -30,6 +30,18 @@ and send it
 **Then** the SEES chips show Work and the two repositories, the Steward receives the view's
 context and the words as the maintainer's message, and the panel keeps the width it had
 after a reload.
+
+### User Story 2 - A session says what needlessly stops it (Priority: P1)
+
+An agent is refused something it should be able to do, and the Steward finds out why and gets it put right.
+
+**Independent Test**: Let a session be refused a tool its task needs, and follow its report to the Steward.
+
+**Acceptance Scenarios**:
+
+1. **Given** a session is refused something its task needs, **When** it reports that, **Then** the Steward is woken with
+   what was tried and what the hub answered, and the session gains no right by it.
+2. **Given** the Steward can't settle it, **When** it needs the maintainer's word, **Then** it waits in Needs you, once.
 
 ### Edge Cases
 
@@ -54,8 +66,7 @@ the spec's name and number, as in "App frame (001) FR-011".
 - **FR-004**: SEES chips show everything the Steward is told about the current view (the
   view, the selected repositories, the open item); it is told nothing the chips do not
   show.
-- **FR-005**: A waiting strip shows how many interactions from the Steward wait, and
-  opens Needs you filtered to the Steward.
+- **FR-005**: Replaced by Work home (014) FR-005: what the Steward asks waits in Needs you, behind the one bell.
 - **FR-006**: "＋ Plan new work with the Steward" sends the current view's context to
   the Steward as a request; the maintainer can add their own words (Sessions (004)
   FR-008).
