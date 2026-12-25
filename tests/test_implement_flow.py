@@ -577,6 +577,32 @@ def test_a_fix_round_on_a_pull_request_taken_on_runs_an_engineer_on_its_branch(h
     assert not [e for e in log["evaluations"] if e["failed"] and e["proposal"] == "start engineer"]
 
 
+def test_the_pull_request_stays_the_works_when_a_fresh_engineer_takes_over(hub):
+    """FR-138: the first trial's implementor waited for good: the engineer that had opened the pull request couldn't be resumed, and
+    with the fresh one's branch looked up instead, the hub said there was no pull request."""
+    h, a, _gh, _apps, _judge = hub
+
+    async def go():
+        name = (await a.start(a.defaults("implementor", "boot", 7)))["name"]
+        await settle(h)
+        record, inst = a.machines.load(name)
+        first = inst.managed["engineer"]["child"]["name"]
+        old = json.loads((a.sessions / first / "session.json").read_text())
+        second = {**old, "session_id": "fresh-one"}
+        (a.sessions / "engineer-2").mkdir()
+        (a.sessions / "engineer-2" / "session.json").write_text(json.dumps(second))
+        inst.managed["engineer"]["child"] = {"name": "engineer-2", "session_id": "fresh-one"}
+        a.machines._write(a.sessions / name, inst)
+        pr = {"repo": "boot", "number": PR, "state": "OPEN"}
+        a._prs[first], a._prs["engineer-2"] = (0.0, [pr], old["session_id"]), (0.0, [], "fresh-one")
+        a._prs[name] = (0.0, [], record["session_id"])
+        assert a.known_prs(name) == [pr] and a._carries(name, record, "pr", "boot", PR)
+        # one that another conversation started doesn't count
+        (a.sessions / first / "session.json").write_text(json.dumps({**old, "owner": {**old["owner"], "session_id": "another"}}))
+        assert a.known_prs(name) == []
+    asyncio.run(go())
+
+
 def test_take_this_on_refuses_a_forks_pull_request(hub):
     """Nobody here may push to a fork's branch, so a start whose workflow pushes can't take a fork's pull request on: its page
     says why, and a start is refused with the same reason. What runs beside, read-only, still runs."""

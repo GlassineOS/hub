@@ -1354,6 +1354,7 @@ class Agents:
         self._sends: dict[str, list[str]] = {}
         self._senders: dict[str, asyncio.Task] = {}
         self._own_prs: set[tuple[str, int]] = set()  # pull requests GitHub has said are the repository's own, which never changes
+        self._owner_of: dict[str, tuple[int, tuple | None]] = {}  # session -> when its record was written, and its owner's name and conversation
         self._fork_prs: set[tuple[str, int]] = set()  # and those it has said are a fork's: a pull request's head repository stays
         self._lost: dict[str, str] = {}
         self._told: dict[str, tuple[str, list[dict]]] = {}  # session -> the context line hubd last wrote, and its chips
@@ -3661,7 +3662,7 @@ class Agents:
         found = self._prs.get(name)
         own = list(found[1]) if found and found[2] == record.get("session_id") else None
         carried = None
-        for child, child_record in sorted(self.managed_children(name, record)):
+        for child, child_record in self._openers(name, record):
             config = child_record["config"]
             action = self.library.actions.get(config.get("action"))
             if not action or action["id"] == DESIGN_ACTION or _home(config, action) != _home(record["config"], self.library.actions.get(record["config"].get("action")) or {}):
@@ -3683,6 +3684,41 @@ class Agents:
             if child_record["config"].get("action") == DESIGN_ACTION and seen and seen[2] == child_record.get("session_id"):
                 out += seen[1]
         return out
+
+    def _openers(self, name, record: dict | None = None) -> list[tuple[str, dict]]:
+        """The sessions whose pull requests count as this one's: the latest of each entry it manages, then the earlier ones of
+        this conversation that had a branch to push. A pull request stays the work's when a fresh session takes over from the
+        one that opened it, as when that one can't be resumed: its branch is named after the first."""
+        try:
+            record = record or json.loads((self.sessions / name / "session.json").read_text())
+        except (OSError, ValueError, TypeError):
+            return []
+        latest = sorted(self.managed_children(name, record))
+        found, me = {c for c, _r in latest}, (name, record.get("session_id"))
+        earlier = []
+        for directory in sorted(self.sessions.iterdir()) if self.sessions.is_dir() else ():
+            if directory.name in found or self._owned_by(directory) != me:
+                continue
+            try:
+                child = json.loads((directory / "session.json").read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(child.get("config"), dict) and self._pr_repos(child):
+                earlier.append((directory.name, child))
+        return [*latest, *earlier]
+
+    def _owned_by(self, directory: Path) -> tuple | None:
+        """Who started a session, by name and conversation: read again only when its record was written since."""
+        try:
+            written = (directory / "session.json").stat().st_mtime_ns
+            kept = self._owner_of.get(directory.name)
+            if kept is None or kept[0] != written:
+                owner = json.loads((directory / "session.json").read_text()).get("owner")
+                kept = (written, (owner.get("name"), owner.get("session_id")) if isinstance(owner, dict) else None)
+                self._owner_of[directory.name] = kept
+            return kept[1]
+        except (OSError, ValueError, AttributeError):
+            return None
 
     def managed_children(self, name, record: dict | None = None) -> list[tuple[str, dict]]:
         """The latest session of each of the entries its workflow manages, in its current conversation, with their records."""
@@ -3728,7 +3764,7 @@ class Agents:
                     return True
         if kind != "pr":
             return False
-        for prs_of, of_record in ((name, record), *self.managed_children(name, record)):
+        for prs_of, of_record in ((name, record), *self._openers(name, record)):
             seen = self._prs.get(prs_of)
             if of_record.get("object") == "pr":
                 continue
@@ -3917,7 +3953,7 @@ class Agents:
             return
         now = time.monotonic()
         started = []
-        names = list(dict.fromkeys([*names, *(c for n in names for c, _r in self.managed_children(n))]))  # what they carry, too
+        names = list(dict.fromkeys([*names, *(c for n in names for c, _r in self._openers(n))]))  # what they carry, too
         for name in names:
             if name in self._pr_lookups:
                 continue
