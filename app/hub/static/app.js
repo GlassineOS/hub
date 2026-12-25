@@ -11,6 +11,8 @@ import { KnowledgePage } from "./page/knowledge.js";
 import { FlowsPage } from "./page/workflows.js";
 import { AgentsPage } from "./page/agents.js";
 import { eventWords } from "./page/flowdef.js";
+import { afterOf, backOf, confirmWords, moveEffects, nameOf, nextOf, nowOf, pathOf } from "./page/flowstory.js";
+import { After, MoveConfirm, Next, Path } from "./page/flowstoryview.js";
 import { StoragePage } from "./page/storage.js";
 import { Problems, problemsLabel, useProblems } from "./page/problems.js";
 
@@ -2883,12 +2885,12 @@ function WaiverBox({ name, inst, states, here, waive, setWaive, busy, step }) {
     <h4 class="eyebrow" id=${`mp-w-${name}`}>Waive for this round</h4>
     ${Object.keys(waivers).length ? html`<ul class="small" aria-labelledby=${`mp-w-${name}`}>${Object.entries(waivers).map(([s, w]) => html`<li class="row" style="gap: 8px">
         <span><b>${s}</b> is waived${w.who ? ` by ${w.who}` : ""}, ${ago(w.at * 1000)}.</span>
-        <button type="button" class="il-btn" disabled=${busy} onClick=${() => step("waive", { state: s, waived: false })}>Take back</button></li>`)}</ul>`
+        <button type="button" class="il-btn" disabled=${busy} onClick=${() => step("waive", { state: s, waived: false })}>${busy ? "Working…" : "Take back"}</button></li>`)}</ul>`
       : html`<p class="small soft">No state is waived this round.</p>`}
     ${final ? html`<p class="small soft">The work has ended: there is no round to waive a state for.</p>` : html`<div class="row" style="gap: 8px">
       <select aria-label="State to waive" value=${waive} onChange=${(e) => setWaive(e.target.value)}>
         <option value="">Choose a state</option>${choices.map((s) => html`<option value=${s.id}>${s.id}</option>`)}</select>
-      <button type="button" class="il-btn" disabled=${busy || !waive} onClick=${() => step("waive", { state: waive, waived: true })}>Waive it</button>
+      <button type="button" class="il-btn" disabled=${busy || !waive} onClick=${() => step("waive", { state: waive, waived: true })}>${busy ? "Working…" : "Waive it"}</button>
       ${!waive && html`<span class="il-btn-reason">Choose a state first.</span>`}</div>`}</div>`;
 }
 
@@ -2964,7 +2966,7 @@ function WidenConfirm({ name, pending, sensitive, busy, error, onAnswer, onClose
     <div class="il-dialog__actions">
       <button type="button" class="link wfnotnow" disabled=${busy} onClick=${onClose}>Not now</button>
       <button type="button" class="il-btn" disabled=${busy} onClick=${() => onAnswer(false)}>Decline</button>
-      <button type="button" class="il-btn il-btn--primary" disabled=${busy} onClick=${() => onAnswer(true)}>${back ? `Confirm and roll back to ${pending.to}` : `Confirm and move to ${pending.to}`}</button></div>
+      <button type="button" class="il-btn il-btn--primary" disabled=${busy} onClick=${() => onAnswer(true)}>${busy ? "Moving…" : back ? `Confirm and roll back to ${pending.to}` : `Confirm and move to ${pending.to}`}</button></div>
   </dialog>`;
 }
 
@@ -3008,20 +3010,32 @@ function CostBox({ id, got }) {
   </section>`;
 }
 
-// FR-081, User Story 2: the machine panel, under a session's Workflow row. On a wide screen the diagram comes first, with
-// the outline as its text; on a phone the outline stands alone.
+// FR-081, User Story 2: the machine panel, under a session's Workflow row, told as a story (page/flowstory.js): where it
+// stands, how it got here, what happens next and what you can do about it; the rest under Details. On a wide screen the
+// diagram comes with the outline as its text; on a phone the outline stands alone.
 function MachinePanel({ name, onMoved }) {
   const path = `machines/${encodeURIComponent(name)}`;
   const phone = usePhone();
-  const got = useLoad(() => api(path), [name], 15000);
-  const hist = useLoad(() => api(`${path}/history`), [name], 15000);
+  const [did, setDid] = useState(null); // the move made here, for what became of it
+  const every = did ? 2000 : 15000;
+  const got = useLoad(() => api(path), [name], every);
+  const hist = useLoad(() => api(`${path}/history`), [name], every);
   const cost = useLoad(() => api(`${path}/costs`), [name], 30000);
-  const [asking, setAsking] = useState(null);
+  const [widen, setWiden] = useState(null);
+  const [asking, setAsking] = useState(null); // {key, to}: the confirmation open under what was pressed
   const [to, setTo] = useState("");
   const [enter, setEnter] = useState("first");
   const [note, setNote] = useState("");
   const [waive, setWaive] = useState("");
+  const [from, setFrom] = useState(""); // the control last used: its busy words and its error
+  const opener = useRef(null), yes = useRef(null), title = useRef(null);
   const act = useAct(async () => { await Promise.all([got.reload(), hist.reload()]); if (onMoved) onMoved(); });
+  useEffect(() => { if (asking && yes.current) yes.current.focus(); }, [asking]);
+  useEffect(() => {
+    if (!did) return undefined;
+    const timer = setTimeout(() => setDid(null), 60000);
+    return () => clearTimeout(timer);
+  }, [did]);
   const v = got.data;
   if (!v) return html`<div class="mpanel"><${Err} text=${got.error} />${!got.error && html`<p class="small soft">Reading the machine…</p>`}</div>`;
   const inst = v.instance;
@@ -3029,22 +3043,27 @@ function MachinePanel({ name, onMoved }) {
   const states = v.states || [];
   const here = v.path || [at];
   const one = states.length === 1;
-  const step = (move, body = {}) => act.run(async () => {
+  const moved = (kind, dest, starts) => {
+    setDid({ kind, to: dest, from: at, at: Date.now() / 1000, starts, seq: Math.max(0, ...((hist.data && hist.data.moves) || []).map((m) => m.seq || 0)) });
+    if (title.current) title.current.focus();
+  };
+  const step = (key, move, body = {}) => { setFrom(key); setNote(""); return act.run(async () => {
     const r = await post(`${path}/${move}`, body);
     if (r.needs_confirm) {
-      setAsking({ id: r.pending, kind: move === "rollback" ? "rollback" : "hand", from: at, to: r.to, change: r.change, adds: r.adds });
+      setWiden({ id: r.pending, kind: move === "rollback" ? "rollback" : "hand", from: at, to: r.to, change: r.change, adds: r.adds });
       setNote(`The move to ${r.to} waits for your confirm.`);
     } else if (move === "confirm") {
-      setAsking(null);
-      setNote(r.moved ? `Moved to ${r.to}.` : `Cancelled: it stays in ${r.state}.`);
+      setWiden(null);
+      if (r.moved) moved(widen.kind === "rollback" ? "rollback" : "move", r.to, moveEffects(v, r.to, "first").starts);
+      else setNote(`Cancelled: it stays in ${r.state}.`);
     } else if (move === "pause") setNote(r.paused ? "Paused: nothing moves on its own until you resume." : "Resumed: the machine moves on its own again.");
     else if (move === "waive") { setNote(r.waived ? `Waived for this round. Exits that require it can go on.` : "The waiver is taken back."); setWaive(""); }
-    else if (r.moved) { setNote(move === "rollback" ? `Rolled back to ${r.to}.` : `Moved to ${r.to}.`); setTo(""); }
+    else if (r.moved) { moved(move === "rollback" ? "rollback" : "move", r.to, moveEffects(v, body.to || r.to, body.enter || "first").starts); setTo(""); }
+    else setNote(`It stays in ${r.state || at}.`);
     return r;
-  });
+  }); };
   const waiting = inst.pending;
-  const confirmOpen = asking || null;
-  const answer = (accept) => step("confirm", { pending: confirmOpen.id, accept });
+  const answer = (accept) => step("widen", "confirm", { pending: widen.id, accept });
   const targets = moveTargets(states, at);
   const target = targets.find((t) => t.id === to);
   const exits = v.exits || [];
@@ -3059,19 +3078,73 @@ function MachinePanel({ name, onMoved }) {
     ${e.when && html`<p class="small wfquote">“${e.when}”</p>`}
     ${(e.checks || []).length ? html`<ul class="wfchecks small" aria-label="Checks">${e.checks.map((c) => { const w = checkWords(c); return html`<li><span aria-hidden="true" class="mono">${w.mark}</span><span>${w.text} <span class="soft">· ${w.value} · ${w.result}</span></span></li>`; })}</ul>`
       : html`<p class="small soft">No facts to check${e.decided_by === "hand" ? ": only a move by hand takes it" : ""}.</p>`}</li>`;
-  return html`<div class="mpanel stack">
-    <div class="row" style="gap: 8px 12px">
-      <span class="small soft" style="flex: 1 1 240px">${inst.workflow} · version ${inst.version.slice(0, 8)}${one ? " · one state, from its action" : ` · in ${here.join(" › ")}`}${inst.paused ? " · paused" : ""}</span>
-      <a class="il-btn" href=${`#/workflows/${encodeURIComponent(inst.workflow)}`}>Open ${inst.workflow} in the editor</a></div>
-    ${v.newer && html`<p class="small notice quiet">${v.newer.kept ? `${inst.workflow} has a newer version; this session stays on its own until you move it by hand.` : v.newer.has_state ? `A newer version of ${inst.workflow} is out: the next move takes it.` : `The newest version of ${inst.workflow} has no state ${at}: this session stays on its version until you move it by hand.`}</p>`}
-    <${Err} text=${got.error || hist.error} />
-    ${waiting && !confirmOpen && html`<div role="status" class="waitnote"><span>A ${waiting.kind === "rollback" ? "roll-back" : "move"} to ${waiting.to} waits for your confirm: it widens the grant.</span>
-      <button type="button" class="il-btn il-btn--primary" onClick=${() => setAsking(waiting)}>See what ${waiting.to} adds…</button></div>`}
-    ${v.stalled && html`<div role="status" class="waitbar stalled"><span><b>Stalled in ${here.join(" › ")}</b> for ${waitedWords(Math.max(0, Math.round(Date.now() / 1000 - v.stalled.since)))}: no exit can hold by itself, nothing under it is working and it is idle at its prompt.</span>
-      <ul class="small" aria-label="What holds it">${v.stalled.why.map((w) => html`<li>${w}</li>`)}</ul>
-      <button type="button" class="il-btn" onClick=${() => needsYou({ session: name })}>Its card in Needs you</button></div>`}
-    <div class="mpcols">
+  const now = Date.now() / 1000;
+  const stands = nowOf(v, hist.data, now);
+  const totals = (() => {
+    const c = cost.data, top = c && (c.sessions || [])[0];
+    if (!top) return "";
+    const s = top.seconds || 0;
+    const time = s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 360) / 10} h`;
+    return `${time} in all${c.cost === null || c.cost === undefined ? "" : ` · $${c.cost.toFixed(2)}`}`;
+  })();
+  const failed = (key) => (from === key && !widen ? act.error : null);
+  const busyAt = (key) => act.busy && from === key;
+  const ask = (dest, key, button) => { opener.current = button; setFrom(""); setAsking({ key, to: dest }); };
+  const cancel = () => { setAsking(null); if (opener.current) opener.current.focus(); };
+  const how = (dest) => (dest === to && asking.key === "else" ? enter : "first");
+  const under = (key) => (asking && asking.key === key
+    ? html`<${MoveConfirm} to=${asking.to} words=${confirmWords(v, asking.to, how(asking.to))} busy=${busyAt(key)} confirmRef=${yes} onCancel=${cancel}
+        onYes=${async () => { if (await step(key, "move", { to: asking.to, enter: how(asking.to) })) setAsking(null); }}><${Err} text=${failed(key)} /><//>`
+    : html`<${Err} text=${failed(key)} />`);
+  const controls = html`<section class="fs-other" aria-labelledby=${`mp-o-${name}`}>
+    <h3 class="fs-h" id=${`mp-o-${name}`}>Other controls</h3>
+    <div class="fs-row">
+      <div><button type="button" class="ow-btn fs-btn" data-plain="true" aria-pressed=${inst.paused ? "true" : "false"} disabled=${act.busy} onClick=${() => step("pause", "pause", { paused: !inst.paused })}>${busyAt("pause") ? (inst.paused ? "Resuming…" : "Pausing…") : inst.paused ? "Resume automatic moves" : "Pause automatic moves"}</button>
+        <${Err} text=${failed("pause")} /></div>
+      <div><button type="button" class="ow-btn fs-btn" data-plain="true" disabled=${act.busy || !inst.can_roll_back} onClick=${() => step("rollback", "rollback")}>${busyAt("rollback") ? "Rolling back…" : backOf(v, hist.data)}</button>
+        ${!inst.can_roll_back && html`<p class="fs-soft">No move to roll back.</p>`}<${Err} text=${failed("rollback")} /></div></div>
+    <p class="fs-soft">While paused, nothing moves on its own; moves by hand and roll-backs still go.</p>
+    ${!one && html`<details class="fs-waive"><summary>Waive…</summary>
+      <${WaiverBox} name=${name} inst=${inst} states=${states} here=${here} waive=${waive} setWaive=${setWaive} busy=${act.busy} step=${(move, body) => step("waive", move, body)} />
+      <${Err} text=${failed("waive")} /></details>`}
+    <p role="status">${note}</p></section>`;
+  return html`<div class="mpanel fs-panel">
+    <div class="ow fs">
+      <section class="fs-card" data-tone=${stands.tone} aria-labelledby=${`mp-now-${name}`}>
+        <h3 class="fs-title" id=${`mp-now-${name}`} tabindex="-1" ref=${title}>${stands.title}</h3>
+        <p>${stands.detail}</p>
+        ${totals && html`<p class="fs-soft">${totals}</p>`}
+        ${v.newer && html`<p class="fs-soft">${v.newer.kept ? `${inst.workflow} has a newer version; this session stays on its own until you move it by hand.` : v.newer.has_state ? `A newer version of ${inst.workflow} is out: the next move takes it.` : `The newest version of ${inst.workflow} has no state ${at}: this session stays on its version until you move it by hand.`}</p>`}
+        <${Err} text=${got.error || hist.error} />
+        ${waiting && !widen && html`<div role="status"><p>A ${waiting.kind === "rollback" ? "roll-back" : "move"} to ${nameOf(waiting.to)} waits for your confirm: it widens the grant.</p>
+          <button type="button" class="ow-btn fs-btn" data-main="true" onClick=${() => setWiden(waiting)}>See what ${nameOf(waiting.to)} adds…</button></div>`}
+        ${v.stalled && html`<div role="status"><p>It has been like this for ${waitedWords(Math.max(0, Math.round(now - v.stalled.since)))}. Choose what happens next below, or end the session.</p>
+          <button type="button" class="ow-btn fs-btn" data-plain="true" onClick=${() => needsYou({ session: name })}>Its card in Needs you</button></div>`}
+        <${After} after=${did && afterOf(v, hist.data, did, now)} href=${(n) => hash("shells", { name: n })} onDismiss=${() => setDid(null)} />
+      </section>
+      ${!one && html`<${Path} rows=${pathOf(v, hist.data, now)} id=${`mp-path-${name}`} />
+      <section aria-labelledby=${`mp-next-${name}`}>
+        <h3 class="fs-h" id=${`mp-next-${name}`}>What happens next</h3>
+        ${nextOf(v, hist.data).length ? html`<${Next} rows=${nextOf(v, hist.data)} busy=${act.busy} onAsk=${ask} extra=${under} />`
+          : html`<p>${(states.find((s) => s.id === at) || {}).final ? "The work has ended: nothing moves it on by itself." : "No exit leads on from here: only a move by hand does."}</p>`}
+        <div class="fs-else">
+          <label><span>Move it somewhere else</span>
+            <select value=${to} onChange=${(e) => { setTo(e.target.value); setEnter("first"); setAsking(null); }}>
+              <option value="">Choose a step</option>
+              ${targets.map((t) => html`<option value=${t.id}>${t.label}</option>`)}</select></label>
+          ${target && target.parent && html`<fieldset><legend>Enter ${target.id}</legend>
+            <label class="fs-radio"><input type="radio" name=${`enter-${name}`} checked=${enter === "first"} onChange=${() => setEnter("first")} /> at its first state (${target.first})</label>
+            <label class="fs-radio"><input type="radio" name=${`enter-${name}`} checked=${enter === "history"} onChange=${() => setEnter("history")} /> where it was${inst.history && inst.history[target.id] ? ` (${inst.history[target.id]})` : ": it hasn’t been inside, so its first state"}</label></fieldset>`}
+          ${target && html`<button type="button" class="ow-btn fs-btn" data-plain="true" disabled=${act.busy} onClick=${(e) => ask(to, "else", e.currentTarget)}>Move to ${nameOf(to)} now</button>`}
+          ${under("else")}</div></section>
+      ${controls}`}
+    </div>
+    <details class="fs-details"><summary>Details: checks, history, cost and definition</summary>
       <div class="stack">
+        ${one && html`<div class="ow fs">${controls}</div>`}
+        <div class="row" style="gap: 8px 12px">
+          <span class="small soft" style="flex: 1 1 240px">${inst.workflow} · version ${inst.version.slice(0, 8)}${one ? " · one state, from its action" : ` · in ${here.join(" › ")}`}${inst.paused ? " · paused" : ""}</span>
+          <a class="il-btn" href=${`#/workflows/${encodeURIComponent(inst.workflow)}`}>Open ${inst.workflow} in the editor</a></div>
         <section class="stack tight" aria-labelledby=${`mp-ex-${name}`}>
           <h3 class="wfh3" id=${`mp-ex-${name}`}>Exits from ${at}, in order</h3>
           <p class="small soft">The first exit that holds moves. A fact the hub has no value for yet is not known, not failed.</p>
@@ -3095,6 +3168,11 @@ function MachinePanel({ name, onMoved }) {
             : html`<li data-row="exit" style=${`--depth: ${r.depth}`} class="small"><span class="mono">${r.n}</span> → <b>${r.to}</b> <span class="soft">${r.why}</span>${r.holds && html` <span>· ${r.holds}</span>`}</li>`))}</ul>
           <details class="wfdef"><summary>Its definition</summary><div class="il-code"><pre>${inst.definition}</pre></div></details>
         </section>
+        <section class="wfbox stack tight" aria-labelledby=${`mp-c-${name}`}>
+          <h3 class="wfh3" id=${`mp-c-${name}`}>Counters</h3>
+          <dl class="defs">${counterRows(v.facts, here).map(([k, x]) => html`<dt>${k}</dt><dd>${x}</dd>`)}</dl></section>
+        <${CostBox} id=${`mp-cost-${name}`} got=${cost} />
+        <${CostBox} id=${`mp-cost-${name}`} got=${cost} />
         <section class="stack tight" aria-labelledby=${`mp-h-${name}`}>
           <h3 class="wfh3" id=${`mp-h-${name}`}>History</h3>
           ${rows.length ? html`<ol class="wfhist">${rows.map((h) => html`<li key=${h.key} data-kind=${h.kind}>
@@ -3103,38 +3181,9 @@ function MachinePanel({ name, onMoved }) {
               ${h.details.length > 0 && html`<details><summary class="small">Evidence and checks</summary><dl class="defs">${h.details.map(([k, x]) => html`<dt>${k}</dt><dd style="white-space: pre-wrap">${x}</dd>`)}</dl></details>`}</span></li>`)}</ol>`
             : html`<p class="small soft">${hist.loading ? "Reading the log…" : "No moves yet: it has been in its first state since it started."}</p>`}
         </section>
-      </div>
-      <div class="stack">
-        <section class="wfbox stack tight" aria-labelledby=${`mp-c-${name}`}>
-          <h3 class="wfh3" id=${`mp-c-${name}`}>Counters</h3>
-          <dl class="defs">${counterRows(v.facts, here).map(([k, x]) => html`<dt>${k}</dt><dd>${x}</dd>`)}</dl></section>
-        <${CostBox} id=${`mp-cost-${name}`} got=${cost} />
-        <section class="wfbox stack tight" aria-labelledby=${`mp-m-${name}`}>
-          <h3 class="wfh3" id=${`mp-m-${name}`}>Move by hand</h3>
-          <p class="small">To any state, inside a parent or out. Logged as yours. A move that widens the grant asks you to confirm what it adds.</p>
-          <label class="stack tight"><span class="eyebrow">Move to</span>
-            <select value=${to} onChange=${(e) => { setTo(e.target.value); setEnter("first"); }}>
-              <option value="">Choose a state</option>
-              ${targets.map((t) => html`<option value=${t.id}>${t.label}</option>`)}</select></label>
-          ${target && target.parent && html`<fieldset class="wfenter"><legend class="eyebrow">Enter ${target.id}</legend>
-            <label class="row small" style="gap: 8px"><input type="radio" name=${`enter-${name}`} checked=${enter === "first"} onChange=${() => setEnter("first")} /> at its first state (${target.first})</label>
-            <label class="row small" style="gap: 8px"><input type="radio" name=${`enter-${name}`} checked=${enter === "history"} onChange=${() => setEnter("history")} /> where it was${inst.history && inst.history[target.id] ? ` (${inst.history[target.id]})` : ": it hasn’t been inside, so its first state"}</label></fieldset>`}
-          <div class="row" style="gap: 8px">
-            <button type="button" class="il-btn" disabled=${act.busy || !target} onClick=${() => step("move", { to, enter })}>Move by hand</button>
-            ${!target && html`<span class="il-btn-reason">Choose a state first.</span>`}</div>
-          <div class="row" style="gap: 8px">
-            <button type="button" class="il-btn" disabled=${act.busy || !inst.can_roll_back} onClick=${() => step("rollback")}>Roll back the last move</button>
-            ${!inst.can_roll_back && html`<span class="il-btn-reason">No move to roll back.</span>`}</div>
-          <div class="row" style="gap: 8px">
-            <button type="button" class="il-btn" aria-pressed=${inst.paused ? "true" : "false"} disabled=${act.busy} onClick=${() => step("pause", { paused: !inst.paused })}>${inst.paused ? "Resume automatic moves" : "Pause automatic moves"}</button></div>
-          <p class="small soft">${inst.paused ? "Paused: nothing moves on its own until you resume. Moves by hand and roll-backs still go." : "While paused, nothing moves on its own; moves by hand and roll-backs still go."}</p>
-          ${!one && html`<${WaiverBox} name=${name} inst=${inst} states=${states} here=${here} waive=${waive} setWaive=${setWaive} busy=${act.busy} step=${step} />`}
-          <${Err} text=${confirmOpen ? null : act.error} />
-          <p role="status" class="small">${note}</p></section>
-      </div>
-    </div>
-    ${confirmOpen && html`<${WidenConfirm} name=${name} pending=${confirmOpen} sensitive=${v.sensitive} busy=${act.busy} error=${act.error}
-      onAnswer=${answer} onClose=${() => setAsking(null)} />`}
+      </div></details>
+    ${widen && html`<${WidenConfirm} name=${name} pending=${widen} sensitive=${v.sensitive} busy=${act.busy} error=${act.error}
+      onAnswer=${answer} onClose=${() => setWiden(null)} />`}
   </div>`;
 }
 

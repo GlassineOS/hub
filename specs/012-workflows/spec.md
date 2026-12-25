@@ -440,6 +440,12 @@ number, as in "Launch (005) FR-012".
   never by fill alone.
 - **FR-081**: The session view has a Workflow row with the chip, and a machine panel (User Story 2) that shows
   the diagram, or the outline when narrow.
+- **FR-136**: The machine panel tells the work as a story, in plain words: first where it stands and what it waits for,
+  then how it got there (one line per stay in a state, why it left, and moves the hub had to take back, with the
+  reason), then what can happen next and what each is still waiting for. Each check, the diagram, the counters, the cost, the
+  definition and the full history are there on request.
+- **FR-137**: Before a move by hand is made, the panel says what it starts and stops. Afterwards it shows whether the move held and
+  whether what it starts is running, or that it was taken back and why. An error stands beside what caused it.
 - **FR-082**: The editor, the machine panel, the confirm and the two decisions work at phone width (App frame
   (001) SC-003) and by keyboard (App frame (001) SC-004).
 
