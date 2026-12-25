@@ -111,8 +111,8 @@ that spec's name and number, as in "App frame (001) FR-011".
 
 - **FR-016**: A session chip shows a session's persona badge, a short name and its state
   (RUNNING, WAITING, DONE, ATTACHED).
-- **FR-017**: A session chip for a session that waits for the maintainer is marked yellow
-  and says how many things wait.
+- **FR-017**: A session chip for a session that waits for the maintainer says so in
+  words. It isn't yellow: only the bell is (Work home (014) FR-005).
 - **FR-018**: Activating a session chip opens that session: in place where the view embeds
   sessions, otherwise in Sessions › Running.
 - **FR-019**: Wherever an item is shown with sessions, every session that covers the item
