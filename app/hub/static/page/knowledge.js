@@ -142,8 +142,9 @@ function Archivist({ node, topic, ideas, says, at }) {
 }
 
 // --- what a session proposes: keep or refuse, each on its own ----------------------------------------------------------
-const OP_WORDS = { supersede: "Supersede a note", merge: "Merge notes into one", distil: "Distil notes into one", retract: "Retract a note", answer: "Answer an open question", add: "Add a note" };
+const OP_WORDS = { supersede: "Supersede a note", merge: "Merge notes into one", distil: "Distil notes into one", retract: "Retract a note", delete: "Delete a note", answer: "Answer an open question", add: "Add a note" };
 const opAfter = (o) => (o.op === "retract" ? `Marked retracted, shown wrong by ${o.by}. It moves to History.` : o.op === "answer" ? "Closed. It moves to History."
+  : o.op === "delete" ? `The words are taken out, shown wrong by ${o.by}. Only the id, the date and the reason stay in History.`
   : o.op === "add" ? `${o.words}${o.open ? " (as an open question, a guess)" : ""}` : o.words);
 
 export function Proposal({ row, reload, onDone = () => {} }) {
@@ -193,7 +194,7 @@ export function Proposal({ row, reload, onDone = () => {} }) {
           <button type="button" class="ow-btn" aria-pressed=${refused[i] ? "true" : "false"} onClick=${() => setRefused({ ...refused, [i]: true })}>${refused[i] ? "✕ Refused" : "Refuse"}</button></div>`}</article>`;
     })}
     <div class="ok-apply"><button type="button" class="ow-btn" data-main=${kept.length ? "true" : "false"} disabled=${act.busy} onClick=${apply}>${act.busy ? "Working…" : kept.length ? `Apply ${count(kept.length, "change")}` : waiting.length ? "Set all aside" : "Set aside"}</button>
-      <span class="ow-small">${no && kept.length ? `${count(no, "refused change")} set aside with it.` : "Nothing is deleted: what is replaced or retracted stays in the topic's History."}</span></div>
+      <span class="ow-small">${no && kept.length ? `${count(no, "refused change")} set aside with it.` : ops.some((o) => o.op === "delete") ? "A deleted note's words go. The notes' own history on this computer still has them." : "Nothing is deleted: what is replaced or retracted stays in the topic's History."}</span></div>
     <${Err} text=${act.error} /></div>`;
 }
 
@@ -412,7 +413,7 @@ function Upkeep({ topics, open, onToggle }) {
   const found = totals.data && totals.data.source ? totals.data : null;
   return html`<section class="ok-add"><button type="button" class="ok-bar" aria-expanded=${open ? "true" : "false"} onClick=${onToggle}><span><b>Keep notes useful</b><small>Compact them, or sweep them for the docs and issues</small></span><${Chev} /></button>
     ${open && html`<div class="ok-form">
-      <p class="ow-small">Compact: an Archivist proposes changes (merge, distil, supersede, answer), each with its exact command, and you apply them. Nothing is deleted. Sweep: a docs writer drafts issues for what belongs in the docs.</p>
+      <p class="ow-small">Compact: an Archivist proposes changes (merge, distil, supersede, answer, or delete a note another one shows wrong), each with its exact command, and you apply them. Sweep: a docs writer drafts issues for what belongs in the docs.</p>
       <ul class="ok-legend">${["user", "seen", "inferred", "guess", "archive"].map((kind) => claimHow({ kind, state: "current" })).map((h) => html`<li key=${h[1]}><${Sure} how=${h} /><span>${{ "You decided": "Your word.", "Seen on a device": "A system version and a command or saved result show it.", "Follows from": "Holds only while what it rests on holds.", Guess: "Open until something shows it.", "Not reviewed": "From an old source nobody has checked." }[h[1]]}</span></li>`)}</ul>
       <div class="kn-line"><b>All notes: ${sum.known} current, ${sum.open} open, ${sum.history} in History</b>${both(null)}</div>
       ${topics.map((t) => html`<div class="kn-line" key=${t.topic}><span class="kn-wrap">${t.topic}: ${t.counts.known} current, ${t.counts.open} open, ${t.counts.history} in History</span>${both(t.topic)}</div>`)}

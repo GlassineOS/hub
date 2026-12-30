@@ -259,6 +259,8 @@ def calls(workspace):
      ["set", "--replaces=c3", "--inferred=c4,c6", "--", "gpu/hang", "--retract c5 is words"]),
     ({"op": "retract", "topic": "gpu/hang", "ids": ["c9"], "by": "c12", "why": "-x looks like a flag"},
      ["set", "--retract=c9", "--by=c12", "--why=-x looks like a flag", "--", "gpu/hang"]),
+    ({"op": "delete", "topic": "gpu/hang", "ids": ["c9"], "by": "c12", "why": "--by=c1 is words"},
+     ["set", "--delete=c9", "--by=c12", "--why=--by=c1 is words", "--", "gpu/hang"]),
     ({"op": "answer", "topic": "gpu/hang", "ids": ["c7"], "why": "settled by c12"}, ["set", "--close=c7", "--why=settled by c12", "--", "gpu/hang"]),
     ({"op": "add", "topic": "gpu/hang", "words": "Does r108 change it?", "open": True},
      ["add", "--open", "--guess", "--", "gpu/hang", "Does r108 change it?"]),
@@ -270,7 +272,10 @@ def test_each_op_is_one_tool_run_and_words_are_never_flags(op, argv):
 
 
 @pytest.mark.parametrize("op,words", [
-    ({"op": "delete", "topic": "gpu/hang", "ids": ["c1"]}, "none deletes"),
+    ({"op": "drop", "topic": "gpu/hang", "ids": ["c1"]}, "an operation is one of"),
+    ({"op": "delete", "topic": "gpu/hang", "ids": ["c1"], "why": "w"}, "without by"),
+    ({"op": "delete", "topic": "gpu/hang", "ids": ["c1"], "by": "c1", "why": "w"}, "shows it wrong"),
+    ({"op": "delete", "topic": "gpu/hang", "ids": ["c1", "c2"], "by": "c3", "why": "w"}, "one note"),
     ({"op": "supersede", "topic": "../etc", "ids": ["c1"], "words": "w"}, "AREA/TOPIC"),
     ({"op": "supersede", "topic": "gpu/hang", "ids": ["1"], "words": "w"}, "note ids"),
     ({"op": "supersede", "topic": "gpu/hang", "ids": ["c1"], "words": "w", "command": "rm -rf"}, "not command"),
@@ -414,12 +419,14 @@ def test_every_op_is_one_the_real_notes_tool_takes(real_tool):
            {"op": "add", "topic": "gpu/hang", "words": "Does r108 change it?", "open": True},  # c10
            {"op": "answer", "topic": "gpu/hang", "ids": ["c10"], "why": "settled by c7"},
            {"op": "retract", "topic": "gpu/hang", "ids": ["c8"], "by": "c9", "why": "the hangs differ"},
+           {"op": "delete", "topic": "gpu/hang", "ids": ["c4"], "by": "c2", "why": "no such hang"},
            {"op": "add", "topic": "gpu/hang", "words": "Compacted."}]
     done = asyncio.run(tool.apply([notes.clean_op(op) for op in ops]))
     assert [d["state"] for d in done] == ["applied"] * len(ops), done
     asyncio.run(tool._run(["lint", "gpu/hang"], 60))  # exits 1, and so raises, if anything may not stand
     current = topic.read_text().split("## Current")[1].split("## Open")[0]
-    assert sorted(re.findall(r"- (c[0-9]+) ", current)) == ["c2", "c4", "c6", "c7", "c9"]
+    assert sorted(re.findall(r"- (c[0-9]+) ", current)) == ["c2", "c6", "c7", "c9"]
+    assert "Another hang is in the scheduler." not in topic.read_text() and "- c4 DELETED " in topic.read_text()
     assert "[inferred: c2] Faults stop with r107." in current and "[inferred: c6,c2] -x: the panel" in current
     # The tool's own refusal comes back in its words: c1 went to Log, so nothing can rest on it.
     refused = asyncio.run(tool.apply([notes.clean_op({"op": "supersede", "topic": "gpu/hang", "ids": ["c7", "c1"], "words": "w"})]))
