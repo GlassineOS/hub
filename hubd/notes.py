@@ -7,8 +7,9 @@ library, and the index stays the tool's own business, in its 0700 cache. Notes a
 behind the search never passed the safety scan, so server.py keeps the page's search behind the login check, and lets a
 session's token have the tool only when its list has it, which the library gives an action that can't post, send or plan
 work, and then without the archive's rows (SECURITY.md, Notes). Writing is a login's alone: a
-closed list of operations, each one `notes add` or `notes set` built here from checked fields, none of them a delete
-(009 FR-006, 005 FR-021). Your own writes from the page are a second closed list, which also has delete, as the tool does.
+closed list of operations, each one `notes add` or `notes set` built here from checked fields
+(009 FR-006, 005 FR-021); a delete among them names the note that shows the other wrong (009 FR-008). Your own writes from
+the page are a second closed list.
 
 The page's list of topics and one topic's claims are read from the files (the tool has no command for either), by a small
 strict parser of exactly what noteslib writes: a line it can't read is said to be one, never guessed at.
@@ -44,12 +45,14 @@ MAX_WHY = 500
 # another name: the new text replaces the first note named and rests on the others, which stay in Current. It can't rest on
 # the one it replaces, which goes to Log as it's written, so the tool's lint would refuse it; and with nothing else to rest
 # on it would need seen or the person's word, which a session that only reads the notes has neither of. So each names at
-# least two. An open item a session adds is its guess (the tool wants provenance for one). None of them deletes: what's
-# replaced, retracted or closed goes to the topic's Log, marked, as the tool keeps it.
-OPS = ("supersede", "merge", "distil", "retract", "answer", "add")
+# least two. An open item a session adds is its guess (the tool wants provenance for one). What's replaced,
+# retracted or closed goes to the topic's Log, marked, as the tool keeps it; a delete leaves only the id, the date and why there,
+# so a session proposes one only with the note that shows the other wrong (009 FR-008).
+OPS = ("supersede", "merge", "distil", "retract", "delete", "answer", "add")
 _REPLACING = ("supersede", "merge", "distil")
 _OP_FIELDS = {"supersede": ({"op", "topic", "ids", "words"}, {"why"}), "merge": ({"op", "topic", "ids", "words"}, {"why"}),
               "distil": ({"op", "topic", "ids", "words"}, {"why"}), "retract": ({"op", "topic", "ids", "by", "why"}, set()),
+              "delete": ({"op", "topic", "ids", "by", "why"}, set()),
               "answer": ({"op", "topic", "ids", "why"}, set()), "add": ({"op", "topic", "words"}, {"open", "why"})}
 _ENV_KEEP = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR")
 _TOTAL = re.compile(r"([0-9]+) rows? from (.+?)(?:, showing [0-9]+.*)?")
@@ -146,7 +149,7 @@ def _one_line(value, what: str, limit: int) -> str:
 def clean_op(op) -> dict:
     """One proposed operation, as the closed shape the hub shows and applies. A command isn't taken from it: hubd builds it."""
     if not isinstance(op, dict) or op.get("op") not in OPS:
-        raise OpError(f"an operation is one of {', '.join(OPS)}; none deletes a note")
+        raise OpError(f"an operation is one of {', '.join(OPS)}")
     required, optional = _OP_FIELDS[op["op"]]
     keys = set(op)
     if keys - required - optional or required - keys:
@@ -160,7 +163,7 @@ def clean_op(op) -> dict:
         if not isinstance(ids, list) or not 0 < len(ids) <= MAX_IDS or not all(isinstance(i, str) and _ID_RE.fullmatch(i) for i in ids) \
                 or len(set(ids)) != len(ids):
             raise OpError(f"ids are 1 to {MAX_IDS} different note ids, as cN")
-        if op["op"] in ("retract", "answer") and len(ids) != 1:
+        if op["op"] in ("retract", "delete", "answer") and len(ids) != 1:
             raise OpError(f"{op['op']} is about one note")
         if op["op"] in _REPLACING and len(ids) < 2:
             raise OpError(f"{op['op']} names the note it replaces, then at least one current note the new words rest on: "
@@ -186,8 +189,8 @@ def argv_of(op: dict) -> list[str]:
     kind, topic = op["op"], op["topic"]
     if kind in _REPLACING:
         return ["set", f"--replaces={op['ids'][0]}", f"--inferred={','.join(op['ids'][1:])}", "--", topic, op["words"]]
-    if kind == "retract":
-        return ["set", f"--retract={op['ids'][0]}", f"--by={op['by']}", f"--why={op['why']}", "--", topic]
+    if kind in ("retract", "delete"):
+        return ["set", f"--{kind}={op['ids'][0]}", f"--by={op['by']}", f"--why={op['why']}", "--", topic]
     if kind == "answer":
         return ["set", f"--close={op['ids'][0]}", f"--why={op['why']}", "--", topic]
     return ["add", *(["--open", "--guess"] if op.get("open") else []), "--", topic, op["words"]]

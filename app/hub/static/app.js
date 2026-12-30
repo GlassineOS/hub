@@ -3588,7 +3588,7 @@ function DraftsResult({ item, reload, onNote }) {
 // 005 FR-016–FR-020 and 003 FR-010: one view per result type, in Launch and on its card in Needs you. The text is the
 // session's, which may have read an outsider's: shown as text, never rendered, links printed in full.
 const RESULT_TITLE = { comment: "Review to post", labels: "Labels to apply", findings: "Findings", report: "Report", pr: "Pull request", notes: "Note operations" };
-const NOTE_OP_WORD = { supersede: "Supersede", merge: "Merge", distil: "Distil", retract: "Retract", answer: "Answer", add: "Add" };
+const NOTE_OP_WORD = { supersede: "Supersede", merge: "Merge", distil: "Distil", retract: "Retract", delete: "Delete", answer: "Answer", add: "Add" };
 const resultTitle = (r) => `${RESULT_TITLE[r.type] || "Result"}${r.items && r.items[0] ? ` · ${ref(r.items[0])}` : ""}`;
 const EVENT_WORD = { comment: "Comment", "request-changes": "Request changes", approve: "Approve" };
 const plainText = (t, mono) => html`<p class="small ${mono ? "mono" : ""}" style="white-space: pre-wrap; overflow-wrap: anywhere">${t}</p>`;
@@ -3634,7 +3634,7 @@ function ResultView({ r, reload, where = "Needs you" }) {
       ${(p.followups || []).length > 0 && html`<span class="eyebrow">Follow-ups</span><ul>${p.followups.map((t) => html`<li>${plainText(t)}</li>`)}</ul>`}
       ${r.kept ? html`<p class="small" role="status">Saved to Knowledge.</p>` : waits && html`<div class="row"><button class="primary" disabled=${act.busy} onClick=${() => answer("keep")}>Save to Knowledge</button>${setAside}</div>`}`;
   } else if (r.type === "notes") {
-    // 009 FR-006: each op with the exact command hubd built and will run; apply one or all. None deletes a note.
+    // 009 FR-006: each op with the exact command hubd built and will run; apply one or all. A delete names the note that shows it wrong (FR-008).
     // An op whose outcome is unknown (hubd stopped while it ran, or the tool didn't answer) never runs again until you say
     // whether it's in the notes.
     const ops = p.ops || [];
@@ -3651,7 +3651,7 @@ function ResultView({ r, reload, where = "Needs you" }) {
           <button class="plain" disabled=${act.busy} onClick=${() => answer("resolve", { index: n, found: true })}>It's in the notes</button>
           <button class="plain" disabled=${act.busy} onClick=${() => answer("resolve", { index: n, found: false })}>It isn't</button></div>`}
         ${r.state === "pending" && waiting(o) && ops.length > 1 && html`<button class="plain" style="align-self: flex-start" disabled=${act.busy} onClick=${() => answer("apply", { indexes: [n] })}>Apply this one</button>`}</li>`)}</ol>
-      <p class="small soft">Nothing is deleted: what's replaced, retracted or answered stays in the topic's Log.</p>
+      <p class="small soft">${ops.some((o) => o.op === "delete") ? "A deleted note's words go; its id, the date and why stay in the topic's Log." : "Nothing is deleted: what's replaced, retracted or answered stays in the topic's Log."}</p>
       ${r.state === "pending" && left > 0 && html`<div class="row"><button class="primary" disabled=${act.busy} onClick=${() => answer("apply")}>${left === ops.length ? "Apply all" : `Apply the ${count(left, "other")}`}</button>${setAside}</div>`}`;
   } else if (r.type === "pr") {
     const closes = (r.items || []).filter((i) => i.kind === "issue");

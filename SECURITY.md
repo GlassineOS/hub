@@ -793,11 +793,13 @@ host only, and much of what they hold never passed the safety scan. The app's co
   work, also when it is chosen later in Launch. The prefix is the page's mark, not a scan: a note you copy into a brief
   by hand isn't caught.
 - **Applying note operations is a login's alone.** A notes result is a closed list of operations (supersede, merge,
-  distil, retract, answer, add), each checked against the tool's own shapes (topic `AREA/TOPIC`, ids `cN`, one-line words
+  distil, retract, delete, answer, add), each checked against the tool's own shapes (topic `AREA/TOPIC`, ids `cN`, one-line words
   with nothing invisible). hubd builds each command from those fields and never takes one from the payload; the card shows
   it verbatim, and applying runs exactly it, through `result.apply` behind the login check, never by a token. Each is one
-  `notes add` or `notes set`, its values after `=` or `--` so no text can be read as a flag. None deletes a note: what is
-  replaced, retracted or closed stays in the topic's Log, as the tool keeps it (009 FR-006, 005 FR-021). The tool lints, scans
+  `notes add` or `notes set`, its values after `=` or `--` so no text can be read as a flag. What is
+  replaced, retracted or closed stays in the topic's Log, as the tool keeps it (009 FR-006, 005 FR-021). A delete takes a
+  note's words out and leaves its id, the date and why; a session has to name the current note that shows it wrong
+  (009 FR-008), and the notes' own git history keeps the words. The tool lints, scans
   and commits each write itself; a write it refuses stops the rest, which stay to apply again. Each operation's state is on
   disk as it starts and as it ends, so one that was running when hubd stopped, or that the tool didn't answer in time, is
   marked unknown, not pending: it never runs again until a login has looked at the topic and said it isn't there.
